@@ -18,6 +18,7 @@ export async function requireAdmin(): Promise<void> {
 export async function redeemAdminToken(raw: string): Promise<boolean> {
   if (!/^[a-f0-9]{64}$/.test(raw)) return false;
   const { data, error } = await db.rpc('consume_admin_token', { p_token_hash: hashToken(raw) });
+  if (error) console.error('[admin] could not check the admin link (is migration 012 run, and are SUPABASE_URL / SERVICE_ROLE_KEY set on Vercel?):', error.message);
   return !error && data === true;
 }
 
