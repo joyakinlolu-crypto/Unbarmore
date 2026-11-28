@@ -45,7 +45,7 @@ describe('HELP command', () => {
     expect(matchHelpTopic('my profit looks wrong')?.id).toBe('profit');
     expect(matchHelpTopic('I paid but my plan did not change')?.id).toBe('plan');
     expect(matchHelpTopic('dashboard link expired')?.id).toBe('app');
-    expect(matchHelpTopic('how do I make a flyer with my logo')?.id).toBe('flyer');
+    expect(matchHelpTopic('how do I make a flyer with my logo')?.id).toBe('logo');
   });
   it('returns null when nothing fits, so a person sees it', () => expect(matchHelpTopic('zzz qqq')).toBeNull());
   it('looks a topic up by id', () => { expect(topicById('debt')?.title).toMatch(/Debts/); expect(topicById('nope')).toBeUndefined(); });

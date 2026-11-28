@@ -37,7 +37,7 @@ import { occurredAt } from '../lib/sentAt.js';
 import { cashCountReply, splitCommandReply } from '../flows/cashCount.js';
 import { addressReply, createQuote, payDetailsReply, quoteCancel, quoteExtend, quotePaid, quotesListReply } from '../flows/quotes.js';
 import { parseAddressCommand, parsePayDetailsCommand, parseQuoteCommand } from '../lib/quote.js';
-import { FLYER_HELP, FLYER_PER_DAY, flyerCaption, flyerReply, isFlyerCaption, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
+import { FLYER_HELP, FLYER_PER_DAY, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, isFlyerCaption, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
 import { parseCount } from '../lib/cashCount.js';
 import { remakeLastVideo, startVideo } from '../flows/video.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
@@ -348,7 +348,7 @@ async function painReply(actor: Actor, kind: PainKind): Promise<Reply> {
         '🚀 *Easiest start:* tell me your last sale, the way you\'d tell a friend. Type or send a voice note:',
         '_sold 2 bags rice 30k cash_',
         '',
-        'Or send 2–3 product photos and I\'ll make a sales video for you, or one photo with *flyer Ankara gown 15k* for a free "Available now" picture.',
+        'Or send 2–3 product photos with the name and price, and I\'ll make a sales video for you.',
       ];
   return reply(actor.phone).text(
     ...body,
@@ -384,7 +384,7 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
     }
     case 'AWAITING_VIDEO_DETAILS': {
       // Waiting for video details but they asked for something else ("can you make a flyer"): do not read that as a product name.
-      if (wantsFlyerHelp(text)) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text(...FLYER_HELP); }
+      if (wantsFlyerHelp(text)) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text(...(flyersOn() ? FLYER_HELP : FLYERS_OFF)); }
       // Deterministic first: "Cord lace, 17,500 for 5 yards, Yoruba" needs no AI guess.
       const quick = parseVideoCaption(text);
       if (quick) {
@@ -505,7 +505,7 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
   if (payCmd) return payDetailsReply(actor, payCmd);
   const calCmd = parseCalendarCommand(upper);
   if (calCmd) return calendarReply(actor, calCmd);
-  if (['FLYER', 'MAKE FLYER', 'FLYERS'].includes(upper) || wantsFlyerHelp(t)) return reply(actor.phone).text(...FLYER_HELP);
+  if (['FLYER', 'MAKE FLYER', 'FLYERS'].includes(upper) || wantsFlyerHelp(t)) return reply(actor.phone).text(...(flyersOn() ? FLYER_HELP : FLYERS_OFF));
   if (['MAKE LOGO', 'MAKE ME A LOGO', 'LOGO MAKER', 'NEW LOGO'].includes(upper) && !actor.isStaff) return logoColourPicker(actor.phone, null);
   const counted = parseCount(t);
   if (counted !== null) return cashCountReply(actor, counted);
@@ -610,7 +610,7 @@ function helpMenu(actor: Actor): Reply {
     '',
     '📊 DASHBOARD — charts + unlimited AI advisor on the web',
     '📄 Say "invoice for Mama Tunde, 2 lace 50k each" for a branded invoice · INVOICES · INV-014 PAID · MY ACCOUNT (bank details) · MY ADDRESS (shown on receipts and invoices)',
-    '🖼️ FLYER — free "Available now" picture for your Status · MAKE LOGO — a free logo',
+    '🖼️ MAKE LOGO — a free logo',
     '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me what is in your drawer and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
     'Commands: UNDO · CHASE · PROMO · STATEMENT · THEME · REFER · PLANS · RC 1234567',
   );
@@ -911,6 +911,10 @@ export async function flushImageBatch(phone: string): Promise<void> {
   let r: Reply;
   // Photos + a caption with a name and a price = video details. Read deterministically: the AI router reads "Cord lace 17500" as
   // "update my product prices" (and, for a single photo, silently dropped the picture).
+  if (isFlyerCaption(caption) && !flyersOn()) {
+    await sendReplySafely(reply(phone).text(...FLYERS_OFF), phone);
+    return;
+  }
   if (isFlyerCaption(caption)) {
     const { ok } = await dailyCount(redis, `flyer:${phone}:${watDateKey()}`, FLYER_PER_DAY);
     const pick = parseFlyerOptions(caption);

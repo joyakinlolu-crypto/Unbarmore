@@ -15,3 +15,15 @@ describe('greeting', () => {
     expect(text).not.toMatch(/Lagos|Abuja|Kano|Port Harcourt/i);
   });
 });
+
+import { extractBusinessName } from '../lib/businessName.js';
+describe('a hello is not a business name', () => {
+  it('rejects a bare greeting at the name prompt', () => {
+    for (const g of ['hi', 'Hi', 'HELLO', 'good morning', 'how far']) expect(extractBusinessName(g)).toBeNull();
+  });
+  it('still accepts real names, including ones that start with a greeting word', () => {
+    expect(extractBusinessName('Ada Fabrics')).toBe('Ada Fabrics');
+    expect(extractBusinessName('hi, Ada Fabrics')).toBe('Ada Fabrics');
+    expect(extractBusinessName('Hillside Stores')).toBe('Hillside Stores');
+  });
+});

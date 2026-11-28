@@ -8,6 +8,13 @@ import { initials, loadLogo, saveLogo } from './branding.js';
 
 /** Free, instant, no AI: an "AVAILABLE NOW" picture for WhatsApp Status, from the owner's own product photo. */
 export const FLYER_PER_DAY = 10;
+export const flyersOn = (): boolean => process.env.FLYERS_ENABLED === 'true';
+/** What we say while flyers are off. Honest, and points to what does work. */
+export const FLYERS_OFF = [
+  '🖼️ I do not make flyers right now. A photo in a frame is not good enough to sell for you, and I would rather not give you something weak.',
+  'What I *can* make is a sales video: send 2 or 3 product photos with the name and price, like _Ankara gown 15k_.',
+  'I can also make a simple *logo* (send *MAKE LOGO*).',
+];
 export const FLYER_HELP = [
   '🖼️ *Make a free "Available now" picture for your WhatsApp Status.*',
   'Send ONE product photo. You can write the caption like:',

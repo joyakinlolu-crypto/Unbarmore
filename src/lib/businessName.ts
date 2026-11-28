@@ -1,3 +1,4 @@
+import { isGreeting } from './greeting.js';
 /**
  * When onboarding asks "What is your business name?", people often answer with a greeting or a word like "ok".
  * (Real accounts were created named "Hi" and "Sent".) A name like that would then show on every receipt, so ask again.
@@ -18,6 +19,7 @@ export function looksLikeBusinessName(raw: string): boolean {
  */
 export function extractBusinessName(raw: string): string | null {
   let t = raw.replace(/\s+/g, ' ').trim();
+  if (isGreeting(t)) return null;                       // "hi" at the name prompt is a hello, not a business called Hi
   t = t.replace(/^(hi+|hello+|hey+|good\s*(morning|afternoon|evening))[,.!\s]+/i, '');
   // "my business name is X", "business name: X", "our shop is X"
   const m = t.match(/(?:^|\b)(?:my|our|the)?\s*(?:business|shop|company|brand|store|firm)(?:\s*name)?\s*(?:is|na|:|=|-|–)?\s+(.+)$/i);

@@ -22,7 +22,6 @@ export function monthText(month: number, year: number, shop: string): string[] {
   const moving = [...movableNotes(month, year)];
   if (moving.length) lines.push('', ...moving);
   lines.push('', '*A message you can send to customers:*', `_${p.message(shop)}_`);
-  if (p.tag) lines.push('', `🖼️ *Make the flyer:* send a product photo with the caption _flyer <item> <price> ${p.tag}_`);
   lines.push('', 'Send it to the right people: *WIN BACK* (customers gone quiet) or *THANK* (your best customers).');
   return lines;
 }
