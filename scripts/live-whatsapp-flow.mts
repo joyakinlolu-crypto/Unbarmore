@@ -391,7 +391,7 @@ try {
     ok('"INV-001 EXTEND 7" → a NEW PDF to forward, with the later date', !!r.reply && /INV-001 extended to/.test(r.reply.text));
     r = await ask('paid-ask', () => text('INV-001 PAID'), (v) => v.buttons.some((b) => b.id.startsWith('QPM:')));
     ok('"INV-001 PAID" → asks HOW they paid (transfer / cash / POS) before recording anything', !!r.reply && r.reply.buttons.length === 3 && (await rows(`quotes?business_id=eq.${biz!.id}&select=status`))[0]?.status === 'open');
-    r = await ask('paid-cash', () => button(r.reply!.buttons.find((b) => b.id.endsWith(':cash'))!.id), (v) => /marked paid/.test(v.text));
+    r = await ask('paid-cash', () => button(r.reply!.buttons.find((b) => b.id.split(':')[2] === 'cash')!.id), (v) => /marked paid/.test(v.text));
     ok('tap Cash → sale recorded (₦107,000 incl. delivery), profit line shown, "INV-001 marked paid (cash)", ONE message', !!r.reply && /Saved/.test(r.reply.text) && /INV-001 marked paid \(cash\)/.test(r.reply.text) && real(r.all).length === 1, r.reply?.text.replace(/\n/g, ' | ').slice(0, 200));
     const saleRows = await rows(`transactions?business_id=eq.${biz!.id}&status=eq.confirmed&payment_method=eq.cash&or=(description.ilike.*Lace*,description.ilike.*Gele*,description.eq.Delivery)&select=description,total_amount_ngn,amount_paid_ngn`);
     ok('database: the quote became sale lines (Lace ₦100,000, Gele ₦5,000, Delivery ₦2,000), fully paid in cash, and the quote is closed', saleRows.length >= 3 && saleRows.some((x: any) => Number(x.total_amount_ngn) === 100000) && saleRows.every((x: any) => Number(x.total_amount_ngn) === Number(x.amount_paid_ngn)) && (await rows(`quotes?business_id=eq.${biz!.id}&select=status,paid_method`))[0]?.status === 'paid', JSON.stringify(saleRows).slice(0, 200));
