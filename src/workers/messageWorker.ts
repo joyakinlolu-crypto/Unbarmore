@@ -12,7 +12,7 @@ import { foundingPrice } from '../lib/pricing.js';
 import { ADVICE_PER_DAY, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import {
   addStaff, claimMessageId, findProductBySku, getSession, latestUndoableBatch, recentProductNames,
-  resolveActor, setSession, undoBatch, updateBusiness, uploadFile, consumeQuota, createBusiness, debtors,
+  resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, createBusiness, debtors,
   type Actor, type Session,
 } from '../db/supabase.js';
 import { imageBatchQueue, QUEUE, redisConnection } from '../lib/queues.js';
@@ -37,7 +37,7 @@ import { occurredAt } from '../lib/sentAt.js';
 import { cashCountReply, splitCommandReply } from '../flows/cashCount.js';
 import { addressReply, createQuote, payDetailsReply, quoteCancel, quoteExtend, quotePaid, quotesListReply } from '../flows/quotes.js';
 import { parseAddressCommand, parsePayDetailsCommand, parseQuoteCommand } from '../lib/quote.js';
-import { FLYER_HELP, FLYER_PER_DAY, flyerReply, isFlyerCaption, logoColourPicker, makeLogoReply, parseFlyerOptions } from '../flows/flyer.js';
+import { FLYER_HELP, FLYER_PER_DAY, flyerCaption, flyerReply, isFlyerCaption, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
 import { parseCount } from '../lib/cashCount.js';
 import { remakeLastVideo, startVideo } from '../flows/video.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
@@ -372,7 +372,19 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
   const p = session.pending_payload;
   switch (session.current_state) {
     case 'ONBOARDING_REFERRAL': return referralAnswer(actor, text);
+    case 'AWAITING_FLYER_INFO': {
+      if (/^(?:cancel|stop|no|nevermind|never mind)$/i.test(text.trim())) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text('OK, cancelled. Send a photo with *flyer* any time.'); }
+      const pick = parseFlyerOptions(text);
+      if (!flyerCaption(pick.caption)) return reply(actor.phone).text('I need the *product name* and *price*, like _Oyin Ado 7k_. (Say *cancel* to stop.)');
+      const { ok } = await dailyCount(redis, `flyer:${actor.phone}:${watDateKey()}`, FLYER_PER_DAY);
+      await setSession(actor.phone, 'IDLE', {});
+      if (!ok) return reply(actor.phone).text(`You've made ${FLYER_PER_DAY} pictures today. Try again tomorrow.`);
+      const photo = await downloadFile('raw-images', String(p.path ?? ''));
+      return flyerReply(actor, photo, pick.caption, pick.palette !== 0 ? pick.palette : Number(p.palette ?? 0), pick.tag ?? (typeof p.tag === 'string' ? p.tag : undefined));
+    }
     case 'AWAITING_VIDEO_DETAILS': {
+      // Waiting for video details but they asked for something else ("can you make a flyer"): do not read that as a product name.
+      if (wantsFlyerHelp(text)) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text(...FLYER_HELP); }
       // Deterministic first: "Cord lace, 17,500 for 5 yards, Yoruba" needs no AI guess.
       const quick = parseVideoCaption(text);
       if (quick) {
@@ -493,7 +505,7 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
   if (payCmd) return payDetailsReply(actor, payCmd);
   const calCmd = parseCalendarCommand(upper);
   if (calCmd) return calendarReply(actor, calCmd);
-  if (['FLYER', 'MAKE FLYER', 'FLYERS'].includes(upper)) return reply(actor.phone).text(...FLYER_HELP);
+  if (['FLYER', 'MAKE FLYER', 'FLYERS'].includes(upper) || wantsFlyerHelp(t)) return reply(actor.phone).text(...FLYER_HELP);
   if (['MAKE LOGO', 'MAKE ME A LOGO', 'LOGO MAKER', 'NEW LOGO'].includes(upper) && !actor.isStaff) return logoColourPicker(actor.phone, null);
   const counted = parseCount(t);
   if (counted !== null) return cashCountReply(actor, counted);
@@ -902,8 +914,14 @@ export async function flushImageBatch(phone: string): Promise<void> {
   if (isFlyerCaption(caption)) {
     const { ok } = await dailyCount(redis, `flyer:${phone}:${watDateKey()}`, FLYER_PER_DAY);
     const pick = parseFlyerOptions(caption);
-    r = ok ? await flyerReply(actor, images[0]!.data, pick.caption, pick.palette, pick.tag)
-           : reply(phone).text(`You've made ${FLYER_PER_DAY} pictures today. Try again tomorrow.`);
+    if (!ok) r = reply(phone).text(`You've made ${FLYER_PER_DAY} pictures today. Try again tomorrow.`);
+    else if (flyerCaption(pick.caption)) r = await flyerReply(actor, images[0]!.data, pick.caption, pick.palette, pick.tag);
+    else {
+      // "Make flyer" with no name or price: keep the photo and ask, instead of failing or making a video.
+      const path = await uploadFile('raw-images', `${actor.business.id}/flyers/pending-${Date.now()}.${images[0]!.mimeType.split('/')[1] ?? 'jpg'}`, images[0]!.data, images[0]!.mimeType);
+      await setSession(phone, 'AWAITING_FLYER_INFO', { path, palette: pick.palette, tag: pick.tag ?? null });
+      r = reply(phone).text('🖼️ Got your photo. *What is the product name and price?*', 'Like: _Oyin Ado 7k_', 'Add *SALE*, *NEW* or *RESTOCK* for a headline and *NAVY* or *WINE* for a colour.');
+    }
     await sendReplySafely(r, phone);
     return;
   }

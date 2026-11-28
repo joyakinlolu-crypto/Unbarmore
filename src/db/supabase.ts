@@ -174,7 +174,7 @@ export async function addStaff(businessId: string, phone: string, fullName: stri
 
 export type SessionState =
   | 'IDLE' | 'ONBOARDING_NAME' | 'ONBOARDING_REFERRAL' | 'AWAITING_VIDEO_DETAILS'
-  | 'AWAITING_TX_CONFIRM' | 'AWAITING_TX_EDIT' | 'AWAITING_PAYOUT_DETAILS' | 'AWAITING_SHEET_LINK';
+  | 'AWAITING_FLYER_INFO' | 'AWAITING_TX_CONFIRM' | 'AWAITING_TX_EDIT' | 'AWAITING_PAYOUT_DETAILS' | 'AWAITING_SHEET_LINK';
 
 export interface Session {
   phone_number: string;

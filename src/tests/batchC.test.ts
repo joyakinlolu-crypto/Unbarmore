@@ -80,7 +80,7 @@ import { PLANS } from '../config/plans.js';
 import { createQuote, payDetailsReply, quoteCancel, quoteExtend, quotePaid, quotesListReply } from '../flows/quotes.js';
 import { quotesDue } from '../flows/quotesDue.js';
 import { composeMorning } from '../flows/morning.js';
-import { flyerCaption, isFlyerCaption, parseFlyerOptions, pickPalette, pickTag } from '../flows/flyer.js';
+import { flyerCaption, isFlyerCaption, parseFlyerOptions, pickPalette, pickTag, wantsFlyerHelp } from '../flows/flyer.js';
 import { daysLeft, extendedUntil, expiryPhrase, parsePayDetailsCommand, parseQuoteCommand, quoteLabel, quoteTotal, validUntil } from '../lib/quote.js';
 import { PALETTES, renderFlyer, renderLogo, wrapText } from '../services/flyer.js';
 import { quotePdf } from '../services/pdfGenerator.js';
@@ -271,6 +271,29 @@ describe('logos: made-for-you versus the owner\'s own', () => {
 describe('plans: what each tier gets', () => {
   it('quote validity windows are on trial/Starter/Growth, off on the free plan', () => {
     expect([PLANS.trial.quoteExpiry, PLANS.starter_5k.quoteExpiry, PLANS.growth_15k.quoteExpiry, PLANS.free_limited.quoteExpiry]).toEqual([true, true, true, false]);
+  });
+});
+
+describe('flyer requests in any wording', () => {
+  it('"Make flyer" with a photo is a flyer request (it used to start a video)', () => {
+    for (const c of ['Make flyer', 'make a flyer', 'Can you make a flyer', 'make a flyer for Oyin Ado 7k', 'Oyin Ado 7k flyer', 'flyer', 'Flyer Oyin Ado 7k sale', 'create poster']) expect(isFlyerCaption(c)).toBe(true);
+  });
+  it('a caption that is not a request is left alone', () => {
+    for (const c of ['Oyin Ado. 7k', 'Cord lace 17500', 'my flyer is nice', 'the flyer you made was lovely yesterday']) expect(isFlyerCaption(c)).toBe(false);
+  });
+  it('finds the product and price whichever way it is worded', () => {
+    expect(flyerCaption('make a flyer for Oyin Ado 7k')).toMatchObject({ name: expect.stringMatching(/oyin ado/i), price: 7000 });
+    expect(flyerCaption('Oyin Ado 7k flyer')).toMatchObject({ name: expect.stringMatching(/oyin ado/i), price: 7000 });
+    expect(flyerCaption('Can you make me a flyer for gele 5,000')).toMatchObject({ name: expect.stringMatching(/gele/i), price: 5000 });
+    expect(flyerCaption('Oyin Ado 7k')).toMatchObject({ price: 7000 });      // the reply to "what is the product name and price?"
+  });
+  it('"Make flyer" alone has no name or price yet, so the bot asks', () => {
+    expect(flyerCaption('Make flyer')).toBeNull();
+    expect(flyerCaption('make a flyer please')).toBeNull();
+  });
+  it('plain text asking for a flyer gets the how-to, not a video', () => {
+    for (const t of ['Can you make a flyer', 'I need a flyer', 'make me a poster', 'flyer']) expect(wantsFlyerHelp(t)).toBe(true);
+    for (const t of ['my flyer is nice', 'sold 2 lace 50k', 'who owes me']) expect(wantsFlyerHelp(t)).toBe(false);
   });
 });
 

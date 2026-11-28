@@ -10,20 +10,47 @@ import { initials, loadLogo, saveLogo } from './branding.js';
 export const FLYER_PER_DAY = 10;
 export const FLYER_HELP = [
   '🖼️ *Make a free "Available now" picture for your WhatsApp Status.*',
-  'Send ONE product photo with a caption like:',
+  'Send ONE product photo. You can write the caption like:',
   '_flyer Ankara gown 15k_',
+  'Or just send the photo with the word *flyer* and I will ask for the name and price.',
   'Add *SALE*, *NEW* or *RESTOCK* for the headline, and *NAVY* or *WINE* for a colour.',
   'I add your business name, the price and your WhatsApp number. Takes a few seconds, costs nothing.',
 ];
 
 /** "flyer Ankara gown 15k", "FLYER: gele 5,000" → the part after the word. null = this caption is not a flyer request. */
+const FLYER_WORD = /\b(?:flyers?|poster|posters)\b/i;
+/** Polite filler people put around the word: "can you make me a flyer for ...". Removed so only the product and price are left. */
+const FILLER = /^(?:(?:can|could|would) you|please|pls|kindly|make|create|design|do|me|a|an|my|the|i (?:want|need|would like)|want|need|for|of|to|new|free|status|picture|pic)\b[\s:,-]*/i;
+const stripFiller = (s: string) => { let t = s.trim(), prev = ''; while (t !== prev) { prev = t; t = t.replace(FILLER, '').trim(); } return t; };
+
+/**
+ * The product and price from a flyer request. Works for "flyer Ankara gown 15k", "FLYER: gele 5,000", "make a flyer for Oyin Ado 7k",
+ * "Oyin Ado 7k flyer", and for a bare "Oyin Ado 7k" (the reply to "what is the name and price?"). null = no name or no price yet.
+ */
 export function flyerCaption(caption: string): { name: string; price: number } | null {
-  const m = caption.trim().match(/^flyer\b[\s:,-]*(.*)$/i);
-  if (!m) return null;
-  const d = parseVideoCaption(m[1]!.trim());
-  return d ? { name: d.name, price: d.price } : null;
+  const text = caption.trim();
+  const m = FLYER_WORD.exec(text);
+  const candidates = m
+    ? [stripFiller(text.slice(m.index + m[0].length)), stripFiller(text.slice(0, m.index))]   // after the word first, then before it
+    : [stripFiller(text)];
+  for (const c of candidates) {
+    if (!c) continue;
+    const d = parseVideoCaption(c);
+    if (d) return { name: d.name, price: d.price };
+  }
+  return null;
 }
-export const isFlyerCaption = (caption: string) => /^flyer\b/i.test(caption.trim());
+/** A photo caption that asks for a flyer, in any wording ("Make flyer", "flyer for gele 5k", "gele 5k poster"). */
+const REQUEST_START = /^(?:(?:can|could|would) you|please|pls|kindly|make|create|design|do|i (?:want|need|would like)|need|want|flyers?\b|posters?\b)/i;
+/** Asking for a flyer: the word leads the message, follows a request ("make a flyer…"), or ends it ("gele 5k flyer"). A passing mention ("my flyer is nice") is not a request. */
+const asksForFlyer = (t: string) => FLYER_WORD.test(t) && (REQUEST_START.test(t.trim()) || /\b(?:flyers?|posters?)\s*[.!]?$/i.test(t.trim()));
+export const isFlyerCaption = (caption: string) => caption.trim().length <= 120 && asksForFlyer(caption);
+
+/** Plain TEXT that asks for a flyer with no photo ("Can you make a flyer", "I need a poster"): answer with how to, not with a video. */
+export const wantsFlyerHelp = (text: string) => {
+  const t = text.trim();
+  return t.length <= 80 && FLYER_WORD.test(t) && REQUEST_START.test(t);
+};
 
 export async function flyerReply(actor: Actor, photo: Buffer, caption: string, palette = 0, tag?: string): Promise<Reply> {
   const parsed = flyerCaption(caption);
