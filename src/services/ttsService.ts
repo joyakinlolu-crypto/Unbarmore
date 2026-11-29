@@ -105,14 +105,23 @@ async function cloudTts(text: string, yoruba: boolean, mode: 'gemini' | 'named' 
   return { data, ext: 'mp3', mime: 'audio/mpeg', provider: 'cloud' };
 }
 
+/** When Cloud has told us the Gemini voice can never work here (language not supported, API switched off), stop asking for a while instead of failing first on every voiceover. */
+let cloudGeminiBlockedUntil = 0;
+const PERMANENT_NO = /not supported|has not been used|not been enabled|is disabled|PERMISSION_DENIED/i;
+
 /** Tries the Gemini voice through Cloud, then (English/Pidgin only) the regular Google voice. */
 async function cloudBest(text: string, yoruba: boolean): Promise<Voiceover> {
-  try { return await cloudTts(text, yoruba, 'gemini'); }
-  catch (e) {
-    if (yoruba) throw e;
-    try { return await cloudTts(text, false, 'named'); }
-    catch (e2) { throw new Error(`${String((e as Error)?.message ?? e).slice(0, 200)} | named voice: ${String((e2 as Error)?.message ?? e2).slice(0, 160)}`); }
+  let first: unknown = new Error('Gemini voice through Cloud skipped (not available on this project)');
+  if (Date.now() >= cloudGeminiBlockedUntil) {
+    try { return await cloudTts(text, yoruba, 'gemini'); }
+    catch (e) {
+      first = e;
+      if (PERMANENT_NO.test(String((e as Error)?.message ?? e))) cloudGeminiBlockedUntil = Date.now() + 6 * 3600_000;
+    }
   }
+  if (yoruba) throw first;                                         // Cloud has no Yoruba voice: fall through to the Gemini API
+  try { return await cloudTts(text, false, 'named'); }
+  catch (e2) { throw new Error(`${String((first as Error)?.message ?? first).slice(0, 200)} | named voice: ${String((e2 as Error)?.message ?? e2).slice(0, 160)}`); }
 }
 
 const escapeXml = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]!);

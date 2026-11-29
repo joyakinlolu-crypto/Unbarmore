@@ -127,6 +127,15 @@ describe('Google Cloud Text-to-Speech (the path around the Gemini API\'s 10-a-da
     return { mod, g };
   };
 
+  it('once Cloud says the Gemini voice can never work here, later voiceovers go straight to the regular voice (no failed first try each time)', async () => {
+    const { mod } = await setup(JSON.stringify(sa));
+    synth.mockRejectedValueOnce(new Error("3 INVALID_ARGUMENT: Requested language code 'en-NG' is not supported for Gemini voices.")).mockResolvedValue([{ audioContent: Buffer.from('ID3') }]);
+    const first = await mod.synthesizeVoiceover('Hello shop');
+    expect(first.provider).toBe('cloud'); expect(synth).toHaveBeenCalledTimes(2);          // Gemini voice refused, regular voice worked
+    await mod.synthesizeVoiceover('Hello again');
+    expect(synth).toHaveBeenCalledTimes(3);                                                          // only the regular voice this time
+    delete process.env.GOOGLE_TTS_CREDENTIALS_JSON;
+  });
   it('credentials: raw JSON or base64 are accepted, \\n in the key is repaired, junk is ignored', async () => {
     const { mod } = await setup(undefined);
     expect(mod.parseCloudCredentials(JSON.stringify(sa))?.client_email).toBe(sa.client_email);
