@@ -19,12 +19,14 @@ describe('plan margins', () => {
     const g = planMargin('growth_15k', 2000), s = planMargin('starter_5k', 2000);
     expect(g.aiWorst).toBe(8100);
     expect(s.aiWorst).toBe(2160);
-    expect(g.worstShare).toBeGreaterThan(0.5);
+    expect(g.worstShare).toBeLessThan(0.5);       // Growth is ₦25,000 now: worst-case AI cost is about a third of it
     expect(s.worstShare).toBeLessThan(0.5);
+    expect(g.keepWorst).toBeGreaterThan(15_000);  // even if a Growth shop uses all 30 videos at ₦2,000 to the dollar
   });
   it('alarms only when worst-case AI cost passes half the price', () => {
     expect(marginAlarms(1500)).toEqual([]);
-    expect(marginAlarms(2000).map((a) => a.plan)).toEqual(['growth_15k']);
+    expect(marginAlarms(2000)).toEqual([]);                                   // comfortable at ₦2,000 to the dollar with the new prices
+    expect(marginAlarms(3200).map((a) => a.plan)).toEqual(['growth_15k']);    // would only worry us if the dollar went past about ₦3,100
   });
   it('founding price lowers what Growth keeps', () => {
     expect(planMargin('growth_15k', 2000, 10000).keepWorst).toBeLessThan(planMargin('growth_15k', 2000).keepWorst);

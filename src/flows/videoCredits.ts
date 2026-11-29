@@ -1,4 +1,4 @@
-import { PLANS, VIDEOS_PER_DAY, VIDEO_CREDIT_PACKS, type VideoPackId } from '../config/plans.js';
+import { PLANS, PRICES_NGN, VIDEOS_PER_DAY, VIDEO_CREDIT_PACKS, type VideoPackId } from '../config/plans.js';
 import type { Actor } from '../db/supabase.js';
 import { alertAdmin } from '../lib/alerts.js';
 import { ngn } from '../lib/money.js';
@@ -23,7 +23,7 @@ export function videoLimitReply(actor: Actor, why: LimitReason | 'ask'): Reply {
     lines.push('🎬 *Extra videos*', 'Each one is a full 15–18 second HD sales video (3 photos, your voice, your number on it).');
   }
   lines.push('', `*${packsLine}*`, credits > 0 ? `🎟️ You have ${credits} video credit${credits > 1 ? 's' : ''} left.` : '');
-  if (trial && why !== 'ask') lines.push('', `Or Starter (${ngn(5000)}/mo) includes ${PLANS.starter_5k.videos_used_this_month} videos a month plus voice notes and fake-alert checks.`);
+  if (trial && why !== 'ask') lines.push('', `Or Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) includes ${PLANS.starter_5k.videos_used_this_month} videos a month plus voice notes and fake-alert checks.`);
   const r = reply(actor.phone).text(...lines)
     .button('BUYV1', VIDEO_CREDIT_PACKS.BUYV1.label)
     .button('BUYV3', VIDEO_CREDIT_PACKS.BUYV3.label);

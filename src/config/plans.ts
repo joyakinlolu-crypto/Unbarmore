@@ -1,5 +1,6 @@
 /** Single source of truth for tiers, caps and prices. -1 = unlimited. */
-export type Tier = 'trial' | 'free_limited' | 'starter_5k' | 'growth_15k';
+/** 'boost' is an EFFECTIVE tier only: a free shop with a live Boost pass is treated as 'boost' while it lasts. It is never stored in the database. */
+export type Tier = 'trial' | 'free_limited' | 'starter_5k' | 'growth_15k' | 'boost';
 export type Metric = 'videos_used_this_month' | 'tx_logged_this_month' | 'ocr_scans_used_this_month' | 'pdf_receipts_used_this_month' | 'ceo_reports_used_this_month';
 
 export interface PlanCaps {
@@ -39,6 +40,12 @@ export const PLANS: Record<Tier, PlanCaps> = {
     voiceNotes: false, watermark: 'full', videoLength: 'mini', themes: false, dailyCheckin: true, inflationShield: false, quoteExpiry: false, marketingCalendar: false,
     outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: 3, flyers: 3, sheetsSync: false,
   },
+  /** Free plan + a paid Boost pass: Starter-style everyday features for a few days. No included videos (bought credits still work) and no paid outbound messages. */
+  boost: {
+    videos_used_this_month: 0, tx_logged_this_month: 250, ocr_scans_used_this_month: 30, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: 0,
+    voiceNotes: true, watermark: 'full', videoLength: 'mini', themes: false, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
+    outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: -1, flyers: 8, sheetsSync: false,
+  },
   starter_5k: {
     videos_used_this_month: 8, tx_logged_this_month: 250, ocr_scans_used_this_month: 150, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: -1,
     voiceNotes: true, watermark: 'subtle', videoLength: 'full', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
@@ -61,9 +68,20 @@ export const TRIAL_DAYS = 14;
 export const MINI_VIDEO = { maxPhotos: 3, minSeconds: 8, maxSeconds: 12, words: '12–15' } as const;
 
 export const PRICES_NGN = {
-  starter_5k: { monthly: 5_000, annual: 50_000 },
-  growth_15k: { monthly: 15_000, annual: 150_000 },
+  starter_5k: { monthly: 10_000, annual: 100_000 },
+  growth_15k: { monthly: 25_000, annual: 250_000 },
 } as const;
+
+/**
+ * Boost pass for the free plan: pay a little, get Starter-style everyday features for a few days, pay again when it ends.
+ * Priced so that using it all month costs MORE than Starter (₦500 a day = ₦15,000 a month; ₦400 a day = ₦12,000 a month vs Starter ₦10,000),
+ * so a shop that uses it often is better off subscribing, while a shop that will never subscribe still pays us something.
+ */
+export const BOOST_PACKS = {
+  BOOST1: { days: 2, ngn: 1_000, label: '2 days · ₦1,000' },
+  BOOST2: { days: 5, ngn: 2_000, label: '5 days · ₦2,000' },
+} as const;
+export type BoostPackId = keyof typeof BOOST_PACKS;
 
 /**
  * Included videos a shop can make per day. Applies to videos that come with the plan; a bought video credit is never blocked by it

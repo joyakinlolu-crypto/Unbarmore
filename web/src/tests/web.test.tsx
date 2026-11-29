@@ -158,7 +158,7 @@ describe('free-tier upgrade CTA (limit = 3)', () => {
   const msgs = [{ id: '1', role: 'user' as const, content: 'q' }, { id: '2', role: 'assistant' as const, content: 'a' }];
   it('shows the Starter CTA and locks the input once the free chats are used up', () => {
     const html = renderToStaticMarkup(<Chat initial={msgs} tier="trial" bot="2348000000000" freeLeft={0} freeLimit={3} />);
-    expect(html).toContain('Upgrade to Starter (₦5,000/mo) for Unlimited CFO Chat');
+    expect(html).toContain('Upgrade to Starter (₦10,000/mo) for Unlimited CFO Chat');
     expect(html).toContain('That was your 3 free chats this month.');
     expect(html).toContain('wa.me/2348000000000?text=STARTER');
     expect(html).toMatch(/<textarea[^>]*disabled/);

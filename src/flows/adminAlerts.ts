@@ -1,3 +1,4 @@
+import { grantBoost } from './boost.js';
 import { cleanupStorage, RETENTION_DAYS } from '../jobs/storageCleanup.js';
 import { linksReply, sourcesReply } from './sources.js';
 import { alertAdmin, recentAlerts, takeMissedAlerts } from '../lib/alerts.js';
@@ -37,6 +38,19 @@ export async function adminAlertCommand(phone: string, text: string): Promise<Re
     } catch (e) {
       return reply(phone).text(`Could not add credits: ${String((e as Error)?.message ?? e).slice(0, 120)} (has migration 008 been run?)`);
     }
+  }
+  const gb = t.match(/^grant boost\s+(\+?\d[\d\s]{8,14}\d)\s+(\d{1,3})$/i);
+  if (gb) {
+    const digits = gb[1]!.replace(/\D/g, '');
+    const phoneKey = digits.startsWith('234') ? digits : digits.startsWith('0') ? `234${digits.slice(1)}` : `234${digits}`;
+    const { data: biz } = await db.from('businesses').select('id, name, subscription_tier').eq('owner_phone', phoneKey).maybeSingle();
+    if (!biz) return reply(phone).text(`No shop found for ${gb[1]}. Check the number (the owner's WhatsApp number).`);
+    if (biz.subscription_tier !== 'free_limited') return reply(phone).text(`${biz.name} is on ${biz.subscription_tier}. Boost is only for the free plan.`);
+    try {
+      const until = await grantBoost(biz.id as string, Number(gb[2]));
+      if (await isInServiceWindow(phoneKey)) await reply(phoneKey).text(`🎉 Your Boost is on for ${gb[2]} more days. Send *BOOST* to see when it ends.`).send().catch(() => undefined);
+      return reply(phone).text(`✅ Boost added to *${biz.name}*: ${gb[2]} days, until ${until.slice(0, 16).replace('T', ' ')} UTC.`);
+    } catch (e) { return reply(phone).text(`Could not add the Boost: ${String((e as Error)?.message ?? e).slice(0, 120)} (has migration 019 been run?)`); }
   }
   if (/^admin (?:link|web|login|console)$/i.test(t)) return adminLinkReply(phone);
   const tv = t.match(/^test voice(?:\s+(yoruba|pidgin|english))?$/i);

@@ -1,4 +1,4 @@
-import { PLANS } from '../config/plans.js';
+import { BOOST_PACKS, PLANS, PRICES_NGN } from '../config/plans.js';
 import {
   confirmBatch, consumeQuota, createPendingBatch, db, findBankSessionReuse, getBatchRows, getProduct, isInServiceWindow,
   refundQuota, undoBatch, updateBusiness,
@@ -339,16 +339,19 @@ export async function bankAlertReply(actor: Actor, a: BankAlert, imagePath: stri
 // ───────────── Upsell replies ─────────────
 
 export function quotaReply(actor: Actor, metric: keyof typeof QUOTA_MSG): Reply {
-  return reply(actor.phone)
-    .text(QUOTA_MSG[metric](actor.business.subscription_tier))
-    .button('PLANS', '⭐ See plans');
+  const free = actor.business.subscription_tier === 'free_limited';
+  const r = reply(actor.phone).text(QUOTA_MSG[metric](actor.business.subscription_tier), ...(free ? ['', 'Not ready for a plan? Get a *Boost* for a few days:'] : []));
+  // The free plan is offered the small way forward first: pay a little, use more, pay again when it ends.
+  if (free) r.button('BOOST1', BOOST_PACKS.BOOST1.label).button('BOOST2', BOOST_PACKS.BOOST2.label).button('PLANS', '⭐ See plans');
+  else r.button('PLANS', '⭐ See plans');
+  return r;
 }
 
 export const QUOTA_MSG = {
-  tx_logged_this_month: (t: string) => `You've used all your logged messages for this ${t === 'trial' ? 'trial' : 'month'}. Starter (₦5k/mo) gives you 250 — each message can hold as many sales and expenses as you like.`,
+  tx_logged_this_month: (t: string) => `You've used all your logged messages for this ${t === 'trial' ? 'trial' : 'month'}. Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) gives you 250 — each message can hold as many sales and expenses as you like.`,
   videos_used_this_month: (t: string) => `You've used your ${t === 'trial' ? 'trial' : 'monthly'} videos. Starter gives you ${PLANS.starter_5k.videos_used_this_month} HD sales videos/month, and you can add extra videos any time (₦500 each).`,
   ocr_scans_used_this_month: (t: string) => t === 'free_limited'
-    ? 'Screenshot checking is on paid plans. One fake alert costs more than a year of Starter (₦5k/mo).'
+    ? `Screenshot checking is on paid plans. One fake alert can cost more than a month of Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo).`
     : 'You\'ve used your screenshot checks for this period. Upgrade for more.',
   pdf_receipts_used_this_month: () => 'You\'ve used your free receipts this month.',
   ceo_reports_used_this_month: () => 'CEO reports are on paid plans.',

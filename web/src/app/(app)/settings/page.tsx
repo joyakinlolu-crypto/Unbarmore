@@ -64,7 +64,7 @@ export default async function Settings() {
         {Number(b.referral_wallet_ngn) > 0 && <p className="mt-1 text-sm text-profit">Your {ngn(b.referral_wallet_ngn)} wallet is applied automatically at checkout.</p>}
         <div className="mt-4 grid gap-2">
           {b.subscription_tier !== 'growth_15k' && <a href={upgrade('PLANS')} className="rounded-xl bg-accent py-3 text-center font-semibold text-white">{paid ? 'Upgrade to Growth' : 'Choose a plan'}</a>}
-          <p className="text-center text-xs text-slate-400">Starter ₦5,000/mo or ₦50,000/yr (2 months free) · Growth ₦15,000/mo or ₦150,000/yr. Checkout opens in WhatsApp.</p>
+          <p className="text-center text-xs text-slate-400">Starter ₦10,000/mo or ₦100,000/yr (2 months free) · Growth ₦25,000/mo or ₦250,000/yr. Checkout opens in WhatsApp.</p>
         </div>
       </section>
 

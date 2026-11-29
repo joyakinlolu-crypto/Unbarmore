@@ -40,10 +40,11 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 
 # PLANS (prices are suggested, still in pilot)
 - **Free trial: 14 days**, no card. Then the **free plan** (nothing is deleted).
-- **Starter: ₦5,000/month or ₦50,000/year (2 months free).**
-- **Growth: ₦15,000/month or ₦150,000/year.**
+- **Starter: ₦10,000/month or ₦100,000/year (2 months free).**
+- **Growth: ₦25,000/month or ₦250,000/year (2 months free).**
+- **Boost pass (free plan only):** pay a little, get a few days of Starter-style everyday features, pay again when it ends. ₦1,000 = 2 days, ₦2,000 = 5 days. Includes voice notes, up to 250 logged messages, the full debt-reminder list, 8 flyers, screenshot checks, the daily notes and the marketing calendar. No included videos (videos stay pay-as-you-go). Priced so that using it all month costs more than Starter, so regular users are better off subscribing. The bot offers it when a free shop hits a limit, and the owner can send BOOST any time.
 - **Pay-as-you-go extra videos:** ₦500 for 1, ₦1,200 for 3.
-- Founding-shop offer (planned): first 20 shops get Growth at ₦10,000/month for 12 months. Only mention it if the founder says it is live.
+- Founding-shop offer (planned): first 20 shops get Growth at ₦15,000/month for 12 months. Only mention it if the founder says it is live.
 
 | Limit per month | Trial (14 days) | Free plan | Starter | Growth |
 |---|---|---|---|---|

@@ -49,6 +49,8 @@ export interface Business {
   address?: string | null;
   /** "GTBank 0123456789 Ada Fabrics": printed on quotes. Needs migration 011. */
   pay_details?: string | null;
+  /** End of a paid Boost pass (free plan only). Needs migration 019. */
+  boost_until?: string | null;
   /** The channel the shop came from, from a tagged link (Hi #fb). Needs migration 017. */
   signup_source?: string | null;
   /** Locked Growth price for a founding shop, until founding_until. Needs migration 014. */
@@ -123,6 +125,17 @@ function must<T>(res: { data: unknown; error: { message: string } | null }, ctx:
 
 // ───────────── Identity / onboarding ─────────────
 
+/** A free shop with a live Boost pass is treated as the 'boost' tier everywhere (limits, features). The database keeps saying free_limited. */
+export const boostActive = (b: Pick<Business, 'subscription_tier' | 'boost_until'>, now = Date.now()): boolean =>
+  b.subscription_tier === 'free_limited' && !!b.boost_until && Date.parse(b.boost_until) > now;
+export const withBoost = (b: Business, now = Date.now()): Business => (boostActive(b, now) ? { ...b, subscription_tier: 'boost' } : b);
+
+export async function addBoostDays(businessId: string, days: number): Promise<string> {
+  const { data, error } = await db.rpc('extend_boost', { p_business_id: businessId, p_days: days });
+  if (error) throw new Error(`[db:addBoostDays] ${error.message}`);
+  return String(data);
+}
+
 export async function resolveActor(phone: string): Promise<Actor | null> {
   const { data } = await db
     .from('business_users')
@@ -131,7 +144,8 @@ export async function resolveActor(phone: string): Promise<Actor | null> {
     .eq('is_active', true)
     .maybeSingle();
   if (!data) return null;
-  const { businesses: business, ...user } = data as BusinessUser & { businesses: Business };
+  const { businesses: stored, ...user } = data as BusinessUser & { businesses: Business };
+  const business = withBoost(stored);
   const isStaff = user.role === 'staff';
   // A downgraded growth business loses staff access; the owner's data stays intact.
   if (isStaff && PLANS[business.subscription_tier].maxStaff === 0) return null;

@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
-import { PRICES_NGN, REFERRAL, packByQty } from '../config/plans.js';
+import { BOOST_PACKS, PRICES_NGN, REFERRAL, packByQty, type BoostPackId } from '../config/plans.js';
 import { foundingPrice } from '../lib/pricing.js';
-import { addVideoCredits, db, getBusiness, type Business } from '../db/supabase.js';
+import { addBoostDays, addVideoCredits, db, getBusiness, type Business } from '../db/supabase.js';
 
 const API = 'https://api.paystack.co';
 type PaidTier = 'starter_5k' | 'growth_15k';
@@ -99,6 +99,21 @@ export async function createVideoCreditCheckout(b: Business, qty: number, amount
   return { url: data.authorization_url, amountNgn };
 }
 
+/** One-off charge for a Boost pass (free plan): a few days of Starter-style features. */
+export async function createBoostCheckout(b: Business, packId: BoostPackId): Promise<{ url: string; amountNgn: number }> {
+  if (!paymentsLive()) throw new PaymentsNotLiveError();
+  const pack = BOOST_PACKS[packId];
+  const data = await paystack<{ authorization_url: string }>('/transaction/initialize', {
+    email: syntheticEmail(b),
+    amount: pack.ngn * 100, // kobo
+    currency: 'NGN',
+    channels: ['card', 'bank_transfer', 'ussd', 'bank'],
+    callback_url: `https://wa.me/${env.WHATSAPP_DISPLAY_NUMBER}?text=${encodeURIComponent('I have paid')}`,
+    metadata: { business_id: b.id, kind: 'boost', pack: packId, custom_fields: [{ display_name: 'Business', variable_name: 'business', value: b.name }] },
+  });
+  return { url: data.authorization_url, amountNgn: pack.ngn };
+}
+
 // ───────────── Webhook processing ─────────────
 
 interface PaystackEvent {
@@ -110,12 +125,14 @@ interface PaystackEvent {
     customer?: { email?: string; customer_code?: string };
     plan?: { plan_code?: string } | Record<string, never>;
     subscription_code?: string;
-    metadata?: { business_id?: string; tier?: PaidTier; interval?: Interval; wallet_applied?: number; kind?: string; qty?: number } | string | null;
+    metadata?: { business_id?: string; tier?: PaidTier; interval?: Interval; wallet_applied?: number; kind?: string; qty?: number; pack?: string } | string | null;
   };
 }
 
 /** A pay-as-you-go video purchase was applied. */
 export interface CreditOutcome { kind: 'video_credits'; business: Business; qty: number; balance: number; amountNgn: number }
+/** A Boost pass was applied. */
+export interface BoostOutcome { kind: 'boost'; business: Business; days: number; until: string; amountNgn: number }
 
 export interface PaymentOutcome {
   business: Business;
@@ -144,7 +161,7 @@ async function resolveBusinessId(e: PaystackEvent): Promise<string | null> {
 }
 
 /** Idempotent. Returns an outcome only the first time a successful charge is applied. */
-export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutcome | CreditOutcome | null> {
+export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutcome | CreditOutcome | BoostOutcome | null> {
   const reference = e.data.reference ?? e.data.subscription_code ?? crypto.createHash('sha1').update(JSON.stringify(e)).digest('hex');
   const businessId = await resolveBusinessId(e);
   const amountNgn = (e.data.amount ?? 0) / 100;
@@ -187,6 +204,17 @@ export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutc
     }
     const balance = await addVideoCredits(businessId, pack.qty);
     return { kind: 'video_credits', business: await getBusiness(businessId), qty: pack.qty, balance, amountNgn };
+  }
+
+  // Boost pass for a free shop. Same safety as credits: the amount paid must match the pack, and only the first delivery counts.
+  if (meta.kind === 'boost') {
+    const pack = (BOOST_PACKS as Record<string, (typeof BOOST_PACKS)[BoostPackId]>)[String((meta as { pack?: string }).pack)];
+    if (!pack || Math.abs(amountNgn - pack.ngn) > 1) {
+      console.error('[paystack] boost charge does not match a pack', { reference, pack: (meta as { pack?: string }).pack, amountNgn });
+      return null;
+    }
+    const until = await addBoostDays(businessId, pack.days);
+    return { kind: 'boost', business: await getBusiness(businessId), days: pack.days, until, amountNgn };
   }
 
   const plan = (meta.tier && meta.interval ? { tier: meta.tier, interval: meta.interval } : null)

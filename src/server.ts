@@ -4,7 +4,7 @@ import { env } from './config/env.js';
 import { db, isInServiceWindow, touchInbound } from './db/supabase.js';
 import { inboundQueue } from './lib/queues.js';
 import { extractMessages, verifyMetaSignature, reply, type WaWebhookBody } from './services/whatsapp.js';
-import { handlePaystackEvent, paymentsLive, verifyPaystackSignature, type CreditOutcome, type PaymentOutcome } from './services/paystack.js';
+import { handlePaystackEvent, paymentsLive, verifyPaystackSignature, type BoostOutcome, type CreditOutcome, type PaymentOutcome } from './services/paystack.js';
 import { ngn } from './lib/money.js';
 import { PLANS } from './config/plans.js';
 import { startMessageWorkers } from './workers/messageWorker.js';
@@ -112,6 +112,15 @@ app.post('/webhooks/paystack', async (req, res) => {
     res.code(200).send('ok');
     if (!outcome) return;
 
+    const boost = outcome as BoostOutcome;
+    if (boost.kind === 'boost') {
+      const until = new Date(new Date(boost.until).getTime() + 3600_000).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'UTC' });
+      await reply(boost.business.owner_phone).text(
+        `🎉 *Payment received: Boost on for ${boost.days} days!*`,
+        `It lasts until *${until}*. You can use voice notes, your full debt list, more flyers and more. Send *BOOST* any time to see it or add days.`,
+      ).send().catch(() => undefined);
+      return;
+    }
     const credit = outcome as CreditOutcome;
     if (credit.kind === 'video_credits') {
       await reply(credit.business.owner_phone).text(

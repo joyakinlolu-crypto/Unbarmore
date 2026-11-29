@@ -1,3 +1,5 @@
+import { boostMenu, startBoostPurchase } from '../flows/boost.js';
+import type { BoostPackId } from '../config/plans.js';
 import { extractSource } from '../lib/source.js';
 import { isGreeting, welcomeLines } from '../lib/greeting.js';
 import { helpFromText, helpPicker, helpTopicReply } from '../flows/help.js';
@@ -10,7 +12,7 @@ import { Redis } from 'ioredis';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { foundingPrice } from '../lib/pricing.js';
-import { ADVICE_PER_DAY, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
+import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import {
   addStaff, claimMessageId, findProductBySku, getSession, latestUndoableBatch, recentProductNames,
   resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, createBusiness, debtors,
@@ -197,7 +199,7 @@ async function handle(msg: WaInboundMessage, profileName: string | null): Promis
   if (msg.type === 'audio' && msg.audio) {
     if (!PLANS[actor.business.subscription_tier].voiceNotes) {
       return reply(phone)
-        .text('🎙️ *Speak a full day\'s sales & expenses in one voice note* — that\'s Starter (₦5k/mo).', 'On the free plan, just type it: _"sold 2 lace 50k transfer"_')
+        .text(`🎙️ *Speak a full day's sales & expenses in one voice note* — that's Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo). On the free plan you can get a *Boost* for a few days (send *BOOST*).`, 'On the free plan, just type it: _"sold 2 lace 50k transfer"_')
         .button('PLANS', '⭐ See plans');
     }
     const audio = await downloadMedia(msg.audio.id);
@@ -506,6 +508,7 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
   if (addrCmd) return addressReply(actor, addrCmd);
   const payCmd = parsePayDetailsCommand(t);
   if (payCmd) return payDetailsReply(actor, payCmd);
+  if (['BOOST', 'BOOST ME', 'MY BOOST', 'TOP UP', 'TOPUP', 'PAY AS YOU GO'].includes(upper)) return boostMenu(actor);
   const calCmd = parseCalendarCommand(upper);
   if (calCmd) return calendarReply(actor, calCmd);
   if (['FLYER', 'MAKE FLYER', 'FLYERS'].includes(upper) || wantsFlyerHelp(t)) return reply(actor.phone).text(...(flyersOn() ? FLYER_HELP : FLYERS_OFF));
@@ -564,7 +567,7 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
 
   const staff = t.match(/^ADD STAFF\s+\+?(\d{10,15})\s+(.{2,60})$/i);
   if (staff && !actor.isStaff) {
-    if (!PLANS[b.subscription_tier].maxStaff) return reply(actor.phone).text('Staff numbers are on Growth (₦15k/mo): up to 10 staff, each sale audited to you.').button('PLANS', '⭐ See plans');
+    if (!PLANS[b.subscription_tier].maxStaff) return reply(actor.phone).text(`Staff numbers are on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo): up to 10 staff, each sale audited to you.`).button('PLANS', '⭐ See plans');
     const res = await addStaff(b.id, normalisePhone(staff[1]!), staff[2]!.trim());
     return reply(actor.phone).text(
       res === 'ok' ? `✅ ${staff[2]} can now log sales from ${staff[1]}. You'll get an audit of everything they log.`
@@ -573,7 +576,7 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
   }
 
   if (upper === 'SHEET' && !actor.isStaff) {
-    if (!PLANS[b.subscription_tier].sheetsSync) return reply(actor.phone).text('Live Google Sheets sync is on Growth (₦15k/mo).').button('PLANS', '⭐ See plans');
+    if (!PLANS[b.subscription_tier].sheetsSync) return reply(actor.phone).text(`Live Google Sheets sync is on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo).`).button('PLANS', '⭐ See plans');
     await setSession(actor.phone, 'AWAITING_SHEET_LINK', {});
     return reply(actor.phone).text('1. Create a Google Sheet', `2. Share it with *${SHEETS_SERVICE_EMAIL ?? '(not configured)'}* as Editor`, '3. Paste the link here');
   }
@@ -636,14 +639,15 @@ function plansMenu(actor: Actor): Reply {
       '',
       foundingPrice(b) ? `🚀 Growth — *${ngn(foundingPrice(b)!)}/mo, your founding-shop price, locked until ${new Date(b.founding_until!).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}* (normally ${ngn(PRICES_NGN.growth_15k.monthly)})` : `🚀 Growth — ${ngn(PRICES_NGN.growth_15k.monthly)}/mo or ${ngn(PRICES_NGN.growth_15k.annual)}/yr`,
       '30 videos, no watermark · unlimited logging · 10 staff numbers with audit · live Google Sheet',
+      b.subscription_tier === 'free_limited' || b.subscription_tier === 'boost' ? `⚡ Not ready for a monthly plan? *BOOST*: ${BOOST_PACKS.BOOST1.label} or ${BOOST_PACKS.BOOST2.label}. Pay a little, use more, pay again when it ends.` : '',
       Number(b.referral_wallet_ngn) > 0 ? `\n🎁 Your ${ngn(b.referral_wallet_ngn)} wallet is applied automatically.` : '',
       !paymentsLive() ? '\n_Online payment opens very soon — pick a plan and we\'ll sort it with you._' : '',
     )
     .listMenu('Choose plan', [
-      { id: 'PAY:starter_5k:monthly', title: 'Starter monthly', description: '₦5,000 / month' },
-      { id: 'PAY:starter_5k:annual', title: 'Starter yearly', description: '₦50,000 / year — 2 months free' },
-      { id: 'PAY:growth_15k:monthly', title: 'Growth monthly', description: foundingPrice(b) ? `${ngn(foundingPrice(b)!)} / month (founding)` : '₦15,000 / month' },
-      { id: 'PAY:growth_15k:annual', title: 'Growth yearly', description: '₦150,000 / year — 2 months free' },
+      { id: 'PAY:starter_5k:monthly', title: 'Starter monthly', description: `${ngn(PRICES_NGN.starter_5k.monthly)} / month` },
+      { id: 'PAY:starter_5k:annual', title: 'Starter yearly', description: `${ngn(PRICES_NGN.starter_5k.annual)} / year — 2 months free` },
+      { id: 'PAY:growth_15k:monthly', title: 'Growth monthly', description: foundingPrice(b) ? `${ngn(foundingPrice(b)!)} / month (founding)` : `${ngn(PRICES_NGN.growth_15k.monthly)} / month` },
+      { id: 'PAY:growth_15k:annual', title: 'Growth yearly', description: `${ngn(PRICES_NGN.growth_15k.annual)} / year — 2 months free` },
     ]);
 }
 
@@ -690,6 +694,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'VRES': return recordVideoResult(actor, a, b2);
     case 'MSA': return acceptMarginShield(actor, a!, Number(b2));
     case 'MSK': return reply(actor.phone).text('👍 Price unchanged. I\'ll keep watching your costs.');
+    case 'BOOST1': case 'BOOST2': return startBoostPurchase(actor, kind as BoostPackId);
     case 'BUYV1': case 'BUYV3': return actor.isStaff ? reply(actor.phone).text('Only the owner can buy video credits.') : startCreditPurchase(actor, kind);
     case 'PLANS': return plansMenu(actor);
     case 'PAY': {

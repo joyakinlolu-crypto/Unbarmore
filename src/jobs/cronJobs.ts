@@ -4,7 +4,7 @@ import { firstOfMonthLine } from '../flows/calendar.js';
 import { claimDueFollowup } from '../flows/videoResults.js';
 import { Worker } from 'bullmq';
 import { env } from '../config/env.js';
-import { PLANS, TRIAL_DAYS } from '../config/plans.js';
+import { BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import { claimOutbound, consumeQuota, db, isInServiceWindow, ledgerSummary, type Business } from '../db/supabase.js';
 import { cronQueue, QUEUE, redisConnection } from '../lib/queues.js';
 import { alertAdmin } from '../lib/alerts.js';
@@ -59,8 +59,8 @@ async function hourly(): Promise<void> {
       await reply(b.owner_phone as string)
         .text(
           `⏰ Your ${TRIAL_DAYS}-day trial has ended — but you are *not* locked out.`,
-          'You keep: 1 video/month · 60 text/SMS messages · 3 PDF receipts.',
-          `Starter (₦5k/mo) unlocks voice notes, fake-alert checks, ${PLANS.starter_5k.videos_used_this_month} videos and the Sunday CEO report.`,
+          'You keep: 1 video/month · 60 text/SMS messages · 3 PDF receipts · 3 flyers.',
+          `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) unlocks voice notes, fake-alert checks, ${PLANS.starter_5k.videos_used_this_month} videos and the Sunday CEO report. Or get a *Boost* for a few days: ${BOOST_PACKS.BOOST1.label}.`,
         )
         .button('PLANS', '⭐ See plans')
         .send()

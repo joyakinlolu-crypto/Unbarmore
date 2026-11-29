@@ -5,7 +5,7 @@
 import { PLANS, PRICES_NGN } from '../config/plans.js';
 
 /** The first FOUNDING.SLOTS shops that the admin marks get Growth at GROWTH_NGN/month for MONTHS months, then list price. */
-export const FOUNDING = { GROWTH_NGN: 10_000, SLOTS: 20, MONTHS: 12 } as const;
+export const FOUNDING = { GROWTH_NGN: 15_000, SLOTS: 20, MONTHS: 12 } as const;
 
 export interface FoundingFields { founding_price_ngn?: number | null; founding_until?: string | null }
 

@@ -173,11 +173,11 @@ describe('own renewal: wallet money only discounts it when the owner chose USE C
     vi.unstubAllGlobals();
     return { ...r, sentKobo: calls[0]!.amount };
   };
-  it('₦3,000 wallet on the ₦5,000 plan → pays ₦2,000', async () => { const r = await run(3000); expect([r.walletApplied, r.amountNgn, r.sentKobo]).toEqual([3000, 2000, 200000]); });
-  it('₦1,000 (the minimum) is applied', async () => { expect((await run(1000)).amountNgn).toBe(4000); });
-  it('under ₦1,000 is not applied', async () => { const r = await run(500); expect([r.walletApplied, r.amountNgn]).toEqual([0, 5000]); });
-  it('a wallet bigger than the plan never takes the charge below Paystack\'s ₦100 minimum', async () => { const r = await run(9000); expect([r.walletApplied, r.amountNgn]).toEqual([4900, 100]); });
+  it('₦3,000 wallet on the ₦10,000 plan → pays ₦7,000', async () => { const r = await run(3000); expect([r.walletApplied, r.amountNgn, r.sentKobo]).toEqual([3000, 7000, 700000]); });
+  it('₦1,000 (the minimum) is applied', async () => { expect((await run(1000)).amountNgn).toBe(9000); });
+  it('under ₦1,000 is not applied', async () => { const r = await run(500); expect([r.walletApplied, r.amountNgn]).toEqual([0, 10000]); });
+  it('a wallet bigger than the plan never takes the charge below Paystack\'s ₦100 minimum', async () => { const r = await run(20000); expect([r.walletApplied, r.amountNgn]).toEqual([9900, 100]); });
   it('cash is the default: a wallet is NOT spent on renewal unless the owner chose it', async () => {
-    const r = await run(3000, false); expect([r.walletApplied, r.amountNgn]).toEqual([0, 5000]);
+    const r = await run(3000, false); expect([r.walletApplied, r.amountNgn]).toEqual([0, 10000]);
   });
 });

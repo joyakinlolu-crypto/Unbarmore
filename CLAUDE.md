@@ -29,9 +29,10 @@ You are building the production backend for **Unbarmore** (`unbarmore.com`), an 
 2. **`free_limited` (Day 8+ Automatic Downgrade — Never Hard-Lock):**
    - Triggered automatically by hourly cron when `trial_ends_at < NOW()` and user has not paid.
    - Monthly Caps: `1` watermarked video/mo, `60` text/SMS logs/mo (**no voice notes or OCR image scans**), `3` PDF receipts/mo, `CHASE` reminders for the `3` biggest debts only, and **0 paid outbound Sunday templates** (only teaser inside 24-hr window).
-3. **`starter_5k` (₦5,000/month OR ₦50,000/year — 2 Months Free):**
+3. **`starter_5k` (₦10,000/month OR ₦100,000/year — 2 Months Free).** *(The internal id keeps its old name; the price is set in `PRICES_NGN`.)*
    - Monthly Caps: `15` HD videos/mo (choice of 3 studio themes, subtle watermark), `250` voice/text/SMS logs/mo, `150` OCR scans/mo, unlimited PDF receipts, daily 9 PM check-in, Real-Time Inflation Shield, and full Sunday CEO Report with 1-tap action buttons.
-4. **`growth_15k` (₦15,000/month OR ₦150,000/year — Multi-Staff Tier):**
+4. **`growth_15k` (₦25,000/month OR ₦250,000/year — Multi-Staff Tier).** *(Same: id is legacy, price is in `PRICES_NGN`.)*
+5. **Boost pass (free plan only, effective tier `boost`, never stored):** `businesses.boost_until`. ₦1,000 = 2 days, ₦2,000 = 5 days (`BOOST_PACKS`), Starter-style everyday features, no included videos and no paid outbound templates. Admin fallback while payments are manual: `GRANT BOOST <phone> <days>`.
    - Monthly Caps: `30` HD videos/mo (**no watermark**), unlimited transactions, `500` OCR scans/mo, up to `10` authorized staff WhatsApp numbers (every staff sale sends a silent audit alert to `owner_phone`), Daily EOD owner audit, and Live Google Sheets Sync.
 
 ### B. Referral System (v2: pay the referrer cash, by plan)

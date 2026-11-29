@@ -134,7 +134,7 @@ export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'englis
     ...lines,
     '',
     more > 0 ? `…and ${more} more. Send these first, then say *CHASE* again.` : '',
-    hidden > 0 ? `🔒 ${hidden} more customer${hidden > 1 ? 's' : ''} owe you ${ngn(everyone.slice(list.length).reduce((a, d) => a + d.outstanding_debt_ngn, 0))}. The free plan shows your 3 biggest debts. *Starter* shows everyone.` : '',
+    hidden > 0 ? `🔒 ${hidden} more customer${hidden > 1 ? 's' : ''} owe you ${ngn(everyone.slice(list.length).reduce((a, d) => a + d.outstanding_debt_ngn, 0))}. The free plan shows your 3 biggest debts. Send *BOOST* for a few days of the full list, or *Starter* for everyone.` : '',
     noNumber > 0 ? `Tip: save their numbers (_Femi's number is 0803…_) and the link opens straight to their chat.` : '',
     `When someone gives a date, tell me: _Femi will pay Friday_ and I'll remind you that morning. Pidgin: *CHASE PIDGIN* · Yoruba: *CHASE YORUBA*`,
   );
