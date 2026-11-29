@@ -47,9 +47,9 @@ export const PLANS: Record<Tier, PlanCaps> = {
     outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: -1, flyers: 8, sheetsSync: false,
   },
   starter_5k: {
-    videos_used_this_month: 8, tx_logged_this_month: 250, ocr_scans_used_this_month: 150, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: -1,
+    videos_used_this_month: 8, tx_logged_this_month: -1, ocr_scans_used_this_month: 150, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: -1,
     voiceNotes: true, watermark: 'subtle', videoLength: 'full', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
-    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, flyers: 15, sheetsSync: false,
+    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, flyers: -1, sheetsSync: false,
   },
   growth_15k: {
     videos_used_this_month: 30, tx_logged_this_month: -1, ocr_scans_used_this_month: 500, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: -1,

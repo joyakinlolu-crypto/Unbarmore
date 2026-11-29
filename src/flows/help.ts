@@ -40,7 +40,7 @@ export async function helpFromText(actor: Actor, text: string): Promise<Reply> {
 export async function helpPerson(actor: Actor, text: string): Promise<Reply> {
   const b = actor.business;
   void logHelp(b.id, text ? 'free_text' : PERSON_ID, true);
-  void alertAdmin('system', `HELP REQUEST from ${b.name} (${b.owner_phone})${text ? `: "${text.slice(0, 200)}"` : ''}`,
+  void alertAdmin('system', `${b.subscription_tier === 'growth_15k' ? '⭐ GROWTH, ANSWER FIRST · ' : ''}HELP REQUEST from ${b.name} (${b.owner_phone})${text ? `: "${text.slice(0, 200)}"` : ''}`,
     `Plan ${b.subscription_tier}. Reply to them on WhatsApp.`, { key: `help:${b.id}`, cooldownS: 3600 });
   return reply(actor.phone).text(
     '🧑 *I have told the team.*',

@@ -74,8 +74,8 @@ describe('AI poster requests', () => {
 });
 
 describe('monthly flyer allowance', () => {
-  it('3 on trial and free, 15 on Starter, unlimited on Growth', () => {
-    expect([PLANS.trial.flyers, PLANS.free_limited.flyers, PLANS.starter_5k.flyers, PLANS.growth_15k.flyers]).toEqual([3, 3, 15, -1]);
+  it('3 on trial and free, no monthly limit on Starter and Growth (the 10 a day safety limit stays)', () => {
+    expect([PLANS.trial.flyers, PLANS.free_limited.flyers, PLANS.starter_5k.flyers, PLANS.growth_15k.flyers]).toEqual([3, 3, -1, -1]);
   });
 });
 

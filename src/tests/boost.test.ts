@@ -57,7 +57,7 @@ describe('Boost: a small payment for a few days of more', () => {
     expect(p.tx_logged_this_month).toBeGreaterThan(PLANS.free_limited.tx_logged_this_month);
     expect(p.videos_used_this_month).toBe(0);                 // videos stay pay-as-you-go
     expect(p.outboundCeoTemplate).toBe(false);                // no paid Meta templates for a pass
-    expect(p.flyers).toBeLessThan(PLANS.starter_5k.flyers);
+    expect(p.flyers).toBeGreaterThan(PLANS.free_limited.flyers);   // more than free, still a limit
   });
   it('a free shop that hits a limit is offered the two Boost packs and the plans', () => {
     const t = body(quotaReply(actor({}), 'tx_logged_this_month'));

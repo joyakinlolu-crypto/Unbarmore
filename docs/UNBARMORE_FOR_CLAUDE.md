@@ -49,15 +49,16 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 | Limit per month | Trial (14 days) | Free plan | Starter | Growth |
 |---|---|---|---|---|
 | Sales videos | 3 (short preview) | 1 (short preview, watermark) | 8 (full HD) | 30 (no watermark) |
-| Logged messages (sales, expenses, debts) | unlimited | 60 | 250 | unlimited |
+| Logged messages (sales, expenses, debts) | unlimited | 60 | unlimited | unlimited |
 | Voice notes | yes | no | yes | yes |
 | Fake-transfer-alert checks | 10 | none | 150 | 500 |
 | PDF receipts | unlimited | 3 | unlimited | unlimited |
 | Sunday business report | 1 | none | yes | yes |
-| Flyers per month | 3 | 3 | 15 | unlimited |
+| Flyers per month | 3 | 3 | unlimited (10 a day) | unlimited (10 a day) |
 | Debt reminders (CHASE) | everyone who owes | the 3 biggest debts | everyone | everyone |
 | Marketing calendar | yes | teaser only | yes | yes |
 | Staff numbers | 0 | 0 | 0 | 10 |
+| Priority help (answered first) | no | no | no | yes |
 
 # REFERRAL (use carefully, quote exactly)
 The shop that brings a new paying shop earns cash: **₦2,000 when the new shop subscribes to Starter, ₦5,000 for Growth.** The new shop gets its free trial. Cash can be withdrawn from ₦1,000.

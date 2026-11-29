@@ -633,12 +633,12 @@ function plansMenu(actor: Actor): Reply {
   return reply(actor.phone)
     .text(
       '*Unbarmore plans*',
-      `⭐ Starter — ${ngn(PRICES_NGN.starter_5k.monthly)}/mo or ${ngn(PRICES_NGN.starter_5k.annual)}/yr (2 months free)`,
-      '🎙️ *Speak a full day\'s sales & expenses in one voice note* — I split it into every sale, expense and debt. One voice note = 1 of your 250 messages.',
-      `${PLANS.starter_5k.videos_used_this_month} HD videos · 150 alert checks · Inflation Shield · Sunday CEO report · unlimited AI advisor · monthly marketing calendar for Nigeria`,
+      `⭐ *Starter*: ${ngn(PRICES_NGN.starter_5k.monthly)}/mo (about ${ngn(Math.round(PRICES_NGN.starter_5k.monthly / 30))} a day) or ${ngn(PRICES_NGN.starter_5k.annual)}/yr (2 months free)`,
+      '💡 One recovered debt of ₦20,000 pays for two months. Say *CHASE* and I write the reminders.',
+      `*You get:* unlimited logging by text or voice note · all your debt reminders · the 7 AM follow-up list and 9 PM check-in · Sunday business report · invoices and receipts · flyers · monthly marketing calendar · Inflation Shield · ${PLANS.starter_5k.videos_used_this_month} HD videos a month · screenshot checks · unlimited AI advisor`,
       '',
-      foundingPrice(b) ? `🚀 Growth — *${ngn(foundingPrice(b)!)}/mo, your founding-shop price, locked until ${new Date(b.founding_until!).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}* (normally ${ngn(PRICES_NGN.growth_15k.monthly)})` : `🚀 Growth — ${ngn(PRICES_NGN.growth_15k.monthly)}/mo or ${ngn(PRICES_NGN.growth_15k.annual)}/yr`,
-      '30 videos, no watermark · unlimited logging · 10 staff numbers with audit · live Google Sheet',
+      foundingPrice(b) ? `🚀 *Growth*: *${ngn(foundingPrice(b)!)}/mo, your founding-shop price, locked until ${new Date(b.founding_until!).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}* (normally ${ngn(PRICES_NGN.growth_15k.monthly)}/mo)` : `🚀 *Growth*: ${ngn(PRICES_NGN.growth_15k.monthly)}/mo (about ${ngn(Math.round(PRICES_NGN.growth_15k.monthly / 30))} a day) or ${ngn(PRICES_NGN.growth_15k.annual)}/yr (2 months free)`,
+      '*Everything in Starter, plus:* 30 videos a month with no watermark · up to 10 staff numbers (every staff sale is shown to you) · live Google Sheet · priority help',
       b.subscription_tier === 'free_limited' || b.subscription_tier === 'boost' ? `⚡ Not ready for a monthly plan? *BOOST*: ${BOOST_PACKS.BOOST1.label} or ${BOOST_PACKS.BOOST2.label}. Pay a little, use more, pay again when it ends.` : '',
       Number(b.referral_wallet_ngn) > 0 ? `\n🎁 Your ${ngn(b.referral_wallet_ngn)} wallet is applied automatically.` : '',
       !paymentsLive() ? '\n_Online payment opens very soon — pick a plan and we\'ll sort it with you._' : '',

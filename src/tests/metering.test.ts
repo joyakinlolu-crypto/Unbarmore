@@ -58,7 +58,7 @@ describe('plan caps (spec)', () => {
   });
   it('trial unlimited + voice (the habit must form first); starter 250 + voice; growth unlimited + voice', () => {
     expect([PLANS.trial.tx_logged_this_month, PLANS.trial.voiceNotes]).toEqual([-1, true]);
-    expect([PLANS.starter_5k.tx_logged_this_month, PLANS.starter_5k.voiceNotes]).toEqual([250, true]);
+    expect([PLANS.starter_5k.tx_logged_this_month, PLANS.starter_5k.voiceNotes]).toEqual([-1, true]);
     expect([PLANS.growth_15k.tx_logged_this_month, PLANS.growth_15k.voiceNotes]).toEqual([-1, true]);
   });
 });
@@ -87,10 +87,8 @@ describe('proposing never charges; it only pre-checks the cap', () => {
     await proposeBatch(actor('free_limited', 59), 'whatsapp_text', three);
     expect(m.createPendingBatch).toHaveBeenCalledOnce();
   });
-  it('starter at 250/250 blocked, 249 allowed; growth never blocked', async () => {
-    await proposeBatch(actor('starter_5k', 250), 'whatsapp_voice', three);
-    expect(m.createPendingBatch).not.toHaveBeenCalled();
-    await proposeBatch(actor('starter_5k', 249), 'whatsapp_voice', three);
+  it('Starter and Growth are never blocked by a message cap, however many were used', async () => {
+    await proposeBatch(actor('starter_5k', 99999), 'whatsapp_voice', three);
     await proposeBatch(actor('growth_15k', 99999), 'whatsapp_voice', three);
     expect(m.createPendingBatch).toHaveBeenCalledTimes(2);
   });

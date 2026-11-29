@@ -81,7 +81,7 @@ export async function flyerReply(actor: Actor, photo: Buffer, caption: string, p
   // Monthly allowance per shop (migration 018). Counted before drawing, given back if drawing fails.
   const cap = PLANS[actor.business.subscription_tier].flyers;
   if (!(await consumeFlyer(actor.business, cap, monthKey()))) {
-    return reply(actor.phone).text(`🖼️ You have used your ${cap} flyers for this month.`, 'Starter gives 15 a month and Growth gives unlimited.').button('PLANS', '⭐ See plans');
+    return reply(actor.phone).text(`🖼️ You have used your ${cap} flyers for this month.`, 'Starter and Growth have no monthly limit.').button('PLANS', '⭐ See plans');
   }
   let png: Buffer;
   try {
