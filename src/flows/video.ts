@@ -1,3 +1,4 @@
+import { etaLine } from '../lib/eta.js';
 import { PLANS, VIDEOS_PER_DAY } from '../config/plans.js';
 import { consumeQuota, consumeVideoCredit, db, refundQuota, refundVideoCredit, upsertProduct, type Actor, type Business } from '../db/supabase.js';
 import { allocateVideo } from '../lib/videoAllocation.js';
@@ -60,6 +61,8 @@ export async function startVideo(
 
   const job: VideoJob = { videoId: data.id as string, businessId: actor.business.id, phone: actor.phone };
   await videoQueue.add('render', job, { jobId: `video-${data.id}` });
+  // How many videos are ahead of this one (waiting or being made, not counting itself): an honest wait instead of a fixed promise.
+  const ahead = await videoQueue.getJobCounts('waiting', 'active').then((c) => Math.max(0, (c.waiting ?? 0) + (c.active ?? 0) - 1)).catch(() => 0);
 
   return reply(actor.phone).text(
     `🎬 Making your ${p.clearance ? '48-hour flash-sale ' : ''}video for *${p.productName}*${p.priceNgn ? ` at ${ngn(p.priceNgn)}` : ''}.`,
@@ -68,7 +71,7 @@ export async function startVideo(
     ...(note ? [note] : []),
     ...(p.rawPaths.length > (isMiniPlan ? env.VIDEO_MAX_PHOTOS_MINI : env.VIDEO_MAX_PHOTOS_FULL) ? [`📸 I'll use your best ${isMiniPlan ? env.VIDEO_MAX_PHOTOS_MINI : env.VIDEO_MAX_PHOTOS_FULL} photos (the first ones you sent).`] : []),
     ...(funded ? [`🎟️ Used 1 video credit (${Math.max(0, Number(b.video_credits ?? 1) - 1)} left).`] : []),
-    'It arrives here in about 2 minutes. Keep selling! 💪',
+    etaLine(ahead, Number(process.env.VIDEO_CONCURRENCY) || 1),
   );
 }
 

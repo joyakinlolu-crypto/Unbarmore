@@ -220,6 +220,7 @@ async function processVideo(job: Job<VideoJob>): Promise<void> {
   const { data: row, error } = await db.from('video_jobs').select('*').eq('id', videoId).single();
   if (error || !row) throw new Error(`video_jobs ${videoId} not found`);
   if (row.status === 'completed') return;
+  if (row.status === 'failed') return;      // cancelled (timed out and refunded): never render it later and surprise the owner
 
   await db.from('video_jobs').update({ status: 'processing' }).eq('id', videoId);
   const business = await getBusiness(businessId);

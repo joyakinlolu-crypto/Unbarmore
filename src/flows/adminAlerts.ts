@@ -1,3 +1,4 @@
+import { cleanupStorage, RETENTION_DAYS } from '../jobs/storageCleanup.js';
 import { linksReply, sourcesReply } from './sources.js';
 import { alertAdmin, recentAlerts, takeMissedAlerts } from '../lib/alerts.js';
 import { reply, type Reply } from '../services/whatsapp.js';
@@ -42,6 +43,8 @@ export async function adminAlertCommand(phone: string, text: string): Promise<Re
   if (tv) return testVoiceReply(phone, (tv[1] ?? 'english').toLowerCase());
   const sc = t.match(/^(?:score ?card|pilot)(?:\s+(\d{1,2}))?$/i);
   if (sc) return scorecardReply(phone, sc[1] ? Number(sc[1]) : 7);
+  const cl = t.match(/^cleanup(?:\s+(dry|now))?$/i);
+  if (cl) return cleanupReply(phone, cl[1]?.toLowerCase() !== 'now');
   if (/^links?$/i.test(t)) return linksReply(phone);
   const src = t.match(/^sources?(?:\s+(\d{1,3}))?$/i);
   if (src) return sourcesReply(phone, src[1] ? Number(src[1]) : 30);
@@ -169,4 +172,18 @@ export async function adminLinkReply(phone: string): Promise<Reply> {
     '',
     'One tap, works once, expires in 10 minutes. Don\'t forward it: anyone with it can see every shop.',
   );
+}
+
+/** ADMIN: CLEANUP (dry run, only counts) · CLEANUP NOW (really deletes generated files older than the retention period). */
+async function cleanupReply(phone: string, dry: boolean): Promise<Reply> {
+  try {
+    const r = await cleanupStorage({ dryRun: dry, budgetMs: 90_000 });
+    const parts = Object.entries(r.byBucket).map(([b, n]) => `${b} ${n}`).join(' · ');
+    return reply(phone).text(
+      dry ? `🧹 *Cleanup check (nothing deleted):* ${r.deleted} generated file(s) older than ${RETENTION_DAYS} days out of ${r.checked} looked at.` : `🧹 *Cleanup done:* deleted ${r.deleted} generated file(s) older than ${RETENTION_DAYS} days (${r.checked} looked at).`,
+      parts ? `By place: ${parts}` : '',
+      'Logos and PDF receipts, invoices and statements are never touched.',
+      dry ? 'Send *CLEANUP NOW* to really delete them. This also runs by itself every night at 3:30.' : '',
+    );
+  } catch (e) { return reply(phone).text(`Cleanup could not run: ${String((e as Error)?.message ?? e).slice(0, 140)}`); }
 }

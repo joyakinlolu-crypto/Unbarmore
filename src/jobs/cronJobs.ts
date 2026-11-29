@@ -1,3 +1,5 @@
+import { cancelStuckVideos } from './stuckVideos.js';
+import { cleanupStorage } from './storageCleanup.js';
 import { firstOfMonthLine } from '../flows/calendar.js';
 import { claimDueFollowup } from '../flows/videoResults.js';
 import { Worker } from 'bullmq';
@@ -30,6 +32,7 @@ export async function registerSchedules(): Promise<void> {
   await cronQueue.upsertJobScheduler('daily-morning', { pattern: '0 7 * * *', tz: TZ }, { name: 'daily-morning' });
   await cronQueue.upsertJobScheduler('daily-checkin', { pattern: '0 21 * * *', tz: TZ }, { name: 'daily-checkin' });
   await cronQueue.upsertJobScheduler('daily-push', { pattern: '0 20 * * *', tz: TZ }, { name: 'daily-push' });
+  await cronQueue.upsertJobScheduler('storage-cleanup', { pattern: '30 3 * * *', tz: TZ }, { name: 'storage-cleanup' });
   await cronQueue.upsertJobScheduler('sunday-ceo', { pattern: '0 18 * * 0', tz: TZ }, { name: 'sunday-ceo' });
 }
 
@@ -45,6 +48,7 @@ async function checkMargins(): Promise<void> {
 
 async function hourly(): Promise<void> {
   await checkMargins().catch((e) => console.error('[cron:margins]', e));
+  await cancelStuckVideos().then((n) => { if (n) console.log(`[cron] cancelled ${n} stuck video(s) and refunded them`); }).catch((e) => console.error('[cron:stuck-videos]', e));
   const { data: downgraded } = await db.rpc('downgrade_expired');
   const ids = (downgraded ?? []) as string[];
   for (const id of ids) {
@@ -221,6 +225,7 @@ export function startCronWorker() {
         case 'daily-checkin': return dailyCheckin();
         case 'daily-push': return dailyPush();
         case 'sunday-ceo': return sundayCeo();
+        case 'storage-cleanup': { const r = await cleanupStorage(); console.log('[cron] storage cleanup', JSON.stringify(r)); return; }
       }
     },
     { connection: redisConnection, concurrency: 1 },
