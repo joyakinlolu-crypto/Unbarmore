@@ -120,7 +120,10 @@ describe('photo safeguards', () => {
     const tall = ex('ffmpeg', ['-v', 'error', '-f', 'image2pipe', '-i', '-', '-vf', 'pad=512:900:0:194:color=gray', '-f', 'image2', '-c:v', 'mjpeg', '-frames:v', '1', '-'], { input: logo, maxBuffer: 20_000_000 });
     const r = await preparePhoto(tall, 800, 640);
     expect(r.fit).toBe('blurfill'); expect(r.hero.length).toBeGreaterThan(1000);
-    const png = await renderPoster({ photo: tall, businessName: 'Ada', product: 'Gele', priceNgn: 5000, contact: null, footer: false });
-    expect(size(png)).toEqual([1080, 1350]);
-  }, 60_000);
+    for (const template of TEMPLATES) {            // tall photos use the side-by-side layout in every template, including a long name and a big price
+      const png = await renderPoster({ photo: tall, businessName: 'Ada', product: 'EPO Non smelling palm oil 1.5 litres', priceNgn: 125_000, contact: '0803 123 4567', footer: true, template });
+      expect(size(png)).toEqual([1080, 1350]);
+    }
+    expect(size(await renderPoster({ photo: tall, businessName: 'Ada', product: 'Gele', priceNgn: null, contact: null, footer: false }))).toEqual([1080, 1350]);
+  }, 90_000);
 });

@@ -144,11 +144,22 @@ async function lumaOf(file: string): Promise<LumaStats> {
   return Number.isFinite(yavg) ? { yavg, ylow: Number.isFinite(ylow) ? ylow : 16, yhigh: Number.isFinite(yhigh) ? yhigh : 235 } : { yavg: 125, ylow: 16, yhigh: 235 };
 }
 
+/** Width and height of the photo as it will look once rotated upright. */
+export async function photoSize(photo: Buffer): Promise<{ w: number; h: number }> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'psize-'));
+  try {
+    const src = path.join(dir, 'in'), up = path.join(dir, 'up.jpg');
+    await fs.writeFile(src, photo);
+    await ffmpeg(['-i', src, '-vf', "scale='min(800,iw)':'min(800,ih)':force_original_aspect_ratio=decrease", '-frames:v', '1', '-q:v', '5', up]);
+    return await probe(up);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+}
+
 /**
  * The owner's photo made ready: rotated upright, brightness and contrast lifted when it is dim or flat, then fitted to the frame
  * (tall photos blur-filled so nothing is cut off, others cropped with a slight top bias), plus a dark blurred copy for the backdrop. Never stretched.
  */
-export async function preparePhoto(photo: Buffer, fw: number, fh: number): Promise<{ hero: Buffer; blur: Buffer; fit: Fit; correction: Correction }> {
+export async function preparePhoto(photo: Buffer, fw: number, fh: number, force?: Fit): Promise<{ hero: Buffer; blur: Buffer; fit: Fit; correction: Correction }> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poster-'));
   try {
     const src = path.join(dir, 'in'), up = path.join(dir, 'up.jpg'), hero = path.join(dir, 'hero.jpg'), blur = path.join(dir, 'blur.jpg');
@@ -156,7 +167,7 @@ export async function preparePhoto(photo: Buffer, fw: number, fh: number): Promi
     await ffmpeg(['-i', src, '-vf', "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease", '-frames:v', '1', '-q:v', '2', up]);   // FFmpeg applies the phone's rotation here
     const { w, h } = await probe(up);
     const correction = lumaCorrection(await lumaOf(up));
-    const fit = chooseFit(w, h);
+    const fit = force ?? chooseFit(w, h);
     const eq = eqFilter(correction);
     if (fit === 'cover') {
       await ffmpeg(['-i', up, '-vf', `scale=${fw}:${fh}:force_original_aspect_ratio=increase,crop=${fw}:${fh}:(iw-${fw})/2:(ih-${fh})*0.35,${eq}`, '-frames:v', '1', '-q:v', '3', hero]);
@@ -245,14 +256,54 @@ function tplPrice(p: Ctx): El {
 /** Hero photo frame size per template. */
 const FRAME: Record<Template, [number, number]> = { new: [800, 640], flash: [760, 560], price: [780, 620] };
 
-interface Ctx { fw: number; fh: number; th: (typeof THEMES)[number]; hero: string; blur: string; top: El | null; tag: string; price: number | null; lines: string[]; nameSize: number; contact: string | null; footer: boolean }
+/** Tall photos (phone portrait): a tall photo frame on the left, the name and price beside it, so the bottle or bag fills the picture instead of sitting in a thin strip. */
+const TALL_FRAME: [number, number] = [520, 800];
+function tplTall(p: Ctx, template: Template): El {
+  const th = p.th;
+  const light = template === 'price';
+  const ink = light ? th.bg : '#fff';
+  const longest = Math.max(...p.tallLines.map((l) => l.length), 1);
+  const nameSize = longest <= 7 ? 82 : longest <= 10 ? 62 : 52;
+  const priceDigits = p.price !== null ? money(p.price).length : 0;
+  const priceSize = priceDigits <= 5 ? 74 : priceDigits <= 7 ? 62 : 52;
+  const root: Style = { width: POSTER_W, height: POSTER_H, flexDirection: 'column', alignItems: 'center' };
+  const layers: El[] = [];
+  if (template === 'new') {
+    Object.assign(root, { backgroundImage: `url(${p.blur})`, backgroundSize: '100% 100%' });
+    layers.push(h('div', { position: 'absolute', top: 0, left: 0, width: POSTER_W, height: POSTER_H, backgroundImage: `linear-gradient(180deg, ${th.bg}EE 0%, ${th.bg}99 38%, ${th.bg}F2 100%)` }));
+  } else if (template === 'flash') {
+    Object.assign(root, { backgroundImage: `linear-gradient(160deg, ${th.mid} 0%, ${th.bg} 70%)` });
+    layers.push(h('div', { position: 'absolute', top: -120, right: -160, width: 560, height: 560, borderRadius: 280, background: th.accent, opacity: 0.16 }),
+      h('div', { position: 'absolute', bottom: 160, left: -200, width: 520, height: 520, borderRadius: 260, background: '#fff', opacity: 0.07 }));
+  } else {
+    Object.assign(root, { backgroundImage: 'linear-gradient(180deg, #FFF8EC 0%, #F3E7D3 100%)' });
+    layers.push(h('div', { position: 'absolute', top: 0, left: 0, width: POSTER_W, height: 330, backgroundImage: `linear-gradient(160deg, ${th.mid} 0%, ${th.bg} 100%)`, borderBottomLeftRadius: 120, borderBottomRightRadius: 120 }));
+  }
+  const header = h('div', { width: POSTER_W, flexDirection: 'column', alignItems: 'center', paddingTop: 44, gap: 18 },
+    p.top ?? h('div', { height: 8 }),
+    template === 'flash' ? t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: 104, color: '#fff', letterSpacing: -2, lineHeight: 1 }, p.tag === 'SALE' ? 'FLASH SALE' : p.tag) : tagPill(p.tag, th));
+  const badge = p.price !== null
+    ? h('div', { transform: 'rotate(-6deg)', background: template === 'price' ? th.bg : th.accent, borderRadius: 26, padding: '14px 30px', boxShadow: '0 16px 34px rgba(0,0,0,0.35)', border: `6px solid ${template === 'price' ? th.accent : th.ink}`, marginTop: 10 },
+        priceRow(p.price, priceSize, template === 'price' ? '#fff' : th.ink))
+    : h('div', {});
+  const side = h('div', { width: 400, flexDirection: 'column', alignItems: 'flex-start', gap: 26, justifyContent: 'center' },
+    h('div', { flexDirection: 'column' }, ...p.tallLines.map((l) => t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: nameSize, color: ink, lineHeight: 1.08, textShadow: light ? 'none' : '0 4px 18px rgba(0,0,0,0.5)' }, l))),
+    badge);
+  return h('div', root, ...layers, header,
+    h('div', { width: 960, marginTop: 30, alignItems: 'center', justifyContent: 'space-between' }, heroFrame(p.hero, p.fw, p.fh, 48), side),
+    h('div', { position: 'absolute', bottom: 44, left: 0, width: POSTER_W, justifyContent: 'center' }, orderBar(p.contact, p.footer, !light)));
+}
+
+interface Ctx { tallLines: string[]; tall: boolean;  fw: number; fh: number; th: (typeof THEMES)[number]; hero: string; blur: string; top: El | null; tag: string; price: number | null; lines: string[]; nameSize: number; contact: string | null; footer: boolean }
 
 /** Render one poster. Throws if the photo is not an image (the caller tells the owner). */
 export async function renderPoster(i: PosterInput): Promise<Buffer> {
   const th = THEMES[(i.palette ?? 0) % THEMES.length]!;
   const template = i.template ?? pickTemplate(i.tag);
-  const [fw, fh] = FRAME[template];
-  const { hero, blur } = await preparePhoto(i.photo, fw, fh);
+  const { w: pw, h: ph } = await photoSize(i.photo);
+  const tall = chooseFit(pw, ph) === 'blurfill';                 // phone-portrait photos get the side-by-side layout
+  const [fw, fh] = tall ? TALL_FRAME : FRAME[template];
+  const { hero, blur } = await preparePhoto(i.photo, fw, fh, 'cover');
   const shop = posterShopName(i.businessName);
   const tag = (i.tag ?? (template === 'new' ? 'NEW ARRIVAL' : template === 'flash' ? 'SALE' : 'AVAILABLE NOW')).toUpperCase();
   const lines = nameLines(i.product, template === 'flash' ? 18 : 17, 2);
@@ -262,9 +313,9 @@ export async function renderPoster(i: PosterInput): Promise<Buffer> {
   const ctx: Ctx = {
     fw, fh, th, hero: uri(hero, 'image/jpeg'), blur: uri(blur, 'image/jpeg'),
     top: logoOrBadge(shop, logo, th, template !== 'price'), tag, price: i.priceNgn && i.priceNgn > 0 ? Math.round(i.priceNgn) : null,
-    lines, nameSize, contact: i.contact, footer: i.footer,
+    lines, nameSize, contact: i.contact, footer: i.footer, tall, tallLines: nameLines(i.product, 10, 4),
   };
-  const tree = template === 'new' ? tplNew(ctx) : template === 'flash' ? tplFlash(ctx) : tplPrice(ctx);
+  const tree = tall ? tplTall(ctx, template) : template === 'new' ? tplNew(ctx) : template === 'flash' ? tplFlash(ctx) : tplPrice(ctx);
   const svg = await satori(tree as never, { width: POSTER_W, height: POSTER_H, fonts: await loadFonts() });
   const png = new Resvg(svg, { fitTo: { mode: 'width', value: POSTER_W } }).render().asPng();
   if (png.length < 5000) throw new Error('poster render produced an empty image');
