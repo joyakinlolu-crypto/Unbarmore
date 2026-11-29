@@ -114,9 +114,9 @@ export const METRIC_LABEL: Record<Metric, string> = {
  */
 export const REFERRAL = {
   /** Paid to the REFERRER when the referred business makes its first paid subscription, by the plan it bought. */
-  REWARD_BY_TIER: { starter_5k: 1000, growth_15k: 3000 },
+  REWARD_BY_TIER: { starter_5k: 2000, growth_15k: 5000 },   // about 20% of the first payment (Starter ₦10,000, Growth ₦25,000). Keep in sync with migration 020
   /** The Starter amount: the headline number we quote ("get ₦1,000 for every shop you bring"). */
-  REWARD_NGN: 1000,
+  REWARD_NGN: 2000,
   /** Wallet money can discount the owner's own renewal, but only if they choose that (USE CREDIT). Cash is the default. */
   DISCOUNT_MIN_NGN: 1000,
   /** Cash payout unlocks here: one Starter referral. */

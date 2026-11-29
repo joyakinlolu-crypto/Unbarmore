@@ -37,7 +37,7 @@ You are building the production backend for **Unbarmore** (`unbarmore.com`), an 
 
 ### B. Referral System (v2: pay the referrer cash, by plan)
 - Every new business receives a unique `referral_code` (`UNBAR-XXXX`) at onboarding. The new owner is asked "Who told you about Unbarmore?" and may answer with the referrer's **business name**, phone number or code; a name is matched and confirmed before `referred_by_business_id` is set.
-- **Trigger on First Paid Conversion (`charge.success` webhook):** when a referred business makes its first paid subscription (`>= ₦5,000`) and `referral_reward_paid == FALSE`, credit **only the referrer's** `referral_wallet_ngn`: **₦1,000 for Starter, ₦3,000 for Growth** (`REFERRAL.REWARD_BY_TIER`). The new subscriber gets no wallet credit. Log one `referrer_bonus` row in `referral_ledger`, set `referral_reward_paid = TRUE`.
+- **Trigger on First Paid Conversion (`charge.success` webhook):** when a referred business makes its first paid subscription (`>= ₦5,000`) and `referral_reward_paid == FALSE`, credit **only the referrer's** `referral_wallet_ngn`: **₦2,000 for Starter, ₦5,000 for Growth** (about 20% of the first payment) (`REFERRAL.REWARD_BY_TIER`). The new subscriber gets no wallet credit. Log one `referrer_bonus` row in `referral_ledger`, set `referral_reward_paid = TRUE`.
 - Wallet is **cash by default**: bank payout once `referral_wallet_ngn >= ₦1,000`. The owner may opt in (`USE CREDIT`) to apply it to their own renewal instead.
 
 ---

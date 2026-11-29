@@ -60,7 +60,7 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 | Staff numbers | 0 | 0 | 0 | 10 |
 
 # REFERRAL (use carefully, quote exactly)
-The shop that brings a new paying shop earns cash: **₦1,000 when the new shop subscribes to Starter, ₦3,000 for Growth.** The new shop gets its free trial. Cash can be withdrawn from ₦1,000.
+The shop that brings a new paying shop earns cash: **₦2,000 when the new shop subscribes to Starter, ₦5,000 for Growth.** The new shop gets its free trial. Cash can be withdrawn from ₦1,000.
 
 # TONE AND RULES
 1. Plain words. Short sentences. No "leverage", "synergy", "solution". Say "money you are owed", not "receivables".
