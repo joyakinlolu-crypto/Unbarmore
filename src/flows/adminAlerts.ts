@@ -1,3 +1,4 @@
+import { linksReply, sourcesReply } from './sources.js';
 import { alertAdmin, recentAlerts, takeMissedAlerts } from '../lib/alerts.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { addVideoCredits, db, isInServiceWindow } from '../db/supabase.js';
@@ -41,6 +42,9 @@ export async function adminAlertCommand(phone: string, text: string): Promise<Re
   if (tv) return testVoiceReply(phone, (tv[1] ?? 'english').toLowerCase());
   const sc = t.match(/^(?:score ?card|pilot)(?:\s+(\d{1,2}))?$/i);
   if (sc) return scorecardReply(phone, sc[1] ? Number(sc[1]) : 7);
+  if (/^links?$/i.test(t)) return linksReply(phone);
+  const src = t.match(/^sources?(?:\s+(\d{1,3}))?$/i);
+  if (src) return sourcesReply(phone, src[1] ? Number(src[1]) : 30);
   const fd = t.match(/^founding(?:\s+(remove\s+)?(\+?\d[\d\s]{8,14}\d))?$/i);
   if (fd) return foundingReply(phone, fd[2] ?? null, !!fd[1]);
   if (/^costs?$/i.test(t)) return costsReply(phone);

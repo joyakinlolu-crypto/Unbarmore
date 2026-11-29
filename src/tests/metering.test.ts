@@ -52,12 +52,12 @@ beforeEach(() => {
 });
 
 describe('plan caps (spec)', () => {
-  it('free_limited: 20 text/SMS messages, voice gated off', () => {
-    expect(PLANS.free_limited.tx_logged_this_month).toBe(20);
+  it('free_limited: 60 text/SMS messages (enough to keep the habit, still a clear limit), voice gated off', () => {
+    expect(PLANS.free_limited.tx_logged_this_month).toBe(60);
     expect(PLANS.free_limited.voiceNotes).toBe(false);
   });
-  it('trial 20 + voice; starter 250 + voice; growth unlimited + voice', () => {
-    expect([PLANS.trial.tx_logged_this_month, PLANS.trial.voiceNotes]).toEqual([20, true]);
+  it('trial unlimited + voice (the habit must form first); starter 250 + voice; growth unlimited + voice', () => {
+    expect([PLANS.trial.tx_logged_this_month, PLANS.trial.voiceNotes]).toEqual([-1, true]);
     expect([PLANS.starter_5k.tx_logged_this_month, PLANS.starter_5k.voiceNotes]).toEqual([250, true]);
     expect([PLANS.growth_15k.tx_logged_this_month, PLANS.growth_15k.voiceNotes]).toEqual([-1, true]);
   });
@@ -81,10 +81,10 @@ describe('proposing never charges; it only pre-checks the cap', () => {
     expect(m.consumeQuota).not.toHaveBeenCalled();
     expect(body(r)).toContain('Confirm');
   });
-  it('free_limited at 20/20 is blocked before a batch exists; at 19/20 it is allowed', async () => {
-    expect(body(await proposeBatch(actor('free_limited', 20), 'whatsapp_text', three))).toContain('logged messages');
+  it('free_limited at 60/60 is blocked before a batch exists; at 59/60 it is allowed', async () => {
+    expect(body(await proposeBatch(actor('free_limited', 60), 'whatsapp_text', three))).toContain('logged messages');
     expect(m.createPendingBatch).not.toHaveBeenCalled();
-    await proposeBatch(actor('free_limited', 19), 'whatsapp_text', three);
+    await proposeBatch(actor('free_limited', 59), 'whatsapp_text', three);
     expect(m.createPendingBatch).toHaveBeenCalledOnce();
   });
   it('starter at 250/250 blocked, 249 allowed; growth never blocked', async () => {

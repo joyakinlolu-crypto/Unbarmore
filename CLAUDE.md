@@ -25,10 +25,10 @@ You are building the production backend for **Unbarmore** (`unbarmore.com`), an 
 
 ### A. 2-Stage Free Funnel + Paid Tiers
 1. **`trial` (Days 1–7 — Automatic on Signup):**
-   - Caps: `2` videos (watermarked), `20` transactions (voice/text/SMS), `10` OCR alert/receipt scans, unlimited PDF receipts, `1` Sunday CEO Report.
+   - Caps: `3` short videos (watermarked), **unlimited** logging (the habit must form before any wall), `10` OCR alert/receipt scans, unlimited PDF receipts, `1` Sunday CEO Report.
 2. **`free_limited` (Day 8+ Automatic Downgrade — Never Hard-Lock):**
    - Triggered automatically by hourly cron when `trial_ends_at < NOW()` and user has not paid.
-   - Monthly Caps: `1` watermarked video/mo, `20` text/SMS logs/mo (**no voice notes or OCR image scans**), `3` PDF receipts/mo, and **0 paid outbound Sunday templates** (only teaser inside 24-hr window).
+   - Monthly Caps: `1` watermarked video/mo, `60` text/SMS logs/mo (**no voice notes or OCR image scans**), `3` PDF receipts/mo, `CHASE` reminders for the `3` biggest debts only, and **0 paid outbound Sunday templates** (only teaser inside 24-hr window).
 3. **`starter_5k` (₦5,000/month OR ₦50,000/year — 2 Months Free):**
    - Monthly Caps: `15` HD videos/mo (choice of 3 studio themes, subtle watermark), `250` voice/text/SMS logs/mo, `150` OCR scans/mo, unlimited PDF receipts, daily 9 PM check-in, Real-Time Inflation Shield, and full Sunday CEO Report with 1-tap action buttons.
 4. **`growth_15k` (₦15,000/month OR ₦150,000/year — Multi-Staff Tier):**

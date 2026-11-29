@@ -147,6 +147,21 @@ describe('CHASE: one message, a tap-to-send link per customer', () => {
     const t = body(await chaseDebtsReply(actor, 'yoruba'));
     expect(t.length).toBeLessThan(4000); expect(t).toContain('more');
   });
+  it('the FREE plan gets reminders for the 3 biggest debts only, and is told what the rest is worth', async () => {
+    m.debtors.mockResolvedValue([5000, 90000, 12000, 40000, 7000].map((n, i) => d({ id: `f${i}`, name: `Debtor${i}`, outstanding_debt_ngn: n })));
+    const free = { ...(actor as object), business: { id: 'b1', name: 'Ada Fabrics', subscription_tier: 'free_limited' } } as never;
+    const t = body(await chaseDebtsReply(free));
+    expect(t).toContain('Debtor1'); expect(t).toContain('Debtor3'); expect(t).toContain('Debtor2');      // 90k, 40k, 12k
+    expect(t).not.toContain('Debtor0'); expect(t).not.toContain('Debtor4');                               // 5k, 7k stay hidden
+    expect(t).toContain('2 more customers owe you ₦12,000'); expect(t).toContain('Starter');
+  });
+  it('a Starter shop sees every debtor', async () => {
+    m.debtors.mockResolvedValue([5000, 90000, 12000, 40000, 7000].map((n, i) => d({ id: `s${i}`, name: `Debtor${i}`, outstanding_debt_ngn: n })));
+    const starter = { ...(actor as object), business: { id: 'b1', name: 'Ada Fabrics', subscription_tier: 'starter_5k' } } as never;
+    const t = body(await chaseDebtsReply(starter));
+    for (let i = 0; i < 5; i++) expect(t).toContain(`Debtor${i}`);
+    expect(t).not.toContain('The free plan shows');
+  });
   it('nobody owes → a short good-news line', async () => { m.debtors.mockResolvedValue([]); expect(body(await chaseDebtsReply(actor))).toContain('Nobody owes you'); });
 });
 

@@ -1,6 +1,7 @@
 /** A bare "hi" / "good morning" needs no AI call: answer from a fixed, friendly template. Pure. */
 const GREETING = /^(?:hi+|hey+|hello+|hola|howdy|yo|sup|good (?:morning|afternoon|evening|day)|gm|how far|how are you|how you dey|wetin dey|e kaaro|e kaasan|e kaale|ina kwana|nnoo)[\s.!?,]*$/i;
-export const isGreeting = (t: string): boolean => GREETING.test(t.trim());
+/** A tagged-link first message ("Hi #fb") is still a greeting: the tag is only for counting where shops come from. */
+export const isGreeting = (t: string): boolean => GREETING.test(t.replace(/#[a-z0-9_-]+/gi, '').trim());
 
 /** What Unbarmore does, in one breath, and three things to try. No city, no jargon. */
 export function welcomeLines(shop: string): string[] {

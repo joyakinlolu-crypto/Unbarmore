@@ -1,3 +1,4 @@
+import { extractSource } from '../lib/source.js';
 import { isGreeting, welcomeLines } from '../lib/greeting.js';
 import { helpFromText, helpPicker, helpTopicReply } from '../flows/help.js';
 import { parseHelpCommand } from '../lib/help.js';
@@ -235,7 +236,7 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
   if (session.current_state === 'IDLE' || !['ONBOARDING_NAME', 'ONBOARDING_REFERRAL'].includes(session.current_state)) {
     // Referral deep link: wa.me/<bot>?text=Hi%20UNBAR-XXXX — capture it so the "who referred you" step is skipped.
     const code = text.match(REF_RE)?.[0]?.toUpperCase() ?? null;
-    await setSession(phone, 'ONBOARDING_NAME', { referral_code: code });
+    await setSession(phone, 'ONBOARDING_NAME', { referral_code: code, source: extractSource(text) });
     return reply(phone).text(
       `👋 Welcome to *Unbarmore*${profileName ? `, ${profileName.split(' ')[0]}` : ''}!`,
       'I remember what is easy to forget in your business: *who owes you, what is running low, who to follow up*. So you stop losing money. All inside WhatsApp, no app to learn.',
@@ -249,6 +250,8 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
     const name = extractBusinessName(text);
     if (!name) return reply(phone).text('I need just the *short name* of your business, the name customers know you by. It will show on your receipts, e.g. _Ada Fabrics_.');
     const biz = await createBusiness(phone, name, profileName);
+    const source = (session.pending_payload.source as string | null) ?? null;
+    if (source) await updateBusiness(biz.id, { signup_source: source }).catch(() => undefined);   // migration 017 not run yet: skip quietly
     const savedCode = (session.pending_payload.referral_code as string | null) ?? null;
     if (savedCode) {
       const found = await lookupReferrer(savedCode, biz.id, phone);

@@ -49,6 +49,8 @@ export interface Business {
   address?: string | null;
   /** "GTBank 0123456789 Ada Fabrics": printed on quotes. Needs migration 011. */
   pay_details?: string | null;
+  /** The channel the shop came from, from a tagged link (Hi #fb). Needs migration 017. */
+  signup_source?: string | null;
   /** Locked Growth price for a founding shop, until founding_until. Needs migration 014. */
   founding_price_ngn?: number | null;
   founding_until?: string | null;

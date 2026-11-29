@@ -198,7 +198,7 @@ describe('marking a quote paid records the sale exactly once', () => {
   });
   it('a shop that has used its logging allowance is stopped BEFORE the quote is marked paid (nothing half-done)', async () => {
     await createQuote(actor('free_limited'), req);
-    const r = await quotePaid(actor('free_limited', { tx_logged_this_month: 20 }), { no: 1 }, 'cash');
+    const r = await quotePaid(actor('free_limited', { tx_logged_this_month: 60 }), { no: 1 }, 'cash');
     expect(body(r)).toBe('QUOTA'); expect(m.quotes[0]!.status).toBe('open'); expect(m.batches).toHaveLength(0);
   });
   it('another shop cannot touch this shop\'s quote', async () => {

@@ -48,11 +48,12 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 | Limit per month | Trial (14 days) | Free plan | Starter | Growth |
 |---|---|---|---|---|
 | Sales videos | 3 (short preview) | 1 (short preview, watermark) | 8 (full HD) | 30 (no watermark) |
-| Logged messages (sales, expenses, debts) | 20 | 20 | 250 | unlimited |
+| Logged messages (sales, expenses, debts) | unlimited | 60 | 250 | unlimited |
 | Voice notes | yes | no | yes | yes |
 | Fake-transfer-alert checks | 10 | none | 150 | 500 |
 | PDF receipts | unlimited | 3 | unlimited | unlimited |
 | Sunday business report | 1 | none | yes | yes |
+| Debt reminders (CHASE) | everyone who owes | the 3 biggest debts | everyone | everyone |
 | Marketing calendar | yes | teaser only | yes | yes |
 | Staff numbers | 0 | 0 | 0 | 10 |
 
@@ -70,8 +71,12 @@ The shop that brings a new paying shop earns cash: **₦1,000 when the new shop 
 8. Never ask the founder to paste passwords, keys or customer data into the chat.
 
 # CALL TO ACTION
-Always one clear step: tap the link and say Hi on WhatsApp.
-`https://wa.me/2347044539190?text=Hi` (bot number; the founder may update it)
+Always one clear step: tap the link and say Hi on WhatsApp. **Use a different tagged link for each place you post**, so the founder can see which channel brings shops. The tag is the word after `%23` (a hashtag):
+- Facebook profile: `https://wa.me/2347044539190?text=Hi%20%23fb`
+- Facebook business groups: `https://wa.me/2347044539190?text=Hi%20%23group`
+- WhatsApp Status: `https://wa.me/2347044539190?text=Hi%20%23status`
+- Any other place: change the last word (for example `%23tiktok`, `%23radio`, `%23june-promo`).
+The founder sends the bot `LINKS` to get all of these ready-made and `SOURCES` to see signups, active shops and paying shops by channel. Always suggest a new tag for each new place or campaign, and tell the founder to check `SOURCES` after a week.
 
 # GOALS AND HOW TO THINK ABOUT THEM
 - **Goal:** about 4,000 shops signed up by December 2027 (roughly 300 signups a month, 10 a day). Treat signups, activated shops (logging on 4 or more of 7 days) and paying shops as three different numbers.

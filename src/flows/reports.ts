@@ -1,3 +1,4 @@
+import { PLANS } from '../config/plans.js';
 import { completenessFor } from './completeness.js';
 import {
   consumeQuota, deadStock, debtors, expensesByCategory, ledgerSummary, signedUrl, topProducts, uploadFile, db,
@@ -105,8 +106,12 @@ export function reportTemplateParams(b: Business, r: WeeklyReport): string[] {
  */
 const CHASE_BUDGET = 3300; // characters; WhatsApp's text limit is 4096
 export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'english'): Promise<Reply> {
-  const list = (await debtors(actor.business.id, 12)).filter((d) => d.outstanding_debt_ngn > 0);
-  if (!list.length) return reply(actor.phone).text('🎉 Nobody owes you money right now.');
+  const everyone = (await debtors(actor.business.id, 12)).filter((d) => d.outstanding_debt_ngn > 0).sort((a, b) => b.outstanding_debt_ngn - a.outstanding_debt_ngn);
+  if (!everyone.length) return reply(actor.phone).text('🎉 Nobody owes you money right now.');
+  // The free plan gets ready reminders for the 3 BIGGEST debts: enough to feel it work, and the full list is the reason to upgrade.
+  const cap = PLANS[actor.business.subscription_tier]?.chaseDebtors ?? -1;
+  const list = cap >= 0 ? everyone.slice(0, cap) : everyone;
+  const hidden = everyone.length - list.length;
   const lines: string[] = [];
   const sent: string[] = [];
   let used = 0, noNumber = 0;
@@ -129,6 +134,7 @@ export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'englis
     ...lines,
     '',
     more > 0 ? `…and ${more} more. Send these first, then say *CHASE* again.` : '',
+    hidden > 0 ? `🔒 ${hidden} more customer${hidden > 1 ? 's' : ''} owe you ${ngn(everyone.slice(list.length).reduce((a, d) => a + d.outstanding_debt_ngn, 0))}. The free plan shows your 3 biggest debts. *Starter* shows everyone.` : '',
     noNumber > 0 ? `Tip: save their numbers (_Femi's number is 0803…_) and the link opens straight to their chat.` : '',
     `When someone gives a date, tell me: _Femi will pay Friday_ and I'll remind you that morning. Pidgin: *CHASE PIDGIN* · Yoruba: *CHASE YORUBA*`,
   );

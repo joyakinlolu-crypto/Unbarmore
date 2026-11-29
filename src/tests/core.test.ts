@@ -39,7 +39,7 @@ describe('webhook signatures', () => {
 describe('plan caps match the spec', () => {
   it('trial', () => {
     const t = PLANS.trial;
-    expect([t.videos_used_this_month, t.tx_logged_this_month, t.ocr_scans_used_this_month, t.pdf_receipts_used_this_month, t.ceo_reports_used_this_month]).toEqual([3, 20, 10, -1, 1]);   // pilot: 3 (was 5: photo cleanup is ~90% of the AI bill) short videos over the 14-day trial (was 2 full ones)
+    expect([t.videos_used_this_month, t.tx_logged_this_month, t.ocr_scans_used_this_month, t.pdf_receipts_used_this_month, t.ceo_reports_used_this_month]).toEqual([3, -1, 10, -1, 1]);   // pilot: 3 (was 5: photo cleanup is ~90% of the AI bill) short videos over the 14-day trial (was 2 full ones)
   });
   it('trial lasts 14 days; short (~10 s) videos on the free tiers, full HD on paid', () => {
     expect(TRIAL_DAYS).toBe(14);
@@ -49,7 +49,7 @@ describe('plan caps match the spec', () => {
   });
   it('free_limited never gets voice, OCR or paid outbound', () => {
     const f = PLANS.free_limited;
-    expect([f.videos_used_this_month, f.tx_logged_this_month, f.pdf_receipts_used_this_month]).toEqual([1, 20, 3]);
+    expect([f.videos_used_this_month, f.tx_logged_this_month, f.pdf_receipts_used_this_month]).toEqual([1, 60, 3]);
     expect(f.voiceNotes).toBe(false);
     expect(f.ocr_scans_used_this_month).toBe(0);
     expect(f.outboundCeoTemplate).toBe(false);
