@@ -12,6 +12,7 @@ import { signedUrl, uploadFile } from '../db/supabase.js';
 import { cloudVoiceStatus, synthesizeVoiceover } from '../services/ttsService.js';
 import { PRICES_NGN } from '../config/plans.js';
 import { usdNgn } from '../lib/aiCost.js';
+import { parseGrantPlan, trialExpiry } from '../lib/grantPlan.js';
 import { FOUNDING, foundingUntilFrom, marginTableText } from '../lib/pricing.js';
 
 const wat = (t: number) => new Date(t + 3600_000).toISOString().slice(5, 16).replace('T', ' ');
@@ -51,6 +52,18 @@ export async function adminAlertCommand(phone: string, text: string): Promise<Re
       if (await isInServiceWindow(phoneKey)) await reply(phoneKey).text(`🎉 Your Boost is on for ${gb[2]} more days. Send *BOOST* to see when it ends.`).send().catch(() => undefined);
       return reply(phone).text(`✅ Boost added to *${biz.name}*: ${gb[2]} days, until ${until.slice(0, 16).replace('T', ' ')} UTC.`);
     } catch (e) { return reply(phone).text(`Could not add the Boost: ${String((e as Error)?.message ?? e).slice(0, 120)} (has migration 019 been run?)`); }
+  }
+  // GRANT PLAN 08012345678 growth 7: a free trial of a paid plan for a pilot shop (pays nothing, drops back to free on its own)
+  const gp = parseGrantPlan(t);
+  if (gp) {
+    const { data: biz } = await db.from('businesses').select('id, name, subscription_tier').eq('owner_phone', gp.phone).maybeSingle();
+    if (!biz) return reply(phone).text(`No shop found for that number. They must say Hi to the bot first, then run this.`);
+    if (biz.subscription_tier === 'starter_5k' || biz.subscription_tier === 'growth_15k') return reply(phone).text(`${biz.name} is already on ${biz.subscription_tier}. I did not change it.`);
+    const { error } = await db.from('businesses').update({ subscription_tier: gp.tier, subscription_expires_at: trialExpiry(gp.days) }).eq('id', biz.id);
+    if (error) return reply(phone).text(`Could not start the trial: ${String(error.message).slice(0, 120)}`);
+    const label = gp.tier === 'growth_15k' ? 'Growth' : 'Starter';
+    if (await isInServiceWindow(gp.phone)) await reply(gp.phone).text(`🎉 You now have *${label}* free for ${gp.days} days. Try it properly: tell me every sale and payment, add your staff (*ADD STAFF 0803… Name*), and send *BALANCE <customer name>* to get a statement for any customer.`).send().catch(() => undefined);
+    return reply(phone).text(`✅ *${biz.name}* is on ${label} for ${gp.days} days, then drops back to the free plan on its own (nothing is deleted). Run *SCORECARD* after a week to see what they used.`);
   }
   if (/^admin (?:link|web|login|console)$/i.test(t)) return adminLinkReply(phone);
   const tv = t.match(/^test voice(?:\s+(yoruba|pidgin|english))?$/i);

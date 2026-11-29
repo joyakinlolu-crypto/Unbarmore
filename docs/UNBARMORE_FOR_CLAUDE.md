@@ -94,6 +94,7 @@ The founder sends the bot `LINKS` to get all of these ready-made and `SOURCES` t
 - Pilot phase: 5 to 10 shops, 7 days of data wanted before changing prices or going live with payments.
 - Pain-picker on first message: "What do you forget most?" (Who owes me / Stock and prices / Who to follow up).
 - Open decisions: founding-shop price, AI-designed status pictures (not built), Hausa and Igbo voices (not available).
+- Pilot trials: the founder can give a pilot shop a free 7-day Growth or Starter trial by hand. After it ends the shop drops to the free plan and nothing is deleted. Only offer this to pilot shops the founder names.
 - Real stories and screenshots from pilot shops: [ADD HERE with permission]
 - Content channels in use: Facebook profile, Facebook business groups.
 
