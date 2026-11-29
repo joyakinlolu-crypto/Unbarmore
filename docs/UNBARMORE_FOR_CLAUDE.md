@@ -28,6 +28,7 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 # WHAT IT DOES (real features only)
 - **Log sales and expenses** by text or voice note: "sold 2 bags rice 30k cash, bought fuel 5k". It confirms before saving. UNDO within 5 minutes.
 - **Debts:** record who owes you, ask "who owes me?", `CHASE` writes a polite reminder for each person (English, Pidgin or Yoruba) that the owner sends with one tap. "Femi will pay Friday" sets a reminder for that morning.
+- **Customer statement:** `BALANCE Mama Tunde` shows what she owes and gives a ready message (last purchases, payments, balance) that the owner taps to send from their own WhatsApp.
 - **True profit:** after the cost of goods, not just money in. Says how complete the number is.
 - **Receipts and invoices** as branded PDFs with the shop's name, logo, bank details. Invoices can have a payment plan and part-payments.
 - **Sales videos** from 2 to 3 product photos, with a voiceover (English, Pidgin, Yoruba), made in minutes.

@@ -32,6 +32,8 @@ import { answerQuery } from '../flows/insights.js';
 import {
   acceptMarginShield, bankAlertReply, confirmAndRespond, discardPending, linesToDrafts, MAX_LINES_PER_MESSAGE, proposeBatch, quotaReply, undoAndRespond,
 } from '../flows/ledger.js';
+import { balanceReply } from '../flows/balance.js';
+import { parseBalanceCommand } from '../lib/balanceStatement.js';
 import { chaseDebtsReply, deadStockPromoReply, statementReply } from '../flows/reports.js';
 import { linkReferrer, lookupReferrer, REF_CODE_RE } from '../flows/referral.js';
 import { parseChaseCommand, parsePromise } from '../lib/debtReminders.js';
@@ -522,6 +524,8 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
   const promise = parsePromise(t, watDateKey());
   if (promise) { const rep = await recordPromise(actor, promise.name, promise.date); if (rep) return rep; }
   if (upper === 'PROMO') return deadStockPromoReply(actor);
+  const bal = parseBalanceCommand(t);
+  if (bal) return balanceReply(actor, bal.name);
   if (upper === 'STATEMENT') return statementReply(actor);
   if (isGreeting(t)) return welcomeReply(actor);
   const helpCmd = parseHelpCommand(t);
@@ -618,7 +622,7 @@ function helpMenu(actor: Actor): Reply {
     '📄 Say "invoice for Mama Tunde, 2 lace 50k each" for a branded invoice · INVOICES · INV-014 PAID · MY ACCOUNT (bank details) · MY ADDRESS (shown on receipts and invoices)',
     '🖼️ FLYER — send a photo with "flyer Ankara gown 15k" for a ready poster · MAKE LOGO — a free logo',
     '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me what is in your drawer and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
-    'Commands: UNDO · CHASE · PROMO · STATEMENT · THEME · REFER · PLANS · RC 1234567',
+    'Commands: UNDO · CHASE · BALANCE Mama Tunde · PROMO · STATEMENT · THEME · REFER · PLANS · RC 1234567',
   );
 }
 
