@@ -180,7 +180,7 @@ describe('Google Cloud Text-to-Speech (the path around the Gemini API\'s 10-a-da
     let { mod } = await setup(undefined);
     expect(await mod.cloudVoiceStatus()).toMatch(/^NOT SET/);
     ({ mod } = await setup('{"hello": "world"}'));
-    const bad = await mod.cloudVoiceStatus(); expect(bad).toMatch(/^UNREADABLE/); expect(bad).toContain('18 characters'); expect(bad).toContain('starts with {');
+    const bad = await mod.cloudVoiceStatus(); expect(bad).toMatch(/^UNREADABLE/); expect(bad).toContain('18 characters'); expect(bad).toContain('valid JSON: yes'); expect(bad).toContain('has private_key: no');
     ({ mod } = await setup(JSON.stringify(sa)));
     synth.mockResolvedValue([{ audioContent: Buffer.from('ID3') }]);
     const ok = await mod.cloudVoiceStatus(); expect(ok).toMatch(/^WORKING: Nigerian Gemini voice WORKING; regular Google voice WORKING/); expect(ok).not.toContain('PRIVATE KEY'); expect(ok).not.toContain(sa.client_email);

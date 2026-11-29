@@ -13,14 +13,52 @@ let gClient: TextToSpeechClient | null = null;
 let cloudClient: TextToSpeechClient | null = null;
 let cloudCoolUntil = 0;
 
-/** Raw JSON or base64 of it → credentials object. null when not configured or unreadable (we then simply don't use Cloud TTS). */
-export function parseCloudCredentials(raw: string | undefined): { client_email: string; private_key: string; project_id?: string } | null {
-  if (!raw?.trim()) return null;
-  try {
-    const txt = raw.trim().startsWith('{') ? raw.trim() : Buffer.from(raw.trim(), 'base64').toString('utf8');
-    const j = JSON.parse(txt) as { client_email?: string; private_key?: string; project_id?: string };
-    return j.client_email && j.private_key ? { client_email: j.client_email, private_key: j.private_key.replace(/\\n/g, '\n'), project_id: j.project_id } : null;
-  } catch { return null; }
+export interface CloudCreds { client_email: string; private_key: string; project_id?: string }
+
+/** Rebuild a PEM private key from whatever a settings box did to it: \\n as text, real newlines, spaces, doubled backslashes. null if there is no key in the text. */
+export function repairPrivateKey(text: string): string | null {
+  const m = /-----BEGIN ((?:RSA )?PRIVATE KEY)-----([\s\S]*?)-----END (?:RSA )?PRIVATE KEY-----/.exec(text);
+  if (!m) return null;
+  const body = m[2]!.replace(/\\+n/g, '').replace(/\\+r/g, '').replace(/[\s\\]/g, '');
+  if (body.length < 100) return null;
+  return `-----BEGIN ${m[1]}-----\n${body.match(/.{1,64}/g)!.join('\n')}\n-----END ${m[1]}-----\n`;
+}
+
+/**
+ * Raw JSON, base64 of it, or JSON that a settings box has mangled (quotes around it, real line breaks inside the key, doubled backslashes) → credentials.
+ * null when not configured or no usable client_email and private_key can be found (we then simply don't use Cloud TTS).
+ */
+export function parseCloudCredentials(raw: string | undefined): CloudCreds | null {
+  let txt = raw?.trim();
+  if (!txt) return null;
+  if (!/[{"]/.test(txt.charAt(0)) && !txt.includes('PRIVATE KEY')) {                 // base64 of the file
+    try { txt = Buffer.from(txt, 'base64').toString('utf8'); } catch { return null; }
+  }
+  const tryJson = (t: string): CloudCreds | null => {
+    try {
+      let v: unknown = JSON.parse(t);
+      if (typeof v === 'string') v = JSON.parse(v);                                  // the whole thing was wrapped in quotes
+      const j = v as { client_email?: string; private_key?: string; project_id?: string };
+      const key = j.private_key ? repairPrivateKey(j.private_key) ?? (j.private_key.includes('PRIVATE KEY') ? j.private_key.replace(/\\n/g, '\n') : null) : null;
+      return j.client_email && key ? { client_email: j.client_email, private_key: key, project_id: j.project_id } : null;
+    } catch { return null; }
+  };
+  const direct = tryJson(txt);
+  if (direct) return direct;
+  // Not valid JSON any more: pull the three fields out of the text instead.
+  const email = /"client_email"\s*:\s*"([^"\\]+)"/.exec(txt)?.[1];
+  const project = /"project_id"\s*:\s*"([^"\\]+)"/.exec(txt)?.[1];
+  const key = repairPrivateKey(txt);
+  return email && key ? { client_email: email, private_key: key, project_id: project } : null;
+}
+
+/** What a credential value contains, in words and without revealing any of it. For the admin diagnostic. */
+export function describeCredentials(raw: string): string {
+  const t = raw.trim();
+  const has = (re: RegExp) => (re.test(t) ? 'yes' : 'no');
+  let json = 'no';
+  try { JSON.parse(t); json = 'yes'; } catch { /* not plain JSON */ }
+  return `${t.length} characters, valid JSON: ${json}, has client_email: ${has(/"client_email"/)}, has private_key: ${has(/PRIVATE KEY/)}, has "type": "service_account": ${has(/"type"\s*:\s*"service_account"/)}`;
 }
 
 /** Plain-words status of the Cloud TTS setup, for the admin TEST VOICE command. Never throws, never reveals the credential. */
@@ -28,7 +66,7 @@ export async function cloudVoiceStatus(yoruba = false): Promise<string> {
   const raw = env.GOOGLE_TTS_CREDENTIALS_JSON;
   if (!raw?.trim()) return 'NOT SET: this server has no GOOGLE_TTS_CREDENTIALS_JSON. Check the variable name is exactly that, it is on the Unbarmore service, and Railway finished redeploying.';
   const creds = parseCloudCredentials(raw);
-  if (!creds) return `UNREADABLE: the variable is set (${raw.trim().length} characters, ${raw.trim().startsWith('{') ? 'starts with {' : 'does not start with {'}) but it is not a service-account key. It must be the key file's JSON, or the base64 of that file, containing "client_email" and "private_key".`;
+  if (!creds) return `UNREADABLE: I found the variable (${describeCredentials(raw)}) but could not get a usable key out of it. Use the key file's JSON exactly as downloaded, or its base64 as ONE line.`;
   const clean = (e: unknown) => String((e as Error)?.message ?? e).replace(/-----BEGIN[\s\S]*?END[^-]*-----/g, '[key]').replace(/\s+/g, ' ').slice(0, 220);
   const [g, n] = await Promise.all([cloudTts('Test.', yoruba, 'gemini').then(() => 'ok', clean), yoruba ? Promise.resolve('n/a') : cloudTts('Test.', false, 'named').then(() => 'ok', clean)]);
   const gem = g === 'ok' ? 'Nigerian Gemini voice WORKING' : `Nigerian Gemini voice REJECTED (${g})`;
