@@ -70,7 +70,10 @@ export const wantsAiPoster = (caption: string) => /\b(?:ai|premium|designer|pro)
 /** Remove the AI words so the rest parses as product and price. */
 export const stripAiWord = (caption: string) => caption.replace(/\b(?:ai|premium|designer|pro)\b/gi, ' ').replace(/\s+/g, ' ').trim();
 
-export async function flyerReply(actor: Actor, photo: Buffer, caption: string, palette = 0, tag?: string): Promise<Reply> {
+/** Did the owner name a colour? If not, the poster picks one that suits the photo. */
+export const colourNamed = (text: string) => /\b(green|navy|wine)\b/i.test(text);
+
+export async function flyerReply(actor: Actor, photo: Buffer, caption: string, palette = 0, tag?: string, autoTheme = false): Promise<Reply> {
   const parsed = flyerCaption(caption);
   if (!parsed) {
     return reply(actor.phone).text('I need the product name and price in the caption, like: _flyer Ankara gown 15k_');
@@ -85,13 +88,13 @@ export async function flyerReply(actor: Actor, photo: Buffer, caption: string, p
     png = await renderFlyer({
       photo, businessName: actor.business.name, product: parsed.name, priceNgn: parsed.price,
       contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone), logo: await loadLogo(actor.business),
-      footer: PLANS[actor.business.subscription_tier].watermark !== 'none', palette, tag,
+      footer: PLANS[actor.business.subscription_tier].watermark !== 'none', palette, tag, autoTheme,
     });
   } catch (e) { await refundFlyer(actor.business.id, monthKey()); throw e; }
   const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/${Date.now()}.png`, png, 'image/png');
   return reply(actor.phone)
     .image(await signedUrl('cleaned-images', path))
-    .text(`🖼️ *${parsed.name}* is ready. Post it on your WhatsApp Status now.`, 'Other looks: add *SALE* (flash sale), *NEW* (new arrival) or *RESTOCK*, and *NAVY* or *WINE* for a colour, e.g. _flyer gele 5k sale navy_.',
+    .text(`🖼️ *${parsed.name}* is ready. Post it on your WhatsApp Status now.`, 'Other looks: add *SALE* (flash sale), *NEW* (new arrival) or *RESTOCK*, and *GREEN*, *NAVY* or *WINE* to choose the colour (I pick one that suits your photo if you do not), e.g. _flyer gele 5k sale navy_.',
       'Want a fully designed AI poster? Send the photo with _AI flyer ' + parsed.name + ' ' + (parsed.price / 1000 >= 1 && parsed.price % 1000 === 0 ? parsed.price / 1000 + 'k' : parsed.price) + '_ (uses 1 video credit).');
 }
 
@@ -117,9 +120,10 @@ export async function aiPosterReply(actor: Actor, photo: { data: Buffer; mimeTyp
 
 /** NAVY / WINE at the end of the caption picks another colour. */
 export function pickPalette(caption: string): { caption: string; palette: number } {
-  const m = caption.match(/\b(navy|wine)\b\s*$/i);
+  const m = caption.match(/\b(green|navy|wine)\b\s*$/i);
   if (!m) return { caption, palette: 0 };
-  return { caption: caption.slice(0, m.index).trim(), palette: m[1]!.toLowerCase() === 'navy' ? 1 : 2 };
+  const k = m[1]!.toLowerCase();
+  return { caption: caption.slice(0, m.index).trim(), palette: k === 'navy' ? 1 : k === 'wine' ? 2 : 0 };
 }
 
 /** SALE / NEW / RESTOCK at the end of the caption changes the headline tag. */

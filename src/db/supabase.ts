@@ -195,16 +195,24 @@ export async function touchInbound(phone: string): Promise<void> {
   ), 'touchInbound');
 }
 
+/** Half-finished steps that should not wait forever: a day later, "sold 2 lace 50k" must be a sale, not the details of a video the owner abandoned. */
+export const EXPIRING_STATES: SessionState[] = ['AWAITING_VIDEO_DETAILS', 'AWAITING_FLYER_INFO', 'AWAITING_TX_EDIT'];
+export const STATE_TTL_MS = 45 * 60_000;
+export const stateExpired = (state: string, payload: Record<string, unknown>, now = Date.now()): boolean =>
+  (EXPIRING_STATES as string[]).includes(state) && typeof payload._at === 'number' && now - payload._at > STATE_TTL_MS;
+
 export async function getSession(phone: string): Promise<Session> {
   const { data } = await db.from('whatsapp_sessions').select('*').eq('phone_number', phone).maybeSingle();
-  return (data as Session | null) ?? {
+  const row = data as Session | null;
+  if (row && stateExpired(row.current_state, row.pending_payload ?? {})) return { ...row, current_state: 'IDLE', pending_payload: {} };
+  return row ?? {
     phone_number: phone, business_id: null, current_state: 'IDLE', pending_payload: {}, last_inbound_at: new Date().toISOString(),
   };
 }
 
 export async function setSession(phone: string, state: SessionState, payload: Record<string, unknown> = {}, businessId?: string): Promise<void> {
   must(await db.from('whatsapp_sessions').upsert({
-    phone_number: phone, current_state: state, pending_payload: payload,
+    phone_number: phone, current_state: state, pending_payload: { ...payload, _at: Date.now() },
     ...(businessId ? { business_id: businessId } : {}),
   }, { onConflict: 'phone_number' }), 'setSession');
 }

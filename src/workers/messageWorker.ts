@@ -38,7 +38,7 @@ import { occurredAt } from '../lib/sentAt.js';
 import { cashCountReply, splitCommandReply } from '../flows/cashCount.js';
 import { addressReply, createQuote, payDetailsReply, quoteCancel, quoteExtend, quotePaid, quotesListReply } from '../flows/quotes.js';
 import { parseAddressCommand, parsePayDetailsCommand, parseQuoteCommand } from '../lib/quote.js';
-import { FLYER_HELP, FLYER_PER_DAY, aiPosterReply, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, isFlyerCaption, stripAiWord, wantsAiPoster, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
+import { FLYER_HELP, FLYER_PER_DAY, aiPosterReply, colourNamed, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, isFlyerCaption, stripAiWord, wantsAiPoster, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
 import { parseCount } from '../lib/cashCount.js';
 import { remakeLastVideo, startVideo } from '../flows/video.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
@@ -383,7 +383,7 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
       await setSession(actor.phone, 'IDLE', {});
       if (!ok) return reply(actor.phone).text(`You've made ${FLYER_PER_DAY} pictures today. Try again tomorrow.`);
       const photo = await downloadFile('raw-images', String(p.path ?? ''));
-      return flyerReply(actor, photo, pick.caption, pick.palette !== 0 ? pick.palette : Number(p.palette ?? 0), pick.tag ?? (typeof p.tag === 'string' ? p.tag : undefined));
+      return flyerReply(actor, photo, pick.caption, pick.palette !== 0 ? pick.palette : Number(p.palette ?? 0), pick.tag ?? (typeof p.tag === 'string' ? p.tag : undefined), !colourNamed(text) && Number(p.palette ?? 0) === 0);
     }
     case 'AWAITING_VIDEO_DETAILS': {
       // Waiting for video details but they asked for something else ("can you make a flyer"): do not read that as a product name.
@@ -909,7 +909,13 @@ export async function flushImageBatch(phone: string): Promise<void> {
   if (!actor) return;
   bindUsageToBusiness(actor.business.id);
   const caption = items.map((i) => i.caption).filter(Boolean).join(' ');
-  const images = await Promise.all(items.slice(0, 5).map((i) => downloadMedia(i.mediaId)));
+  let images: Awaited<ReturnType<typeof downloadMedia>>[];
+  try { images = await Promise.all(items.slice(0, 5).map((i) => downloadMedia(i.mediaId))); }
+  catch (err) {
+    console.error('[images] could not download:', String((err as Error)?.message ?? err).slice(0, 200));
+    await sendReplySafely(reply(phone).text('😕 I could not get that photo from WhatsApp. Please send it again.'), phone);
+    return;
+  }
 
   let r: Reply;
   // Photos + a caption with a name and a price = video details. Read deterministically: the AI router reads "Cord lace 17500" as
@@ -919,23 +925,30 @@ export async function flushImageBatch(phone: string): Promise<void> {
     return;
   }
   if (isFlyerCaption(caption)) {
-    const { ok } = await dailyCount(redis, `flyer:${phone}:${watDateKey()}`, FLYER_PER_DAY);
-    if (ok && wantsAiPoster(caption)) {
-      // Fully designed AI poster: needs the name and price in the caption, and spends a video credit.
-      r = await aiPosterReply(actor, images[0]!, caption);
+    try {
+      const { ok } = await dailyCount(redis, `flyer:${phone}:${watDateKey()}`, FLYER_PER_DAY);
+      if (ok && wantsAiPoster(caption)) {
+        // Fully designed AI poster: needs the name and price in the caption, and spends a video credit.
+        r = await aiPosterReply(actor, images[0]!, caption);
+        await sendReplySafely(r, phone);
+        return;
+      }
+      const pick = parseFlyerOptions(caption);
+      if (!ok) r = reply(phone).text(`You've made ${FLYER_PER_DAY} pictures today. Try again tomorrow.`);
+      else if (flyerCaption(pick.caption)) r = await flyerReply(actor, images[0]!.data, pick.caption, pick.palette, pick.tag, !colourNamed(caption));
+      else {
+        // "Make flyer" with no name or price: keep the photo and ask, instead of failing or making a video.
+        const path = await uploadFile('raw-images', `${actor.business.id}/flyers/pending-${Date.now()}.${images[0]!.mimeType.split('/')[1] ?? 'jpg'}`, images[0]!.data, images[0]!.mimeType);
+        await setSession(phone, 'AWAITING_FLYER_INFO', { path, palette: pick.palette, tag: pick.tag ?? null });
+        r = reply(phone).text('🖼️ Got your photo. *What is the product name and price?*', 'Like: _Oyin Ado 7k_', 'Add *SALE*, *NEW* or *RESTOCK* for a headline and *NAVY* or *WINE* for a colour.');
+      }
       await sendReplySafely(r, phone);
       return;
+    } catch (err) {
+      // A bad photo or a failed drawing must never be silent: the queue retry finds nothing left to do, so the owner would hear nothing.
+      console.error('[flyer] failed:', String((err as Error)?.message ?? err).slice(0, 300));
+      await sendReplySafely(reply(phone).text('😕 I could not make that picture from this photo. Please send the photo again, or a different one.'), phone);
     }
-    const pick = parseFlyerOptions(caption);
-    if (!ok) r = reply(phone).text(`You've made ${FLYER_PER_DAY} pictures today. Try again tomorrow.`);
-    else if (flyerCaption(pick.caption)) r = await flyerReply(actor, images[0]!.data, pick.caption, pick.palette, pick.tag);
-    else {
-      // "Make flyer" with no name or price: keep the photo and ask, instead of failing or making a video.
-      const path = await uploadFile('raw-images', `${actor.business.id}/flyers/pending-${Date.now()}.${images[0]!.mimeType.split('/')[1] ?? 'jpg'}`, images[0]!.data, images[0]!.mimeType);
-      await setSession(phone, 'AWAITING_FLYER_INFO', { path, palette: pick.palette, tag: pick.tag ?? null });
-      r = reply(phone).text('🖼️ Got your photo. *What is the product name and price?*', 'Like: _Oyin Ado 7k_', 'Add *SALE*, *NEW* or *RESTOCK* for a headline and *NAVY* or *WINE* for a colour.');
-    }
-    await sendReplySafely(r, phone);
     return;
   }
   const quick = parseVideoCaption(caption);

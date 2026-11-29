@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { Resvg } from '@resvg/resvg-js';
+import { limiter } from '../lib/limit.js';
 import satori from 'satori';
 
 /**
@@ -17,6 +18,9 @@ import satori from 'satori';
  */
 const run = promisify(execFile);
 export const POSTER_W = 1080, POSTER_H = 1350;
+
+/** Heavy work (4 FFmpeg runs + layout + PNG): at most 2 at a time, so a burst of flyers cannot starve videos and chat on the same server. */
+const renderGate = limiter(2);
 
 export type Template = 'new' | 'flash' | 'price';
 export const TEMPLATES: Template[] = ['new', 'flash', 'price'];
@@ -98,6 +102,8 @@ export interface PosterInput {
   contact: string | null; logo?: Buffer | null; footer: boolean; palette?: number;
   /** AVAILABLE NOW (default), SALE, NEW ARRIVAL, BACK IN STOCK. Picks the template unless `template` is given. */
   tag?: string; template?: Template;
+  /** Pick the colour theme from the photo (the owner did not name a colour). */
+  autoTheme?: boolean;
 }
 
 /** SALE → flash; NEW ARRIVAL → new; everything else → price tag. */
@@ -125,6 +131,35 @@ export function lumaCorrection(s: LumaStats): Correction {
   return { gamma: Math.round(gamma * 100) / 100, contrast, saturation };
 }
 const eqFilter = (c: Correction) => `eq=gamma=${c.gamma}:contrast=${c.contrast}:saturation=${c.saturation}`;
+
+/** RGB (0-255) → hue 0-360 and saturation 0-1. Pure. */
+export function hueSat(r: number, g: number, b: number): { hue: number; sat: number } {
+  const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, d = mx - mn;
+  if (d === 0) return { hue: 0, sat: 0 };
+  const rr = r / 255, gg = g / 255, bb = b / 255;
+  let h = mx === rr ? ((gg - bb) / d) % 6 : mx === gg ? (bb - rr) / d + 2 : (rr - gg) / d + 4;
+  h = (h * 60 + 360) % 360;
+  return { hue: h, sat: mx === 0 ? 0 : d / mx };
+}
+const THEME_HUES = [155, 220, 335];   // Green, Navy, Wine
+
+/**
+ * Which colour theme suits this photo: the one whose hue is FURTHEST from the photo's main colour, so a green product is not drawn on a green poster
+ * and a yellow one is not on a yellow one. Greys, whites and blacks suit any theme, so they keep the default green. Pure.
+ */
+export function themeForColour(r: number, g: number, b: number): number {
+  const { hue, sat } = hueSat(r, g, b);
+  if (sat < 0.2) return 0;
+  let best = 0, bestD = -1;
+  THEME_HUES.forEach((th, i) => { const d = Math.min(Math.abs(hue - th), 360 - Math.abs(hue - th)); if (d > bestD) { bestD = d; best = i; } });
+  return best;
+}
+
+async function averageColour(file: string): Promise<[number, number, number]> {
+  const { stdout } = await run('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'scale=1:1:flags=area', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { timeout: 15_000, encoding: 'buffer', maxBuffer: 1024 });
+  const buf = stdout as unknown as Buffer;
+  return buf.length >= 3 ? [buf[0]!, buf[1]!, buf[2]!] : [128, 128, 128];
+}
 
 /** Tall photos are shown whole on a blurred copy of themselves (nothing is cut off); square and wide photos are cropped to fill, biased towards the top. Pure. */
 export type Fit = 'cover' | 'blurfill';
@@ -159,7 +194,7 @@ export async function photoSize(photo: Buffer): Promise<{ w: number; h: number }
  * The owner's photo made ready: rotated upright, brightness and contrast lifted when it is dim or flat, then fitted to the frame
  * (tall photos blur-filled so nothing is cut off, others cropped with a slight top bias), plus a dark blurred copy for the backdrop. Never stretched.
  */
-export async function preparePhoto(photo: Buffer, fw: number, fh: number, force?: Fit): Promise<{ hero: Buffer; blur: Buffer; fit: Fit; correction: Correction }> {
+export async function preparePhoto(photo: Buffer, fw: number, fh: number, force?: Fit): Promise<{ hero: Buffer; blur: Buffer; fit: Fit; correction: Correction; rgb: [number, number, number] }> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poster-'));
   try {
     const src = path.join(dir, 'in'), up = path.join(dir, 'up.jpg'), hero = path.join(dir, 'hero.jpg'), blur = path.join(dir, 'blur.jpg');
@@ -167,6 +202,7 @@ export async function preparePhoto(photo: Buffer, fw: number, fh: number, force?
     await ffmpeg(['-i', src, '-vf', "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease", '-frames:v', '1', '-q:v', '2', up]);   // FFmpeg applies the phone's rotation here
     const { w, h } = await probe(up);
     const correction = lumaCorrection(await lumaOf(up));
+    const rgb = await averageColour(up).catch((): [number, number, number] => [128, 128, 128]);
     const fit = force ?? chooseFit(w, h);
     const eq = eqFilter(correction);
     if (fit === 'cover') {
@@ -177,7 +213,7 @@ export async function preparePhoto(photo: Buffer, fw: number, fh: number, force?
         '-map', '[out]', '-frames:v', '1', '-q:v', '3', hero]);
     }
     await ffmpeg(['-i', up, '-vf', `${eq},scale=${POSTER_W}:${POSTER_H}:force_original_aspect_ratio=increase,crop=${POSTER_W}:${POSTER_H},boxblur=40:6,eq=brightness=-0.18:saturation=1.1`, '-frames:v', '1', '-q:v', '5', blur]);
-    return { hero: await fs.readFile(hero), blur: await fs.readFile(blur), fit, correction };
+    return { hero: await fs.readFile(hero), blur: await fs.readFile(blur), fit, correction, rgb };
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 }
 
@@ -297,13 +333,15 @@ function tplTall(p: Ctx, template: Template): El {
 interface Ctx { tallLines: string[]; tall: boolean;  fw: number; fh: number; th: (typeof THEMES)[number]; hero: string; blur: string; top: El | null; tag: string; price: number | null; lines: string[]; nameSize: number; contact: string | null; footer: boolean }
 
 /** Render one poster. Throws if the photo is not an image (the caller tells the owner). */
-export async function renderPoster(i: PosterInput): Promise<Buffer> {
-  const th = THEMES[(i.palette ?? 0) % THEMES.length]!;
+export function renderPoster(i: PosterInput): Promise<Buffer> { return renderGate(() => drawPoster(i)); }
+
+async function drawPoster(i: PosterInput): Promise<Buffer> {
   const template = i.template ?? pickTemplate(i.tag);
   const { w: pw, h: ph } = await photoSize(i.photo);
   const tall = chooseFit(pw, ph) === 'blurfill';                 // phone-portrait photos get the side-by-side layout
   const [fw, fh] = tall ? TALL_FRAME : FRAME[template];
-  const { hero, blur } = await preparePhoto(i.photo, fw, fh, 'cover');
+  const { hero, blur, rgb } = await preparePhoto(i.photo, fw, fh, 'cover');
+  const th = THEMES[(i.autoTheme ? themeForColour(...rgb) : (i.palette ?? 0)) % THEMES.length]!;
   const shop = posterShopName(i.businessName);
   const tag = (i.tag ?? (template === 'new' ? 'NEW ARRIVAL' : template === 'flash' ? 'SALE' : 'AVAILABLE NOW')).toUpperCase();
   const lines = nameLines(i.product, template === 'flash' ? 18 : 17, 2);

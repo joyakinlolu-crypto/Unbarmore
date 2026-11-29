@@ -127,3 +127,49 @@ describe('photo safeguards', () => {
     expect(size(await renderPoster({ photo: tall, businessName: 'Ada', product: 'Gele', priceNgn: null, contact: null, footer: false }))).toEqual([1080, 1350]);
   }, 90_000);
 });
+
+import { limiter } from '../lib/limit.js';
+import { colourNamed, pickPalette } from '../flows/flyer.js';
+import { hueSat, themeForColour } from '../services/flyerStudio.js';
+import { stateExpired, STATE_TTL_MS } from '../db/supabase.js';
+
+describe('colour that suits the photo', () => {
+  it('avoids the theme closest to the product: green gets wine, yellow gets navy, red gets green, blue gets wine', () => {
+    expect(themeForColour(30, 150, 70)).toBe(2);       // green product → Wine
+    expect(themeForColour(250, 215, 60)).toBe(1);      // yellow → Navy
+    expect(themeForColour(200, 30, 40)).toBe(0);       // red → Green
+    expect(themeForColour(30, 60, 200)).toBe(2);       // blue → Wine
+  });
+  it('white, grey and black photos keep the default green', () => {
+    expect(themeForColour(250, 250, 250)).toBe(0); expect(themeForColour(20, 20, 24)).toBe(0); expect(themeForColour(128, 128, 128)).toBe(0);
+  });
+  it('hue maths is right at the corners', () => {
+    expect(Math.round(hueSat(255, 0, 0).hue)).toBe(0); expect(Math.round(hueSat(0, 255, 0).hue)).toBe(120); expect(Math.round(hueSat(0, 0, 255).hue)).toBe(240);
+    expect(hueSat(100, 100, 100).sat).toBe(0);
+  });
+  it('an owner who names a colour is obeyed (green, navy or wine)', () => {
+    expect(colourNamed('flyer gele 5k navy')).toBe(true); expect(colourNamed('flyer gele 5k GREEN')).toBe(true); expect(colourNamed('flyer gele 5k')).toBe(false);
+    expect(pickPalette('flyer gele 5k green')).toEqual({ caption: 'flyer gele 5k', palette: 0 });
+  });
+});
+
+describe('many people at once', () => {
+  it('the limiter runs at most N jobs at a time and finishes them all', async () => {
+    const run = limiter(2); let now = 0, peak = 0;
+    const job = () => run(async () => { now += 1; peak = Math.max(peak, now); await new Promise((r) => setTimeout(r, 15)); now -= 1; return 1; });
+    const out = await Promise.all(Array.from({ length: 9 }, job));
+    expect(out).toHaveLength(9); expect(peak).toBe(2);
+  });
+  it('a failing job does not block the ones waiting behind it', async () => {
+    const run = limiter(1);
+    const results = await Promise.allSettled([run(async () => { throw new Error('boom'); }), run(async () => 'ok'), run(async () => 'ok2')]);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'fulfilled', 'fulfilled']);
+  });
+  it('an abandoned video or flyer step expires after 45 minutes; onboarding never does', () => {
+    const t = Date.now();
+    expect(stateExpired('AWAITING_VIDEO_DETAILS', { _at: t - STATE_TTL_MS - 1000 }, t)).toBe(true);
+    expect(stateExpired('AWAITING_FLYER_INFO', { _at: t - 10 * 60_000 }, t)).toBe(false);
+    expect(stateExpired('ONBOARDING_NAME', { _at: t - 5 * 86_400_000 }, t)).toBe(false);
+    expect(stateExpired('AWAITING_VIDEO_DETAILS', {}, t)).toBe(false);     // older rows without a timestamp are left alone
+  });
+});
