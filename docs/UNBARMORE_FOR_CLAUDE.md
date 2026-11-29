@@ -18,6 +18,8 @@ A business assistant that lives **inside WhatsApp**. There is no app to download
 
 **The core idea (use this wording):** "Unbarmore remembers what is easy to forget in your business, so you stop losing money: who owes you, what is running low, who to follow up."
 
+**Two promises, say both:** (1) *Never lose money you are owed*, and (2) *Keep your customers coming back*: the bot shows which customers have gone quiet (30+ days), writes a win-back message for each, writes thank-you messages for the best customers, and the 7 AM note reminds the owner who to call. Every message is sent by the owner from their own WhatsApp (no spam, no cost to the customer relationship). Jay Abraham's three ways to grow a business are the frame: more customers, each customer spends more, customers buy more often. Unbarmore is strongest on the third and has pieces of the first two.
+
 **Do NOT describe it as a bookkeeping app, an accounting app, or a debt-collector.** It does not chase anyone itself. It remembers, reminds the owner, writes the message, and the owner taps send from their own WhatsApp. Say "reminds you and writes the message", never "collects your debts for you".
 
 # WHO IT IS FOR

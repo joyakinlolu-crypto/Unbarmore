@@ -241,7 +241,7 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
     await setSession(phone, 'ONBOARDING_NAME', { referral_code: code, source: extractSource(text) });
     return reply(phone).text(
       `👋 Welcome to *Unbarmore*${profileName ? `, ${profileName.split(' ')[0]}` : ''}!`,
-      'I remember what is easy to forget in your business: *who owes you, what is running low, who to follow up*. So you stop losing money. All inside WhatsApp, no app to learn.',
+      'I remember what is easy to forget in your business: *who owes you, what is running low, which customers have gone quiet*. So you stop losing money. All inside WhatsApp, no app to learn.',
       '',
       code ? '🎁 Your friend\'s referral is saved.' : '',
       '*What is your business name?* (the short name your customers know)',
