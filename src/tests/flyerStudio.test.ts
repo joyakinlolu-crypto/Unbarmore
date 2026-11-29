@@ -12,7 +12,7 @@ import { PLANS } from '../config/plans.js';
 import { aiPosterReply, flyerCaption, isFlyerCaption, stripAiWord, wantsAiPoster } from '../flows/flyer.js';
 import { parseVideoCaption } from '../lib/videoCaption.js';
 import { renderLogo } from '../services/flyer.js';
-import { fitPoster, nameLines, pickTemplate, posterShopName, renderPoster, TEMPLATES } from '../services/flyerStudio.js';
+import { chooseFit, fitPoster, lumaCorrection, nameLines, pickTemplate, posterShopName, preparePhoto, renderPoster, TEMPLATES } from '../services/flyerStudio.js';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const size = (png: Buffer) => [png.readUInt32BE(16), png.readUInt32BE(20)];
@@ -96,4 +96,31 @@ describe('the poster itself', () => {
     const wide = await renderLogo('XY', 0);        // 512×512
     expect(size(await fitPoster(wide))).toEqual([1080, 1350]);
   });
+});
+
+describe('photo safeguards', () => {
+  it('a well-lit photo is left alone; a dim one is lifted; a flat one gets more contrast', () => {
+    expect(lumaCorrection({ yavg: 125, ylow: 20, yhigh: 230 })).toMatchObject({ gamma: 1, contrast: 1 });
+    expect(lumaCorrection({ yavg: 55, ylow: 10, yhigh: 120 }).gamma).toBeGreaterThan(1.4);
+    expect(lumaCorrection({ yavg: 125, ylow: 80, yhigh: 170 }).contrast).toBeGreaterThan(1.1);
+  });
+  it('the lift is capped so a nearly black photo is never blown out', () => {
+    const c = lumaCorrection({ yavg: 8, ylow: 0, yhigh: 30 });
+    expect(c.gamma).toBeLessThanOrEqual(1.8); expect(c.contrast).toBeLessThanOrEqual(1.14);
+  });
+  it('tall photos are shown whole; square and wide ones are cropped to fill', () => {
+    expect(chooseFit(720, 960)).toBe('blurfill');       // 3:4 phone portrait
+    expect(chooseFit(1080, 1920)).toBe('blurfill');     // 9:16
+    expect(chooseFit(1000, 1000)).toBe('cover');
+    expect(chooseFit(1600, 900)).toBe('cover');
+  });
+  it.skipIf(!hasFfmpeg)('a tall photo comes out the exact frame size and is marked blurfill', async () => {
+    const logo = await renderLogo('XY', 0);       // 512×512 square: use FFmpeg to make a tall one
+    const { execFileSync: ex } = await import('node:child_process');
+    const tall = ex('ffmpeg', ['-v', 'error', '-f', 'image2pipe', '-i', '-', '-vf', 'pad=512:900:0:194:color=gray', '-f', 'image2', '-c:v', 'mjpeg', '-frames:v', '1', '-'], { input: logo, maxBuffer: 20_000_000 });
+    const r = await preparePhoto(tall, 800, 640);
+    expect(r.fit).toBe('blurfill'); expect(r.hero.length).toBeGreaterThan(1000);
+    const png = await renderPoster({ photo: tall, businessName: 'Ada', product: 'Gele', priceNgn: 5000, contact: null, footer: false });
+    expect(size(png)).toEqual([1080, 1350]);
+  }, 60_000);
 });

@@ -108,15 +108,65 @@ export function pickTemplate(tag: string | undefined): Template {
 
 async function ffmpeg(args: string[]) { await run('ffmpeg', ['-y', '-loglevel', 'error', ...args], { timeout: 30_000 }); }
 
-/** The owner's photo, upright and centre-cropped to exactly the frame size (never stretched), plus a dark blurred copy for the backdrop. FFmpeg applies the phone's rotation. */
-async function preparePhoto(photo: Buffer, fw: number, fh: number): Promise<{ hero: Buffer; blur: Buffer }> {
+// ───────────── photo safeguards (all FFmpeg, ₦0) ─────────────
+
+export interface LumaStats { yavg: number; ylow: number; yhigh: number }
+export interface Correction { gamma: number; contrast: number; saturation: number }
+
+/** How much to lift a dim or flat photo. A well-exposed photo is left alone (gamma 1). Pure. */
+export function lumaCorrection(s: LumaStats): Correction {
+  const target = 125;
+  const y = Math.min(250, Math.max(8, s.yavg));
+  const wellLit = y >= 105 && y <= 150;
+  const gamma = wellLit ? 1 : Math.min(1.8, Math.max(0.85, Math.log(y / 255) / Math.log(target / 255)));
+  const range = s.yhigh - s.ylow;
+  const contrast = range < 120 ? 1.14 : range < 160 ? 1.07 : 1;
+  const saturation = y < 100 ? 1.12 : 1.05;
+  return { gamma: Math.round(gamma * 100) / 100, contrast, saturation };
+}
+const eqFilter = (c: Correction) => `eq=gamma=${c.gamma}:contrast=${c.contrast}:saturation=${c.saturation}`;
+
+/** Tall photos are shown whole on a blurred copy of themselves (nothing is cut off); square and wide photos are cropped to fill, biased towards the top. Pure. */
+export type Fit = 'cover' | 'blurfill';
+export const chooseFit = (w: number, h: number): Fit => (w / h < 0.85 ? 'blurfill' : 'cover');
+
+async function probe(file: string): Promise<{ w: number; h: number }> {
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', file], { timeout: 15_000 });
+  const [w, h] = stdout.trim().split('x').map(Number);
+  if (!w || !h) throw new Error('could not read the photo size');
+  return { w, h };
+}
+
+async function lumaOf(file: string): Promise<LumaStats> {
+  const { stdout } = await run('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'signalstats,metadata=print:file=-', '-frames:v', '1', '-f', 'null', '-'], { timeout: 20_000 });
+  const num = (k: string) => Number(new RegExp(`lavfi\\.signalstats\\.${k}=([0-9.]+)`).exec(stdout)?.[1] ?? NaN);
+  const yavg = num('YAVG'), ylow = num('YLOW'), yhigh = num('YHIGH');
+  return Number.isFinite(yavg) ? { yavg, ylow: Number.isFinite(ylow) ? ylow : 16, yhigh: Number.isFinite(yhigh) ? yhigh : 235 } : { yavg: 125, ylow: 16, yhigh: 235 };
+}
+
+/**
+ * The owner's photo made ready: rotated upright, brightness and contrast lifted when it is dim or flat, then fitted to the frame
+ * (tall photos blur-filled so nothing is cut off, others cropped with a slight top bias), plus a dark blurred copy for the backdrop. Never stretched.
+ */
+export async function preparePhoto(photo: Buffer, fw: number, fh: number): Promise<{ hero: Buffer; blur: Buffer; fit: Fit; correction: Correction }> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poster-'));
   try {
-    const src = path.join(dir, 'in'), hero = path.join(dir, 'hero.jpg'), blur = path.join(dir, 'blur.jpg');
+    const src = path.join(dir, 'in'), up = path.join(dir, 'up.jpg'), hero = path.join(dir, 'hero.jpg'), blur = path.join(dir, 'blur.jpg');
     await fs.writeFile(src, photo);
-    await ffmpeg(['-i', src, '-vf', `scale=${fw}:${fh}:force_original_aspect_ratio=increase,crop=${fw}:${fh}`, '-frames:v', '1', '-q:v', '3', hero]);
-    await ffmpeg(['-i', src, '-vf', `scale=${POSTER_W}:${POSTER_H}:force_original_aspect_ratio=increase,crop=${POSTER_W}:${POSTER_H},boxblur=40:6,eq=brightness=-0.18:saturation=1.1`, '-frames:v', '1', '-q:v', '5', blur]);
-    return { hero: await fs.readFile(hero), blur: await fs.readFile(blur) };
+    await ffmpeg(['-i', src, '-vf', "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease", '-frames:v', '1', '-q:v', '2', up]);   // FFmpeg applies the phone's rotation here
+    const { w, h } = await probe(up);
+    const correction = lumaCorrection(await lumaOf(up));
+    const fit = chooseFit(w, h);
+    const eq = eqFilter(correction);
+    if (fit === 'cover') {
+      await ffmpeg(['-i', up, '-vf', `scale=${fw}:${fh}:force_original_aspect_ratio=increase,crop=${fw}:${fh}:(iw-${fw})/2:(ih-${fh})*0.35,${eq}`, '-frames:v', '1', '-q:v', '3', hero]);
+    } else {
+      await ffmpeg(['-i', up, '-filter_complex',
+        `[0:v]split[a][b];[a]scale=${fw}:${fh}:force_original_aspect_ratio=increase,crop=${fw}:${fh},boxblur=28:5,${eq},eq=brightness=-0.04[bg];[b]scale=${fw}:${fh}:force_original_aspect_ratio=decrease,${eq}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[out]`,
+        '-map', '[out]', '-frames:v', '1', '-q:v', '3', hero]);
+    }
+    await ffmpeg(['-i', up, '-vf', `${eq},scale=${POSTER_W}:${POSTER_H}:force_original_aspect_ratio=increase,crop=${POSTER_W}:${POSTER_H},boxblur=40:6,eq=brightness=-0.18:saturation=1.1`, '-frames:v', '1', '-q:v', '5', blur]);
+    return { hero: await fs.readFile(hero), blur: await fs.readFile(blur), fit, correction };
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 }
 
