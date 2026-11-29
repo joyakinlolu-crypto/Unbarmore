@@ -127,7 +127,10 @@ export function lowStockLines(before: Map<string, StockSnap>, after: Map<string,
  * `askCostOnce(productId)`: returns true the first time we should ask about this product (the caller rate-limits it, e.g. once per 3 days).
  * Without a cost price a sale's profit is unknown, so after selling an item with no cost price we ask for it.
  */
-export async function confirmAndRespond(actor: Actor, batchId: string, askCostOnce?: (productId: string) => Promise<boolean>): Promise<Reply> {
+/** A sale with no buyer's name cannot be won back later. True when this confirmation has such a sale, so the owner can be nudged to name the buyer. Pure. */
+export const hasUnnamedSale = (rows: { tx_type: string; customer_id: string | null }[]): boolean => rows.some((t) => t.tx_type === 'sale' && !t.customer_id);
+
+export async function confirmAndRespond(actor: Actor, batchId: string, askCostOnce?: (productId: string) => Promise<boolean>, nameTipOnce?: () => Promise<boolean>): Promise<Reply> {
   const before = await getBatchRows(batchId);
   if (!before.length || before[0]!.business_id !== actor.business.id) return reply(actor.phone).text('That entry has expired. Send it again.');
   if (before.every((t) => t.status !== 'pending_confirm')) {
@@ -185,6 +188,11 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
       const list = unknown.slice(0, 2).map((n) => `*${n}*`).join(' and ');
       r.text('', `💡 What ${unknown.length > 1 ? 'do' : 'does'} ${list} cost you? Say _${unknown[0]!.toLowerCase()} costs me 15k_ and I'll show your real profit, not just your sales.`);
     }
+  }
+
+  // Win-back only works for customers we know. Once in a while, when a sale had no buyer's name, say how to add one.
+  if (nameTipOnce && !actor.isStaff && hasUnnamedSale(rows) && (await nameTipOnce().catch(() => false))) {
+    r.text('', '💡 Add the buyer\'s name next time, like _sold 2 lace 50k to Mama Tunde_. Then I can tell you when she has gone quiet and write the message to bring her back.');
   }
 
   // Customer receipt is on demand (button / RECEIPT): saves the free-plan PDF quota and keeps this reply fast.

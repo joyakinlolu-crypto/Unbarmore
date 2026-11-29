@@ -657,7 +657,7 @@ function plansMenu(actor: Actor): Reply {
 async function onButton(actor: Actor, id: string, session: Session): Promise<Reply | null> {
   const [kind, a, b2, c2] = id.split(':');
   switch (kind) {
-    case 'TXC': return confirmAndRespond(actor, a!, async (pid) => (await redis.set(`costask:${pid}`, '1', 'EX', 3 * 86_400, 'NX')) === 'OK');
+    case 'TXC': return confirmAndRespond(actor, a!, async (pid) => (await redis.set(`costask:${pid}`, '1', 'EX', 3 * 86_400, 'NX')) === 'OK', async () => (await redis.set(`nametip:${actor.business.id}`, '1', 'EX', 2 * 86_400, 'NX')) === 'OK');
     case 'TXE':
       await setSession(actor.phone, 'AWAITING_TX_EDIT', { batch_id: a });
       return reply(actor.phone).text('✏️ Send the correct version (text or voice note) and I\'ll replace it.');

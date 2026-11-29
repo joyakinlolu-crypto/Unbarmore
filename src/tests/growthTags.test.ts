@@ -58,3 +58,14 @@ describe('trial and free limits that let the habit form', () => {
   });
   it('videos stay the exciting limit: 3 on trial, 1 free', () => expect([PLANS.trial.videos_used_this_month, PLANS.free_limited.videos_used_this_month]).toEqual([3, 1]));
 });
+
+import { hasUnnamedSale } from '../flows/ledger.js';
+describe('nudge to name the buyer, so customers can be won back', () => {
+  it('only a sale with no customer counts', () => {
+    expect(hasUnnamedSale([{ tx_type: 'sale', customer_id: null }])).toBe(true);
+    expect(hasUnnamedSale([{ tx_type: 'sale', customer_id: 'c1' }])).toBe(false);
+    expect(hasUnnamedSale([{ tx_type: 'expense', customer_id: null }, { tx_type: 'restock', customer_id: null }])).toBe(false);
+    expect(hasUnnamedSale([{ tx_type: 'sale', customer_id: 'c1' }, { tx_type: 'sale', customer_id: null }])).toBe(true);
+    expect(hasUnnamedSale([])).toBe(false);
+  });
+});
