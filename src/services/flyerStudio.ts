@@ -257,7 +257,7 @@ function tplPrice(p: Ctx): El {
 const FRAME: Record<Template, [number, number]> = { new: [800, 640], flash: [760, 560], price: [780, 620] };
 
 /** Tall photos (phone portrait): a tall photo frame on the left, the name and price beside it, so the bottle or bag fills the picture instead of sitting in a thin strip. */
-const TALL_FRAME: [number, number] = [520, 800];
+const TALL_FRAME: [number, number] = [520, 840];
 function tplTall(p: Ctx, template: Template): El {
   const th = p.th;
   const light = template === 'price';
