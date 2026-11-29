@@ -8,7 +8,7 @@ import { db } from '../db/supabase.js';
 import { watDateKey } from './money.js';
 import { summariseUsage, type UsageMetadata } from './aiCost.js';
 
-export type UsageKind = 'message' | 'voice' | 'screenshot' | 'script' | 'voiceover' | 'photo_cleanup';
+export type UsageKind = 'message' | 'voice' | 'screenshot' | 'script' | 'voiceover' | 'photo_cleanup' | 'ai_poster';
 const store = new AsyncLocalStorage<{ businessId: string | null }>();
 
 /** Everything the current async job does from here on is attributed to this business. */

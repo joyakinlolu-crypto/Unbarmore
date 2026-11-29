@@ -1,0 +1,233 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { Resvg } from '@resvg/resvg-js';
+import satori from 'satori';
+
+/**
+ * The free (no AI) poster: 1080×1350 PNG drawn with Satori (HTML/CSS-style layout) + resvg. Three templates:
+ *   new   = NEW ARRIVAL  (blurred photo backdrop, rounded hero photo, tilted price badge)
+ *   flash = FLASH PROMO  (bold colour, big headline, starburst price)
+ *   price = PRICE TAG    (clean light poster with a hanging price tag)
+ * Fonts are bundled in assets/fonts (Montserrat ExtraBold + Plus Jakarta Sans, both SIL OFL). Any phone photo works: it is normalised
+ * (rotated upright, shrunk) with FFmpeg, and a blurred copy of it becomes the backdrop so even a messy background looks designed.
+ * The ₦ sign is DRAWN, not typed: the bundled fonts do not draw it properly.
+ */
+const run = promisify(execFile);
+export const POSTER_W = 1080, POSTER_H = 1350;
+
+export type Template = 'new' | 'flash' | 'price';
+export const TEMPLATES: Template[] = ['new', 'flash', 'price'];
+
+/** Colour themes. `bg` is the deep colour, `accent` the bright one, `ink` text on the accent. */
+export const THEMES = [
+  { name: 'Green', bg: '#0B3D2E', mid: '#116149', accent: '#FFD23F', ink: '#0B1F17' },
+  { name: 'Navy', bg: '#14213D', mid: '#25407A', accent: '#FCA311', ink: '#14213D' },
+  { name: 'Wine', bg: '#5B1530', mid: '#8F2349', accent: '#F4D35E', ink: '#3B0A1C' },
+] as const;
+
+const font = async (n: string) => fs.readFile(path.resolve('assets/fonts', n));
+let fontsCache: Promise<{ name: string; data: Buffer; weight: 500 | 700 | 800; style: 'normal' }[]> | null = null;
+function loadFonts() {
+  fontsCache ??= Promise.all([
+    font('montserrat-latin-800-normal.woff').then((data) => ({ name: 'Montserrat', data, weight: 800 as const, style: 'normal' as const })),
+    font('plus-jakarta-sans-latin-500-normal.woff').then((data) => ({ name: 'Jakarta', data, weight: 500 as const, style: 'normal' as const })),
+    font('plus-jakarta-sans-latin-700-normal.woff').then((data) => ({ name: 'Jakarta', data, weight: 700 as const, style: 'normal' as const })),
+    font('plus-jakarta-sans-latin-800-normal.woff').then((data) => ({ name: 'Jakarta', data, weight: 800 as const, style: 'normal' as const })),
+    // Same families, extra glyphs: Yoruba tone marks and dotted letters (ẹ ọ ṣ). Listed last so the main fonts win for plain letters.
+    font('montserrat-latin-ext-800-normal.woff').then((data) => ({ name: 'Montserrat', data, weight: 800 as const, style: 'normal' as const })),
+    font('plus-jakarta-sans-latin-ext-700-normal.woff').then((data) => ({ name: 'Jakarta', data, weight: 700 as const, style: 'normal' as const })),
+  ]);
+  return fontsCache;
+}
+
+// ───────────── tiny element helper (Satori takes plain objects, so no JSX build step) ─────────────
+type Style = Record<string, string | number>;
+type El = { type: string; props: Record<string, unknown> };
+const h = (type: string, style: Style, ...children: unknown[]): El => ({ type, props: { style: { display: 'flex', position: 'relative', ...style }, children: children.length === 1 ? children[0] : children } });
+const t = (style: Style, text: string): El => h('div', style, text);
+const uri = (buf: Buffer, mime: string) => `data:${mime};base64,${buf.toString('base64')}`;
+
+/** The Naira sign, drawn as strokes so it matches any weight. `size` is the cap height in px. */
+function naira(size: number, color: string): El {
+  const w = Math.round(size * 0.86);
+  const sw = Math.max(5, Math.round(size * 0.15));
+  return {
+    type: 'svg',
+    props: {
+      width: w, height: size, viewBox: '0 0 100 100', style: { display: 'flex' },
+      children: [
+        { type: 'path', props: { d: 'M22 90 V10 L78 90 V10', fill: 'none', stroke: color, 'stroke-width': sw * 100 / w * 1.0, 'stroke-linejoin': 'miter' } },
+        { type: 'path', props: { d: 'M4 38 H96 M4 62 H96', fill: 'none', stroke: color, 'stroke-width': sw * 100 / w * 0.78 } },
+      ],
+    },
+  };
+}
+
+const money = (n: number) => n.toLocaleString('en-NG');
+
+/** Price as a row: drawn ₦ then the digits. */
+function priceRow(amount: number, digitSize: number, color: string): El {
+  return h('div', { alignItems: 'center', gap: Math.round(digitSize * 0.12) }, naira(Math.round(digitSize * 0.72), color), t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: digitSize, color, lineHeight: 1 }, money(amount)));
+}
+
+/** Break a product name into at most `maxLines` lines of about `width` characters. */
+export function nameLines(text: string, width: number, maxLines: number): string[] {
+  const words = text.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean);
+  const lines: string[] = []; let cur = '';
+  for (let w of words) {
+    if (w.length > width) w = w.slice(0, width - 1) + '…';
+    if (!cur) cur = w; else if ((cur + ' ' + w).length <= width) cur += ' ' + w; else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > maxLines) { const kept = lines.slice(0, maxLines); kept[maxLines - 1] = kept[maxLines - 1]!.replace(/…?$/, '…'); return kept; }
+  return lines;
+}
+
+/** Shop name as shown on a poster: never a greeting or blank-ish junk ("Hi"). '' means "show nothing". */
+const GREETING_NAME = /^(?:hi+|hey+|hello+|hola|howdy|yo|sup|test|testing|null|undefined|good (?:morning|afternoon|evening))[\s.!?,]*$/i;
+export function posterShopName(name: string | null | undefined): string {
+  const n = (name ?? '').replace(/\s+/g, ' ').trim();
+  return !n || GREETING_NAME.test(n) ? '' : n.length > 30 ? n.slice(0, 29).trimEnd() + '…' : n;
+}
+
+export interface PosterInput {
+  photo: Buffer; businessName: string | null; product: string; priceNgn: number | null;
+  contact: string | null; logo?: Buffer | null; footer: boolean; palette?: number;
+  /** AVAILABLE NOW (default), SALE, NEW ARRIVAL, BACK IN STOCK. Picks the template unless `template` is given. */
+  tag?: string; template?: Template;
+}
+
+/** SALE → flash; NEW ARRIVAL → new; everything else → price tag. */
+export function pickTemplate(tag: string | undefined): Template {
+  const t = (tag ?? '').toUpperCase();
+  return t === 'SALE' ? 'flash' : t === 'NEW ARRIVAL' ? 'new' : 'price';
+}
+
+async function ffmpeg(args: string[]) { await run('ffmpeg', ['-y', '-loglevel', 'error', ...args], { timeout: 30_000 }); }
+
+/** The owner's photo, upright and centre-cropped to exactly the frame size (never stretched), plus a dark blurred copy for the backdrop. FFmpeg applies the phone's rotation. */
+async function preparePhoto(photo: Buffer, fw: number, fh: number): Promise<{ hero: Buffer; blur: Buffer }> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poster-'));
+  try {
+    const src = path.join(dir, 'in'), hero = path.join(dir, 'hero.jpg'), blur = path.join(dir, 'blur.jpg');
+    await fs.writeFile(src, photo);
+    await ffmpeg(['-i', src, '-vf', `scale=${fw}:${fh}:force_original_aspect_ratio=increase,crop=${fw}:${fh}`, '-frames:v', '1', '-q:v', '3', hero]);
+    await ffmpeg(['-i', src, '-vf', `scale=${POSTER_W}:${POSTER_H}:force_original_aspect_ratio=increase,crop=${POSTER_W}:${POSTER_H},boxblur=40:6,eq=brightness=-0.18:saturation=1.1`, '-frames:v', '1', '-q:v', '5', blur]);
+    return { hero: await fs.readFile(hero), blur: await fs.readFile(blur) };
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+}
+
+// ───────────── shared pieces ─────────────
+const logoOrBadge = (shop: string, logo: string | null, th: (typeof THEMES)[number], dark: boolean): El | null => {
+  if (logo) return h('div', { background: '#fff', borderRadius: 30, padding: 14, boxShadow: '0 10px 30px rgba(0,0,0,0.25)' }, { type: 'img', props: { src: logo, width: 110, height: 110, style: { width: 110, height: 110, objectFit: 'contain' } } } as El);
+  if (!shop) return null;
+  const initial = shop.charAt(0).toUpperCase();
+  return h('div', { alignItems: 'center', gap: 16, background: dark ? 'rgba(255,255,255,0.14)' : th.bg, borderRadius: 60, padding: '12px 30px 12px 14px' },
+    h('div', { width: 64, height: 64, borderRadius: 32, background: th.accent, alignItems: 'center', justifyContent: 'center' }, t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: 36, color: th.ink }, initial)),
+    t({ fontFamily: 'Jakarta', fontWeight: 800, fontSize: 32, color: '#fff', letterSpacing: 1 }, shop.toUpperCase()));
+};
+
+const orderBar = (contact: string | null, footer: boolean, dark: boolean): El =>
+  h('div', { flexDirection: 'column', alignItems: 'center', gap: 14 },
+    h('div', { alignItems: 'center', gap: 18, background: '#25D366', borderRadius: 60, padding: '20px 48px', boxShadow: '0 12px 28px rgba(0,0,0,0.28)' },
+      h('div', { width: 44, height: 44, borderRadius: 22, background: '#fff', alignItems: 'center', justifyContent: 'center' }, t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: 26, color: '#25D366' }, 'W')),
+      t({ fontFamily: 'Jakarta', fontWeight: 800, fontSize: 38, color: '#fff' }, contact ? `Order on WhatsApp  ${contact}` : 'Message me on WhatsApp to order')),
+    footer ? t({ fontFamily: 'Jakarta', fontWeight: 500, fontSize: 24, color: dark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.45)' }, 'Made with Unbarmore') : t({ fontSize: 4 }, ' '));
+
+const heroFrame = (src: string, w: number, h2: number, radius = 44): El =>
+  h('div', { width: w, height: h2, borderRadius: radius, border: '10px solid #fff', boxShadow: '0 30px 60px rgba(0,0,0,0.45)', overflow: 'hidden', backgroundImage: `url(${src})`, backgroundSize: '100% 100%', backgroundPosition: 'center' });
+
+const tagPill = (label: string, th: (typeof THEMES)[number]): El =>
+  h('div', { background: th.accent, borderRadius: 14, padding: '10px 30px' }, t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: 38, color: th.ink, letterSpacing: 3 }, label));
+
+// ───────────── templates ─────────────
+function tplNew(p: Ctx): El {
+  const th = p.th;
+  return h('div', { width: POSTER_W, height: POSTER_H, flexDirection: 'column', alignItems: 'center', position: 'relative', backgroundImage: `url(${p.blur})`, backgroundSize: '100% 100%' },
+    h('div', { position: 'absolute', top: 0, left: 0, width: POSTER_W, height: POSTER_H, backgroundImage: `linear-gradient(180deg, ${th.bg}EE 0%, ${th.bg}99 38%, ${th.bg}F2 100%)` }),
+    h('div', { width: POSTER_W, flexDirection: 'column', alignItems: 'center', paddingTop: 54, gap: 26 },
+      p.top ?? h('div', { height: 10 }),
+      tagPill(p.tag, th)),
+    h('div', { marginTop: 22, position: 'relative', width: 880, justifyContent: 'center' },
+      heroFrame(p.hero, p.fw, p.fh, 54),
+      p.price !== null ? h('div', { position: 'absolute', right: 0, bottom: -52, transform: 'rotate(-7deg)', background: th.accent, borderRadius: 26, padding: '16px 34px', boxShadow: '0 16px 34px rgba(0,0,0,0.4)', border: `6px solid ${th.ink}` }, priceRow(p.price, 78, th.ink)) : h('div', {})),
+    h('div', { width: 940, marginTop: 92, flexDirection: 'column', alignItems: 'center' },
+      ...p.lines.map((l) => t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: p.nameSize, color: '#fff', textAlign: 'center', lineHeight: 1.08, textShadow: '0 4px 18px rgba(0,0,0,0.5)' }, l))),
+    h('div', { position: 'absolute', bottom: 44, left: 0, width: POSTER_W, justifyContent: 'center' }, orderBar(p.contact, p.footer, true)));
+}
+
+function tplFlash(p: Ctx): El {
+  const th = p.th;
+  return h('div', { width: POSTER_W, height: POSTER_H, flexDirection: 'column', alignItems: 'center', position: 'relative', backgroundImage: `linear-gradient(160deg, ${th.mid} 0%, ${th.bg} 70%)` },
+    h('div', { position: 'absolute', top: -120, right: -160, width: 560, height: 560, borderRadius: 280, background: th.accent, opacity: 0.16 }),
+    h('div', { position: 'absolute', bottom: 160, left: -200, width: 520, height: 520, borderRadius: 260, background: '#fff', opacity: 0.07 }),
+    h('div', { width: POSTER_W, flexDirection: 'column', alignItems: 'center', paddingTop: 48, gap: 6 },
+      p.top ?? h('div', { height: 10 }),
+      t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: 150, color: '#fff', letterSpacing: -3, lineHeight: 1, marginTop: 14 }, p.tag === 'SALE' ? 'FLASH SALE' : p.tag),
+      h('div', { width: 360, height: 12, background: th.accent, borderRadius: 6, marginTop: 4 })),
+    h('div', { marginTop: 40, position: 'relative', width: 880, justifyContent: 'center' },
+      heroFrame(p.hero, p.fw, p.fh, 40),
+      p.price !== null ? h('div', { position: 'absolute', right: -6, top: -46, width: 270, height: 270, borderRadius: 135, background: th.accent, transform: 'rotate(10deg)', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', boxShadow: '0 16px 34px rgba(0,0,0,0.4)', border: `8px solid #fff` },
+        t({ fontFamily: 'Jakarta', fontWeight: 800, fontSize: 30, color: th.ink, letterSpacing: 2 }, 'ONLY'), priceRow(p.price, 64, th.ink)) : h('div', {})),
+    h('div', { width: 940, marginTop: 36, flexDirection: 'column', alignItems: 'center' },
+      ...p.lines.map((l) => t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: p.nameSize, color: '#fff', textAlign: 'center', lineHeight: 1.08 }, l))),
+    h('div', { position: 'absolute', bottom: 44, left: 0, width: POSTER_W, justifyContent: 'center' }, orderBar(p.contact, p.footer, true)));
+}
+
+function tplPrice(p: Ctx): El {
+  const th = p.th;
+  return h('div', { width: POSTER_W, height: POSTER_H, flexDirection: 'column', alignItems: 'center', position: 'relative', backgroundImage: 'linear-gradient(180deg, #FFF8EC 0%, #F3E7D3 100%)' },
+    h('div', { position: 'absolute', top: 0, left: 0, width: POSTER_W, height: 430, backgroundImage: `linear-gradient(160deg, ${th.mid} 0%, ${th.bg} 100%)`, borderBottomLeftRadius: 140, borderBottomRightRadius: 140 }),
+    h('div', { width: POSTER_W, flexDirection: 'column', alignItems: 'center', paddingTop: 54, gap: 22 }, p.top ?? h('div', { height: 10 }), tagPill(p.tag, th)),
+    h('div', { marginTop: 30, position: 'relative', width: 880, justifyContent: 'center' },
+      heroFrame(p.hero, p.fw, p.fh, 50),
+      p.price !== null ? h('div', { position: 'absolute', left: 6, bottom: -58, transform: 'rotate(-8deg)', alignItems: 'center' },
+        h('div', { width: 34, height: 34, borderRadius: 17, background: '#fff', border: `6px solid ${th.ink}`, marginRight: -18, zIndex: 2 }),
+        h('div', { background: th.bg, borderRadius: 24, padding: '16px 40px 16px 44px', boxShadow: '0 16px 34px rgba(0,0,0,0.35)', border: `6px solid ${th.accent}` }, priceRow(p.price, 80, '#fff'))) : h('div', {})),
+    h('div', { width: 940, marginTop: 96, flexDirection: 'column', alignItems: 'center' },
+      ...p.lines.map((l) => t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: p.nameSize, color: th.bg, textAlign: 'center', lineHeight: 1.08 }, l))),
+    h('div', { position: 'absolute', bottom: 44, left: 0, width: POSTER_W, justifyContent: 'center' }, orderBar(p.contact, p.footer, false)));
+}
+
+/** Hero photo frame size per template. */
+const FRAME: Record<Template, [number, number]> = { new: [800, 640], flash: [760, 560], price: [780, 620] };
+
+interface Ctx { fw: number; fh: number; th: (typeof THEMES)[number]; hero: string; blur: string; top: El | null; tag: string; price: number | null; lines: string[]; nameSize: number; contact: string | null; footer: boolean }
+
+/** Render one poster. Throws if the photo is not an image (the caller tells the owner). */
+export async function renderPoster(i: PosterInput): Promise<Buffer> {
+  const th = THEMES[(i.palette ?? 0) % THEMES.length]!;
+  const template = i.template ?? pickTemplate(i.tag);
+  const [fw, fh] = FRAME[template];
+  const { hero, blur } = await preparePhoto(i.photo, fw, fh);
+  const shop = posterShopName(i.businessName);
+  const tag = (i.tag ?? (template === 'new' ? 'NEW ARRIVAL' : template === 'flash' ? 'SALE' : 'AVAILABLE NOW')).toUpperCase();
+  const lines = nameLines(i.product, template === 'flash' ? 18 : 17, 2);
+  const longest = Math.max(...lines.map((l) => l.length), 1);
+  const nameSize = lines.length === 1 ? (longest <= 11 ? 104 : longest <= 15 ? 88 : 76) : 70;
+  const logo = i.logo ? uri(i.logo, 'image/png') : null;
+  const ctx: Ctx = {
+    fw, fh, th, hero: uri(hero, 'image/jpeg'), blur: uri(blur, 'image/jpeg'),
+    top: logoOrBadge(shop, logo, th, template !== 'price'), tag, price: i.priceNgn && i.priceNgn > 0 ? Math.round(i.priceNgn) : null,
+    lines, nameSize, contact: i.contact, footer: i.footer,
+  };
+  const tree = template === 'new' ? tplNew(ctx) : template === 'flash' ? tplFlash(ctx) : tplPrice(ctx);
+  const svg = await satori(tree as never, { width: POSTER_W, height: POSTER_H, fonts: await loadFonts() });
+  const png = new Resvg(svg, { fitTo: { mode: 'width', value: POSTER_W } }).render().asPng();
+  if (png.length < 5000) throw new Error('poster render produced an empty image');
+  return Buffer.from(png);
+}
+
+/** Any picture to exactly 1080×1350: scaled to cover and centre-cropped, never stretched. Used for AI posters, which are delivered as drawn. */
+export async function fitPoster(img: Buffer): Promise<Buffer> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fit-'));
+  try {
+    const src = path.join(dir, 'in'), out = path.join(dir, 'out.png');
+    await fs.writeFile(src, img);
+    await ffmpeg(['-i', src, '-vf', `scale=${POSTER_W}:${POSTER_H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${POSTER_W}:${POSTER_H}`, '-frames:v', '1', out]);
+    return await fs.readFile(out);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+}

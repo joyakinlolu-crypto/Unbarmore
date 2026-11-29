@@ -247,6 +247,17 @@ export async function addVideoCredits(businessId: string, qty: number): Promise<
   if (error) throw new Error(`[db:addVideoCredits] ${error.message}`);
   return Number(data);
 }
+/** Template flyers (migration 018): count one against this month's allowance. Fails OPEN if the migration is missing, so flyers still work. */
+export async function consumeFlyer(b: Pick<Business, 'id' | 'subscription_tier'>, cap: number, month: string): Promise<boolean> {
+  try {
+    const { data, error } = await db.rpc('consume_flyer', { p_business_id: b.id, p_cap: cap, p_period: month });
+    if (error) { console.error('[flyers] allowance check failed (is migration 018 run?):', error.message); return true; }
+    return data === true;
+  } catch { return true; }
+}
+export async function refundFlyer(businessId: string, month: string): Promise<void> {
+  try { await db.rpc('refund_flyer', { p_business_id: businessId, p_period: month }); } catch { /* migration missing */ }
+}
 export async function refundVideoCredit(businessId: string): Promise<void> {
   await db.rpc('refund_video_credit', { p_business_id: businessId });
 }

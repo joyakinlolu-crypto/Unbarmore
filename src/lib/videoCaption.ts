@@ -51,8 +51,12 @@ export function parseVideoCaption(raw: string): VideoDetails | null {
     .replace(/\b(?:for|at|each|per|only|price|na|is|@)\b/gi, ' ')
     .replace(/\b\d+\s*(?:yards?|yds?|pieces?|pcs?|sets?|metres?|meters?|kg|units?|bundles?|packs?|pairs?)\b/gi, ' ')
     .replace(/[₦=@:\-–,.;!]+/g, ' ')
+    .replace(/\b\d[\d,.]*\s?(?:k|m|naira|ngn)\b/gi, ' ')      // a second price ("7k and 11k"): only the first is THE price, the rest is not part of the name
     .replace(/\b\d+\b/g, ' ')
-    .replace(/\s+/g, ' ').trim();
+    .replace(/\s+/g, ' ').trim()
+    .replace(/^(?:(?:hi+|hello+|hey+|good\s+(?:morning|afternoon|evening))\b\s*)+/i, '')   // a greeting is never part of a product name
+    .replace(/^(?:(?:and|or|with|&)\s+)+/i, '').replace(/(?:\s+(?:and|or|with|&))+$/i, '')      // dangling joiners left behind by removed prices
+    .trim();
   if (!/\p{L}{2}/u.test(name)) return null;
   name = name.slice(0, 40).trim();
   name = name.charAt(0).toUpperCase() + name.slice(1);

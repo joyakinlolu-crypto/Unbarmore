@@ -1,5 +1,8 @@
 import { PLANS } from '../config/plans.js';
-import { signedUrl, uploadFile, type Actor } from '../db/supabase.js';
+import { consumeFlyer, consumeVideoCredit, refundFlyer, refundVideoCredit, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
+import { watDateKey } from '../lib/money.js';
+import { aiPoster } from '../services/imageStudio.js';
+import { fitPoster, posterShopName } from '../services/flyerStudio.js';
 import { displayPhone } from '../lib/phone.js';
 import { parseVideoCaption } from '../lib/videoCaption.js';
 import { PALETTES, renderFlyer, renderLogo } from '../services/flyer.js';
@@ -8,10 +11,10 @@ import { initials, loadLogo, saveLogo } from './branding.js';
 
 /** Free, instant, no AI: an "AVAILABLE NOW" picture for WhatsApp Status, from the owner's own product photo. */
 export const FLYER_PER_DAY = 10;
-export const flyersOn = (): boolean => process.env.FLYERS_ENABLED === 'true';
+export const flyersOn = (): boolean => process.env.FLYERS_ENABLED !== 'false';
 /** What we say while flyers are off. Honest, and points to what does work. */
 export const FLYERS_OFF = [
-  '🖼️ I do not make flyers right now. A photo in a frame is not good enough to sell for you, and I would rather not give you something weak.',
+  '🖼️ Flyers are switched off for now.',
   'What I *can* make is a sales video: send 2 or 3 product photos with the name and price, like _Ankara gown 15k_.',
   'I can also make a simple *logo* (send *MAKE LOGO*).',
 ];
@@ -20,6 +23,7 @@ export const FLYER_HELP = [
   'Send ONE product photo. You can write the caption like:',
   '_flyer Ankara gown 15k_',
   'Or just send the photo with the word *flyer* and I will ask for the name and price.',
+  'Want a fully designed AI poster instead? Add *AI*: _AI flyer Ankara gown 15k_ (uses 1 video credit).',
   'Add *SALE*, *NEW* or *RESTOCK* for the headline, and *NAVY* or *WINE* for a colour.',
   'I add your business name, the price and your WhatsApp number. Takes a few seconds, costs nothing.',
 ];
@@ -50,7 +54,7 @@ export function flyerCaption(caption: string): { name: string; price: number } |
 /** A photo caption that asks for a flyer, in any wording ("Make flyer", "flyer for gele 5k", "gele 5k poster"). */
 const REQUEST_START = /^(?:(?:can|could|would) you|please|pls|kindly|make|create|design|do|i (?:want|need|would like)|need|want|flyers?\b|posters?\b)/i;
 /** Asking for a flyer: the word leads the message, follows a request ("make a flyer…"), or ends it ("gele 5k flyer"). A passing mention ("my flyer is nice") is not a request. */
-const asksForFlyer = (t: string) => FLYER_WORD.test(t) && (REQUEST_START.test(t.trim()) || /\b(?:flyers?|posters?)\s*[.!]?$/i.test(t.trim()));
+const asksForFlyer = (t: string) => FLYER_WORD.test(t) && (REQUEST_START.test(t.trim()) || /\b(?:flyers?|posters?)\s*[.!]?$/i.test(t.trim()) || wantsAiPoster(t));
 export const isFlyerCaption = (caption: string) => caption.trim().length <= 120 && asksForFlyer(caption);
 
 /** Plain TEXT that asks for a flyer with no photo ("Can you make a flyer", "I need a poster"): answer with how to, not with a video. */
@@ -59,20 +63,56 @@ export const wantsFlyerHelp = (text: string) => {
   return t.length <= 80 && FLYER_WORD.test(t) && REQUEST_START.test(t);
 };
 
+const monthKey = () => watDateKey().slice(0, 7);
+
+/** "AI flyer", "premium poster", "flyer ai": the full-bleed AI poster instead of a template. */
+export const wantsAiPoster = (caption: string) => /\b(?:ai|premium|designer|pro)\s+(?:flyers?|posters?)\b|\b(?:flyers?|posters?)\s+(?:ai|premium|pro)\b/i.test(caption);
+/** Remove the AI words so the rest parses as product and price. */
+export const stripAiWord = (caption: string) => caption.replace(/\b(?:ai|premium|designer|pro)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+
 export async function flyerReply(actor: Actor, photo: Buffer, caption: string, palette = 0, tag?: string): Promise<Reply> {
   const parsed = flyerCaption(caption);
   if (!parsed) {
     return reply(actor.phone).text('I need the product name and price in the caption, like: _flyer Ankara gown 15k_');
   }
-  const png = await renderFlyer({
-    photo, businessName: actor.business.name, product: parsed.name, priceNgn: parsed.price,
-    contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone), logo: await loadLogo(actor.business),
-    footer: PLANS[actor.business.subscription_tier].watermark !== 'none', palette, tag,
-  });
+  // Monthly allowance per shop (migration 018). Counted before drawing, given back if drawing fails.
+  const cap = PLANS[actor.business.subscription_tier].flyers;
+  if (!(await consumeFlyer(actor.business, cap, monthKey()))) {
+    return reply(actor.phone).text(`🖼️ You have used your ${cap} flyers for this month.`, 'Starter gives 15 a month and Growth gives unlimited.').button('PLANS', '⭐ See plans');
+  }
+  let png: Buffer;
+  try {
+    png = await renderFlyer({
+      photo, businessName: actor.business.name, product: parsed.name, priceNgn: parsed.price,
+      contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone), logo: await loadLogo(actor.business),
+      footer: PLANS[actor.business.subscription_tier].watermark !== 'none', palette, tag,
+    });
+  } catch (e) { await refundFlyer(actor.business.id, monthKey()); throw e; }
   const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/${Date.now()}.png`, png, 'image/png');
   return reply(actor.phone)
     .image(await signedUrl('cleaned-images', path))
-    .text(`🖼️ *${parsed.name}* is ready. Post it on your WhatsApp Status now.`, 'Other looks: add *NAVY* or *WINE* for a colour, and *SALE*, *NEW* or *RESTOCK* for the headline, e.g. _flyer gele 5k sale navy_.');
+    .text(`🖼️ *${parsed.name}* is ready. Post it on your WhatsApp Status now.`, 'Other looks: add *SALE* (flash sale), *NEW* (new arrival) or *RESTOCK*, and *NAVY* or *WINE* for a colour, e.g. _flyer gele 5k sale navy_.',
+      'Want a fully designed AI poster? Send the photo with _AI flyer ' + parsed.name + ' ' + (parsed.price / 1000 >= 1 && parsed.price % 1000 === 0 ? parsed.price / 1000 + 'k' : parsed.price) + '_ (uses 1 video credit).');
+}
+
+/**
+ * The full-bleed AI poster: the image model draws the WHOLE poster with the name, price and WhatsApp number inside, and it is sent as drawn
+ * (no frame around it). Costs one image call, so it spends 1 video credit (bought credits; see BUY VIDEOS). A failed draw gives the credit back.
+ */
+export async function aiPosterReply(actor: Actor, photo: { data: Buffer; mimeType: string }, caption: string): Promise<Reply> {
+  const parsed = flyerCaption(stripAiWord(caption));
+  if (!parsed) return reply(actor.phone).text('I need the product name and price, like: _AI flyer Oyin Ado 7k_');
+  if (!(await consumeVideoCredit(actor.business.id))) {
+    return reply(actor.phone).text('🎨 An AI poster is fully designed for you, and it uses *1 video credit* (₦500).', 'Send *BUY VIDEOS* to get credits, then send this photo again. Or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_').button('BUYV1', 'Buy 1 credit');
+  }
+  const made = await aiPoster({ photo, shop: posterShopName(actor.business.name), product: parsed.name, priceNgn: parsed.price, contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone) });
+  if (!made) {
+    await refundVideoCredit(actor.business.id);
+    return reply(actor.phone).text('😕 The AI could not draw that poster this time, and I have given your credit back.', 'Try again in a minute, or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_');
+  }
+  const png = await fitPoster(made.data);
+  const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/ai-${Date.now()}.png`, png, 'image/png');
+  return reply(actor.phone).image(await signedUrl('cleaned-images', path)).text(`🎨 Your AI poster for *${parsed.name}* is ready. Check the spelling and the price before you post it.`);
 }
 
 /** NAVY / WINE at the end of the caption picks another colour. */

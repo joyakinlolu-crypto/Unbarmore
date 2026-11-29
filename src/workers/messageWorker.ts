@@ -38,7 +38,7 @@ import { occurredAt } from '../lib/sentAt.js';
 import { cashCountReply, splitCommandReply } from '../flows/cashCount.js';
 import { addressReply, createQuote, payDetailsReply, quoteCancel, quoteExtend, quotePaid, quotesListReply } from '../flows/quotes.js';
 import { parseAddressCommand, parsePayDetailsCommand, parseQuoteCommand } from '../lib/quote.js';
-import { FLYER_HELP, FLYER_PER_DAY, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, isFlyerCaption, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
+import { FLYER_HELP, FLYER_PER_DAY, aiPosterReply, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, isFlyerCaption, stripAiWord, wantsAiPoster, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
 import { parseCount } from '../lib/cashCount.js';
 import { remakeLastVideo, startVideo } from '../flows/video.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
@@ -351,7 +351,7 @@ async function painReply(actor: Actor, kind: PainKind): Promise<Reply> {
         '🚀 *Easiest start:* tell me your last sale, the way you\'d tell a friend. Type or send a voice note:',
         '_sold 2 bags rice 30k cash_',
         '',
-        'Or send 2–3 product photos with the name and price, and I\'ll make a sales video for you.',
+        'Or send 2–3 product photos with the name and price and I\'ll make a sales video, or one photo with *flyer Ankara gown 15k* for a ready poster.',
       ];
   return reply(actor.phone).text(
     ...body,
@@ -613,7 +613,7 @@ function helpMenu(actor: Actor): Reply {
     '',
     '📊 DASHBOARD — charts + unlimited AI advisor on the web',
     '📄 Say "invoice for Mama Tunde, 2 lace 50k each" for a branded invoice · INVOICES · INV-014 PAID · MY ACCOUNT (bank details) · MY ADDRESS (shown on receipts and invoices)',
-    '🖼️ MAKE LOGO — a free logo',
+    '🖼️ FLYER — send a photo with "flyer Ankara gown 15k" for a ready poster · MAKE LOGO — a free logo',
     '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me what is in your drawer and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
     'Commands: UNDO · CHASE · PROMO · STATEMENT · THEME · REFER · PLANS · RC 1234567',
   );
@@ -920,6 +920,12 @@ export async function flushImageBatch(phone: string): Promise<void> {
   }
   if (isFlyerCaption(caption)) {
     const { ok } = await dailyCount(redis, `flyer:${phone}:${watDateKey()}`, FLYER_PER_DAY);
+    if (ok && wantsAiPoster(caption)) {
+      // Fully designed AI poster: needs the name and price in the caption, and spends a video credit.
+      r = await aiPosterReply(actor, images[0]!, caption);
+      await sendReplySafely(r, phone);
+      return;
+    }
     const pick = parseFlyerOptions(caption);
     if (!ok) r = reply(phone).text(`You've made ${FLYER_PER_DAY} pictures today. Try again tomorrow.`);
     else if (flyerCaption(pick.caption)) r = await flyerReply(actor, images[0]!.data, pick.caption, pick.palette, pick.tag);

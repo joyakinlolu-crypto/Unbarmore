@@ -22,7 +22,7 @@ export const PLAYS: MonthPlay[] = [
     next: ['Valentine\'s is 14 Feb: decide your gift bundles now and take the photos this month.', 'Buy stock for February early. Buying before the rush usually costs less.'],
     message: (s) => `Happy new year from ${s}! 🎉 We start the year with fresh stock and fair prices. Tell me what you need and I will keep it for you.` },
   { name: 'February', theme: 'Valentine\'s (14th) is your first big gifting week of the year.', tag: 'new',
-    now: ['Make gift bundles and put one clear price on each, like "Gift set ₦15,000".', 'Send your offer 7 to 10 days BEFORE the 14th, not on the day. People buy gifts early.', 'Thank your best customers personally. Say *THANK*.'],
+    now: ['Make gift bundles and put one clear price on each, like "Gift set ₦15,000".', 'Send your flyer 7 to 10 days BEFORE the 14th, not on the day. People buy gifts early.', 'Thank your best customers personally. Say *THANK*.'],
     next: ['March: Mother\'s Day (check which date your customers use) and possibly Easter or Eid. Plan stock and photos now.'],
     message: (s) => `Looking for a gift? ${s} has ready-to-give sets, wrapped and delivered. Reply GIFT and I will send you the options. 🎁` },
   { name: 'March', theme: 'Mother\'s Day, and often Easter or Eid, fall around now. Gifts and family spending.', tag: 'sale',

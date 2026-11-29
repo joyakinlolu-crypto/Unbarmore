@@ -53,3 +53,34 @@ export async function enhanceProductPhoto(
     return { ...image, enhanced: false };
   }
 }
+
+export interface AiPosterInput { photo: { data: Buffer; mimeType: string }; shop: string; product: string; priceNgn: number; contact: string | null }
+
+const POSTER_PROMPT = (i: AiPosterInput) => `
+Design ONE finished, professional advertising poster for a Nigerian small business, as a single full-bleed 4:5 portrait image. Fill the whole canvas edge to edge: no border, no frame, no outer margin, no mock-up.
+Use the product in the attached photo as the hero. Keep the product, its shape, colours, packaging and every label EXACTLY as photographed: do not redraw, rename, add or remove anything on it. You may replace the messy background with a rich, tasteful studio or lifestyle scene that suits the product, with premium lighting and a soft shadow.
+Put ONLY this text on the poster, spelled exactly, in bold modern typography that is large and easy to read on a phone:
+- Product name: "${i.product}"
+- Price: "₦${i.priceNgn.toLocaleString('en-NG')}" (the Naira sign ₦ is an N with two horizontal bars)
+${i.shop ? `- Shop name: "${i.shop}" (smaller, as a brand line)\n` : ''}${i.contact ? `- A clear call to action: "Order on WhatsApp ${i.contact}"` : '- A short call to action: "Order on WhatsApp"'}
+Do not add any other words, slogans, ratings, badges with claims, discounts, health claims or fake logos. Make the price the most eye-catching element after the product.
+`.trim();
+
+/** A complete poster drawn by the image model, text included. Returns null if the model returns no picture (the caller refunds the credit). */
+export async function aiPoster(i: AiPosterInput): Promise<{ data: Buffer; mimeType: string } | null> {
+  try {
+    const res = await genai.models.generateContent({
+      model: env.GEMINI_IMAGE_MODEL,
+      contents: [{ role: 'user', parts: [{ inlineData: { mimeType: i.photo.mimeType, data: i.photo.data.toString('base64') } }, { text: POSTER_PROMPT(i) }] }],
+      config: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '4:5' } },
+    });
+    recordUsage('ai_poster', res.usageMetadata as never, { images: 1 });
+    const part = res.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+    if (!part?.inlineData?.data) return null;
+    return { data: Buffer.from(part.inlineData.data, 'base64'), mimeType: part.inlineData.mimeType ?? 'image/png' };
+  } catch (err) {
+    void noteGeminiError('ai poster', err);
+    console.error('[imageStudio] ai poster failed:', String((err as Error)?.message ?? err).slice(0, 300));
+    return null;
+  }
+}

@@ -23,6 +23,8 @@ export interface PlanCaps {
   maxStaff: number;
   /** How many customers who owe money get a ready reminder when the owner says CHASE (-1 = everyone). The free plan sees the 3 biggest debts. */
   chaseDebtors: number;
+  /** Template flyers a shop can make per calendar month (-1 = unlimited). Free to produce (no AI), so this is a clean upgrade lever. */
+  flyers: number;
   sheetsSync: boolean;
 }
 
@@ -30,22 +32,22 @@ export const PLANS: Record<Tier, PlanCaps> = {
   trial: {
     videos_used_this_month: 3, tx_logged_this_month: -1, ocr_scans_used_this_month: 10, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: 1,
     voiceNotes: true, watermark: 'full', videoLength: 'mini', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
-    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, sheetsSync: false,
+    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, flyers: 3, sheetsSync: false,
   },
   free_limited: {
     videos_used_this_month: 1, tx_logged_this_month: 60, ocr_scans_used_this_month: 0, pdf_receipts_used_this_month: 3, ceo_reports_used_this_month: 0,
     voiceNotes: false, watermark: 'full', videoLength: 'mini', themes: false, dailyCheckin: true, inflationShield: false, quoteExpiry: false, marketingCalendar: false,
-    outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: 3, sheetsSync: false,
+    outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: 3, flyers: 3, sheetsSync: false,
   },
   starter_5k: {
     videos_used_this_month: 8, tx_logged_this_month: 250, ocr_scans_used_this_month: 150, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: -1,
     voiceNotes: true, watermark: 'subtle', videoLength: 'full', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
-    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, sheetsSync: false,
+    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, flyers: 15, sheetsSync: false,
   },
   growth_15k: {
     videos_used_this_month: 30, tx_logged_this_month: -1, ocr_scans_used_this_month: 500, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: -1,
     voiceNotes: true, watermark: 'none', videoLength: 'full', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
-    outboundCeoTemplate: true, maxStaff: 10, chaseDebtors: -1, sheetsSync: true,
+    outboundCeoTemplate: true, maxStaff: 10, chaseDebtors: -1, flyers: -1, sheetsSync: true,
   },
 };
 

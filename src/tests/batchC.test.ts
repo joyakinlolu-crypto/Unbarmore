@@ -324,11 +324,11 @@ describe('free flyer + logo (no AI, no cost)', () => {
     expect(wrapText('Supercalifragilisticexpialidocious', 12, 2)[0]!.length).toBeLessThanOrEqual(12);
   });
   const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
-  it.skipIf(!hasFfmpeg)('draws a real 1080×1920 PNG flyer and a 512×512 PNG logo in every colour', async () => {
+  it.skipIf(!hasFfmpeg)('draws a real 1080×1350 PNG poster and a 512×512 PNG logo in every colour', async () => {
     const photo = await renderLogo('XY', 0);                       // any valid image works as the "product photo"
     for (let i = 0; i < PALETTES.length; i++) {
       const f = await renderFlyer({ photo, businessName: 'Ada Fabrics & Gele Hub', product: 'Premium Ankara Gown Two Piece Set', priceNgn: 45_000, contact: '0803 123 4567', logo: photo, footer: i === 0, palette: i });
-      expect(f.subarray(1, 4).toString()).toBe('PNG'); expect(f.readUInt32BE(16)).toBe(1080); expect(f.readUInt32BE(20)).toBe(1920);
+      expect(f.subarray(1, 4).toString()).toBe('PNG'); expect(f.readUInt32BE(16)).toBe(1080); expect(f.readUInt32BE(20)).toBe(1350);
       const l = await renderLogo('AF', i);
       expect(l.readUInt32BE(16)).toBe(512); expect(l.readUInt32BE(20)).toBe(512);
     }

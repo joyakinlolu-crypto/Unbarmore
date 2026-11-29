@@ -36,7 +36,7 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 - **Help desk:** type HELP, pick the problem.
 - **Referral cash:** owners earn cash for every shop they bring that subscribes.
 - **Logo maker:** a simple free logo.
-- **NOT offered right now:** image flyers (switched off because the first version looked too plain). Do not promise flyers.
+- **Flyers for WhatsApp Status:** send one product photo with a caption like "flyer Ankara gown 15k" and get a designed poster (three looks: New Arrival, Flash Sale, Price Tag; green, navy or wine). Free to make, with a monthly limit by plan. An "AI flyer" option draws a fully designed poster and uses 1 video credit.
 
 # PLANS (prices are suggested, still in pilot)
 - **Free trial: 14 days**, no card. Then the **free plan** (nothing is deleted).
@@ -53,6 +53,7 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 | Fake-transfer-alert checks | 10 | none | 150 | 500 |
 | PDF receipts | unlimited | 3 | unlimited | unlimited |
 | Sunday business report | 1 | none | yes | yes |
+| Flyers per month | 3 | 3 | 15 | unlimited |
 | Debt reminders (CHASE) | everyone who owes | the 3 biggest debts | everyone | everyone |
 | Marketing calendar | yes | teaser only | yes | yes |
 | Staff numbers | 0 | 0 | 0 | 10 |
