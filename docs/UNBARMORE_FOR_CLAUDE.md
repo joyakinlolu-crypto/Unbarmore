@@ -20,7 +20,11 @@ A business assistant that lives **inside WhatsApp**. There is no app to download
 
 **Two promises, say both:** (1) *Never lose money you are owed*, and (2) *Keep your customers coming back*: the bot shows which customers have gone quiet (30+ days), writes a win-back message for each, writes thank-you messages for the best customers, and the 7 AM note reminds the owner who to call. Every message is sent by the owner from their own WhatsApp (no spam, no cost to the customer relationship). Jay Abraham's three ways to grow a business are the frame: more customers, each customer spends more, customers buy more often. Unbarmore is strongest on the third and has pieces of the first two.
 
-**Headline for shops that sell on credit and have staff (use this first):** "Tell it the sale once. It makes the receipt, updates what the customer owes, tells you when staff sell, and writes the message to remind the customer." One entry replaces the receipt book, the customer account and the staff report. Videos and flyers are bonuses, never the headline.
+**The brand line, always the same: "Get customers. Keep them. Get paid."** Three jobs, one customer: (1) *Attract*: flyers, sales videos, the marketing calendar. (2) *Keep and close*: win-back messages for customers who went quiet, thank-you messages, referral rewards. (3) *Count*: who owes you, true profit, receipts and customer statements, staff sales alerts (Growth).
+
+**Each ad or post leads with ONE pain, then ends with the brand line.** Pains: "Someone owes you money and you forgot" (credit shops), "Your best customers went quiet" (slow months), "Nobody knows you sell this" (new or small shops). Use a different tagged link for each pain (for example `#debt`, `#quiet`, `#flyer`) and check `SOURCES` after a week to see which pain brings shops that keep logging. Do not argue about which pain is best; test it.
+
+**Never position it as a bookkeeping or accounting app, and never as a replacement for another app.** Do not compare features with Peloo or similar apps. Money is one of three jobs, not the whole product.
 
 **Never promise an AI inside the owner's own WhatsApp chats or one that takes orders from customers. It does not do that.** It lives on its own number; staff and owner tell it things.
 
