@@ -14,3 +14,11 @@ describe('grant plan', () => {
     expect(Date.parse(trialExpiry(2, now))).toBe(now);
   });
 });
+
+import { parseAddStaffFor } from '../lib/grantPlan.js';
+describe('admin add staff', () => {
+  it('parses owner, staff and name', () => {
+    expect(parseAddStaffFor('ADD STAFF FOR 07056751817 07085191759 Bareeju Office')).toEqual({ owner: '2347056751817', staff: '2347085191759', name: 'Bareeju Office' });
+    expect(parseAddStaffFor('ADD STAFF 07085191759 Ngozi')).toBeNull();
+  });
+});

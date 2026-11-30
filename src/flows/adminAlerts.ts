@@ -3,16 +3,16 @@ import { cleanupStorage, RETENTION_DAYS } from '../jobs/storageCleanup.js';
 import { linksReply, sourcesReply } from './sources.js';
 import { alertAdmin, recentAlerts, takeMissedAlerts } from '../lib/alerts.js';
 import { reply, type Reply } from '../services/whatsapp.js';
-import { addVideoCredits, db, isInServiceWindow } from '../db/supabase.js';
+import { addStaff, addVideoCredits, db, isInServiceWindow } from '../db/supabase.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { env } from '../config/env.js';
 import { ngn } from '../lib/money.js';
 import { scorecardReply } from './scorecard.js';
 import { signedUrl, uploadFile } from '../db/supabase.js';
 import { cloudVoiceStatus, synthesizeVoiceover } from '../services/ttsService.js';
-import { PRICES_NGN } from '../config/plans.js';
+import { PLANS, PRICES_NGN, type Tier } from '../config/plans.js';
 import { usdNgn } from '../lib/aiCost.js';
-import { parseGrantPlan, trialExpiry } from '../lib/grantPlan.js';
+import { parseAddStaffFor, parseGrantPlan, trialExpiry } from '../lib/grantPlan.js';
 import { FOUNDING, foundingUntilFrom, marginTableText } from '../lib/pricing.js';
 
 const wat = (t: number) => new Date(t + 3600_000).toISOString().slice(5, 16).replace('T', ' ');
@@ -64,6 +64,16 @@ export async function adminAlertCommand(phone: string, text: string): Promise<Re
     const label = gp.tier === 'growth_15k' ? 'Growth' : 'Starter';
     if (await isInServiceWindow(gp.phone)) await reply(gp.phone).text(`🎉 You now have *${label}* free for ${gp.days} days. Try it properly: tell me every sale and payment, add your staff (*ADD STAFF 0803… Name*), and send *BALANCE <customer name>* to get a statement for any customer.`).send().catch(() => undefined);
     return reply(phone).text(`✅ *${biz.name}* is on ${label} for ${gp.days} days, then drops back to the free plan on its own (nothing is deleted). Run *SCORECARD* after a week to see what they used.`);
+  }
+  const asf = parseAddStaffFor(t);
+  if (asf) {
+    const { data: biz } = await db.from('businesses').select('id, name, subscription_tier').eq('owner_phone', asf.owner).maybeSingle();
+    if (!biz) return reply(phone).text('No shop found for the owner number. It must be the number she messages the bot from.');
+    if (!PLANS[biz.subscription_tier as Tier]?.maxStaff) return reply(phone).text(`${biz.name} is on ${biz.subscription_tier}, which has no staff numbers. Run GRANT PLAN first.`);
+    try {
+      const res = await addStaff(biz.id as string, asf.staff, asf.name);
+      return reply(phone).text(res === 'ok' ? `✅ ${asf.name} (${asf.staff}) added to *${biz.name}*. Tell them to message the bot to start logging sales.` : res === 'limit' ? `${biz.name} already has the maximum staff numbers.` : 'That number is already linked to a business.');
+    } catch (e) { return reply(phone).text(`Could not add staff: ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
   }
   if (/^admin (?:link|web|login|console)$/i.test(t)) return adminLinkReply(phone);
   const tv = t.match(/^test voice(?:\s+(yoruba|pidgin|english))?$/i);
