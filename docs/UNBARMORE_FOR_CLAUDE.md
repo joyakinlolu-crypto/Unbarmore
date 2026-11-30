@@ -20,6 +20,10 @@ A business assistant that lives **inside WhatsApp**. There is no app to download
 
 **Two promises, say both:** (1) *Never lose money you are owed*, and (2) *Keep your customers coming back*: the bot shows which customers have gone quiet (30+ days), writes a win-back message for each, writes thank-you messages for the best customers, and the 7 AM note reminds the owner who to call. Every message is sent by the owner from their own WhatsApp (no spam, no cost to the customer relationship). Jay Abraham's three ways to grow a business are the frame: more customers, each customer spends more, customers buy more often. Unbarmore is strongest on the third and has pieces of the first two.
 
+**Headline for shops that sell on credit and have staff (use this first):** "Tell it the sale once. It makes the receipt, updates what the customer owes, tells you when staff sell, and writes the message to remind the customer." One entry replaces the receipt book, the customer account and the staff report. Videos and flyers are bonuses, never the headline.
+
+**Never promise an AI inside the owner's own WhatsApp chats or one that takes orders from customers. It does not do that.** It lives on its own number; staff and owner tell it things.
+
 **Do NOT describe it as a bookkeeping app, an accounting app, or a debt-collector.** It does not chase anyone itself. It remembers, reminds the owner, writes the message, and the owner taps send from their own WhatsApp. Say "reminds you and writes the message", never "collects your debts for you".
 
 # WHO IT IS FOR
@@ -29,6 +33,7 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 - **Log sales and expenses** by text or voice note: "sold 2 bags rice 30k cash, bought fuel 5k". It confirms before saving. UNDO within 5 minutes.
 - **Debts:** record who owes you, ask "who owes me?", `CHASE` writes a polite reminder for each person (English, Pidgin or Yoruba) that the owner sends with one tap. "Femi will pay Friday" sets a reminder for that morning.
 - **Customer statement:** `BALANCE Mama Tunde` shows what she owes and gives a ready message (last purchases, payments, balance) that the owner taps to send from their own WhatsApp.
+- **Staff numbers (Growth):** up to 10 staff each tell the bot their sales; the owner gets an alert for each one.
 - **True profit:** after the cost of goods, not just money in. Says how complete the number is.
 - **Receipts and invoices** as branded PDFs with the shop's name, logo, bank details. Invoices can have a payment plan and part-payments.
 - **Sales videos** from 2 to 3 product photos, with a voiceover (English, Pidgin, Yoruba), made in minutes.
@@ -95,6 +100,7 @@ The founder sends the bot `LINKS` to get all of these ready-made and `SOURCES` t
 - Pain-picker on first message: "What do you forget most?" (Who owes me / Stock and prices / Who to follow up).
 - Open decisions: founding-shop price, AI-designed status pictures (not built), Hausa and Igbo voices (not available).
 - Pilot trials: the founder can give a pilot shop a free 7-day Growth or Starter trial by hand. After it ends the shop drops to the free plan and nothing is deleted. Only offer this to pilot shops the founder names.
+- Pilot offer (use only if the founder says it is open): 7 days of Growth free for shops with staff and credit customers, on the condition that they stop double-entering. After 7 days they drop to the free plan, nothing is deleted. First pilot shop is a poultry and farm-produce seller using another app (Peloo) for customer accounts.
 - Real stories and screenshots from pilot shops: [ADD HERE with permission]
 - Content channels in use: Facebook profile, Facebook business groups.
 

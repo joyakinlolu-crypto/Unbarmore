@@ -2,7 +2,7 @@ import Link from 'next/link';
 import Chart, { type Point } from '@/components/Chart';
 import PushPrompt from '@/components/PushPrompt';
 import { requireSession } from '@/lib/auth';
-import { ngn, waLink, watDate, watDayStart, watMonthStart } from '@/lib/format';
+import { ngn, waLink, waNumber, watDate, watDayStart, watMonthStart } from '@/lib/format';
 import { db } from '@/lib/supabase';
 import { onboardingSteps } from '@/lib/progress';
 import { profitFromRow, profitLabel, profitPhrase } from '@/lib/profit';
@@ -23,7 +23,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db.rpc('ledger_summary', { p_business_id: b.id, p_from: monthFrom, p_to: to }),
     db.rpc('expenses_by_category', { p_business_id: b.id, p_from: monthFrom, p_to: to }),
     db.rpc('ledger_series', { p_business_id: b.id, p_from: seriesFrom, p_to: to, p_bucket: weekly ? 'week' : 'day' }),
-    db.from('customers').select('name, outstanding_debt_ngn').eq('business_id', b.id).gt('outstanding_debt_ngn', 0).order('outstanding_debt_ngn', { ascending: false }).limit(2000),
+    db.from('customers').select('name, phone_number, outstanding_debt_ngn').eq('business_id', b.id).gt('outstanding_debt_ngn', 0).order('outstanding_debt_ngn', { ascending: false }).limit(2000),
     db.rpc('ledger_summary', { p_business_id: b.id, p_from: watDayStart(now).toISOString(), p_to: to }),
     db.rpc('ledger_summary', { p_business_id: b.id, p_from: '2000-01-01T00:00:00Z', p_to: to }),
   ]);
@@ -40,7 +40,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const collectedEver = Number(((allTime.data as Record<string, string>[] | null)?.[0] ?? {}).debt_collected_ngn ?? 0);
   const protectedMargin = Number(b.total_value_recovered_ngn);
   const recovered = collectedEver + protectedMargin; // money Unbarmore got back: debts collected + margin protected
-  const topDebtors = ((debt.data ?? []) as { name: string; outstanding_debt_ngn: string }[]).slice(0, 3);
+  const topDebtors = ((debt.data ?? []) as { name: string; phone_number: string | null; outstanding_debt_ngn: string }[]).slice(0, 5);
   const bot = botNumber();
   const young = Date.now() - new Date(b.created_at).getTime() < 30 * 86_400_000;
   const steps = young ? await onboardingSteps(b.id, Number(b.videos_used_this_month ?? 0), bot) : [];
@@ -82,6 +82,29 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </section>
       )}
 
+      {topDebtors.length > 0 && (
+        <section className="rounded-3xl border border-alert/20 bg-rose-50 p-4" aria-label="Money owed to you">
+          <p className="text-sm text-slate-600">Customers owe you</p>
+          <p className="text-3xl font-extrabold tracking-tight text-alert">{ngn(owed)}</p>
+          <ul className="mt-3 divide-y divide-rose-100">
+            {topDebtors.map((d) => {
+              const amt = Number(d.outstanding_debt_ngn);
+              const link = waNumber(d.phone_number);
+              const msg = `Hello ${d.name.split(/\s+/)[0]}, this is ${b.name}. A small reminder about your balance of ${ngn(amt)}. Please send it when you can, or tell me the day you will. Thank you 🙏`;
+              return (
+                <li key={d.name} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <span className="min-w-0 truncate">{d.name}<b className="ml-2">{ngn(amt)}</b></span>
+                  {link
+                    ? <a href={waLink(link, msg)} target="_blank" rel="noopener" aria-label={`Remind ${d.name} on WhatsApp`} className="shrink-0 rounded-full bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white">Remind</a>
+                    : <a href={waLink(bot, `${d.name}'s number is `)} target="_blank" rel="noopener" className="shrink-0 text-xs font-semibold text-royal underline">Add number</a>}
+                </li>
+              );
+            })}
+          </ul>
+          <Link href="/ledger?tab=debtors" className="mt-2 block text-center text-sm font-semibold text-royal">See everyone who owes you →</Link>
+        </section>
+      )}
+
       <PushPrompt />
 
       <section className="rounded-3xl border border-slate-100 p-4 shadow-sm" aria-label="Today">
@@ -100,15 +123,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         ) : (
           <p className="text-sm text-slate-500">Nothing logged yet today. Sold something? A quick voice note is enough.</p>
         )}
-        {topDebtors.length > 0 && (
-          <div className="mt-4 border-t border-slate-100 pt-3">
-            <p className="mb-1.5 text-xs font-medium text-slate-500">Still owing you</p>
-            <ul className="space-y-1 text-sm">
-              {topDebtors.map((d) => <li key={d.name} className="flex justify-between"><span>{d.name}</span><b>{ngn(Number(d.outstanding_debt_ngn))}</b></li>)}
-            </ul>
-            <a href={waLink(bot, 'WHO DEY OWE ME')} className="mt-3 flex items-center justify-center rounded-xl bg-royal py-2.5 text-sm font-semibold text-white">Chase them on WhatsApp</a>
-          </div>
-        )}
         <a href={waLink(bot, 'Hi')} className="mt-3 flex items-center justify-center rounded-xl bg-mist py-2.5 text-sm font-semibold text-royal">Log a sale on WhatsApp</a>
       </section>
 
@@ -126,11 +140,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <Kpi label="Stock bought" value={ngn(pv.stockBought)} sub="money out, not a cost" />
           </>
         )}
+      </section>
+      <details className="group rounded-2xl border border-slate-100 px-4 py-3 shadow-sm">
+        <summary className="cursor-pointer text-sm font-semibold text-royal">More numbers for this month</summary>
+        <div className="mt-3 grid grid-cols-2 gap-3">
         <Kpi label="Customers owe you" value={ngn(owed)} sub={owed > 0 ? `${debt.data?.length} customer${debt.data?.length === 1 ? '' : 's'}` : 'All paid 🎉'} href="/ledger?tab=debtors" />
         {pv.basis === 'true' && <Kpi label="Stock bought" value={ngn(pv.stockBought)} sub="money out now · a cost once sold" />}
         <Kpi label="Money out this month" value={ngn(pv.running + pv.stockBought)} sub="running costs + stock bought" tone="alert" />
         {pv.basis === 'true' && <Kpi label="Cash left this month" value={ngn(Number(s.cash_in_ngn ?? 0) - pv.running - pv.stockBought)} sub="money in − money out" tone={Number(s.cash_in_ngn ?? 0) - pv.running - pv.stockBought >= 0 ? 'profit' : 'alert'} />}
-      </section>
+        </div>
+      </details>
       {pv.incomplete && (
         <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900" role="note">
           ⚠️ {ngn(pv.unpriced)} of your sales have no cost price yet, so your real profit is lower than shown.{' '}

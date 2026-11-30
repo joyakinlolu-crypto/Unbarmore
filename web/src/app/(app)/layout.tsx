@@ -15,6 +15,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const session = await requireSession();
   const { business } = session;
   const t = TIER[business.subscription_tier]!;
+  // Days left on a trial or a short paid plan, so nobody is surprised when it ends. Paid plans get a 3-day grace after the date.
+  const endIso = business.subscription_tier === 'trial' ? business.trial_ends_at : ['starter_5k', 'growth_15k'].includes(business.subscription_tier) ? new Date(new Date(business.subscription_expires_at).getTime() + 3 * 86_400_000).toISOString() : null;
+  const daysLeft = endIso ? Math.ceil((new Date(endIso).getTime() - Date.now()) / 86_400_000) : null;
+  const showLeft = daysLeft !== null && daysLeft >= 0 && daysLeft <= 14;
   return (
     <div className="mx-auto min-h-dvh max-w-2xl pb-20">
       {session.viewingAs && (
@@ -28,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <span className="flex shrink-0 items-center gap-2">
           <a href={`https://wa.me/${botNumber()}?text=${encodeURIComponent('HELP')}`} target="_blank" rel="noopener"
             className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-semibold text-white" aria-label="Get help on WhatsApp">Help</a>
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${t.cls}`}>{t.label}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${t.cls}`}>{t.label}{showLeft ? ` · ${daysLeft === 0 ? 'ends today' : `${daysLeft}d left`}` : ''}</span>
         </span>
       </header>
       <InstallBanner />
