@@ -37,7 +37,7 @@ import { walletState } from '@/lib/referral';
 
 describe('session JWT', () => {
   const claims = { sub: 'u1', business_id: 'b1', role: 'owner' as const };
-  it('round-trips', async () => { expect(await verifySession(await signSession(claims))).toEqual(claims); });
+  it('round-trips', async () => { expect(await verifySession(await signSession(claims))).toMatchObject(claims); });
   it('rejects tampering, wrong secret, alg=none, expiry and garbage', async () => {
     const good = await signSession(claims);
     const [h, p, s] = good.split('.');

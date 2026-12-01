@@ -11,7 +11,7 @@ export default function LogoutButton() {
           if (sub) { await fetch('/api/push/subscribe', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }); await sub.unsubscribe(); }
         } catch { /* no SW / no push */ }
         await fetch('/api/auth/logout', { method: 'POST' });
-        // Wipe cached pages so financial data doesn't linger on a shared phone.
+        // Older app versions kept pages in a cache; make sure none is left on this phone.
         try { await Promise.all((await caches.keys()).filter((k) => k === 'pages').map((k) => caches.delete(k))); } catch { /* no SW */ }
         window.location.href = '/login';
       }}

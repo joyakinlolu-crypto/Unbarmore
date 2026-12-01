@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { hashToken, newRawToken } from '@/lib/auth';
 import { waNumber } from '@/lib/format';
 import { db } from '@/lib/supabase';
+import { requestOriginOk } from '@/lib/origin';
 import { appUrl, sendWhatsAppText } from '@/lib/whatsapp';
 
 export const runtime = 'nodejs';
@@ -12,6 +13,7 @@ export const runtime = 'nodejs';
  * (free service window). Otherwise the UI tells them to send "LOGIN" on WhatsApp, which opens the window for free.
  */
 export async function POST(req: NextRequest) {
+  if (!requestOriginOk(req)) return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
   const body = (await req.json().catch(() => null)) as { phone?: string } | null;
   const phone = waNumber(body?.phone);
   if (!phone) return NextResponse.json({ ok: false, error: 'Enter a valid WhatsApp number' }, { status: 400 });

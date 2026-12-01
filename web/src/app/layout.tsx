@@ -5,7 +5,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: { default: 'Unbarmore Business Co-Pilot', template: '%s · Unbarmore' },
   description: 'Your sales, profit and cash — from WhatsApp, on your home screen.',
-  icons: { icon: '/icons/icon-192.png', apple: '/icons/icon-192.png' },
+  icons: { icon: '/icons/icon-192.png', apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }] },
   appleWebApp: { capable: true, title: 'Unbarmore', statusBarStyle: 'black-translucent' },
   robots: { index: false },
 };

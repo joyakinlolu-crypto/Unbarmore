@@ -1,26 +1,31 @@
-import { defaultCache } from '@serwist/next/worker';
-import { CacheFirst, ExpirationPlugin, NetworkFirst, Serwist, type PrecacheEntry, type SerwistGlobalConfig } from 'serwist';
+import { CacheFirst, ExpirationPlugin, NetworkOnly, Serwist, type PrecacheEntry, type SerwistGlobalConfig } from 'serwist';
+import { isLegacyCache, isPrivatePath, isPublicStatic } from '@/lib/swRules';
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig { __SW_MANIFEST: (PrecacheEntry | string)[] | undefined }
 }
 declare const self: ServiceWorkerGlobalScope;
 
+// PRIVACY RULE: pages and API answers are NEVER cached. A shop's sales figures must not sit in a cache that the next person to use the phone
+// (or a different login on the same browser) could be shown. Earlier versions cached pages by address, not by person: that was removed.
+// What stays: the offline page (precached), files that are the same for everyone, and fonts.
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
   skipWaiting: true,
   clientsClaim: true,
   navigationPreload: true,
   runtimeCaching: [
-    // Never cache anything that carries a session, a token, a file or a stream.
-    { matcher: ({ url }) => url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/'), handler: new NetworkFirst({ networkTimeoutSeconds: 10, cacheName: 'noop-net', plugins: [{ cacheWillUpdate: async () => null }] }) },
-    // Immutable build assets: instant on repeat opens.
-    { matcher: ({ url }) => url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/'), handler: new CacheFirst({ cacheName: 'static', plugins: [new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 30 * 86400 })] }) },
-    // App pages: show the last-seen version immediately if the network is slow (3G), refresh when it answers.
-    { matcher: ({ request }) => request.mode === 'navigate', handler: new NetworkFirst({ cacheName: 'pages', networkTimeoutSeconds: 3, plugins: [new ExpirationPlugin({ maxEntries: 12, maxAgeSeconds: 7 * 86400 })] }) },
-    ...defaultCache.filter((r) => String((r as { matcher?: unknown }).matcher).includes('font') || String((r as { matcher?: unknown }).matcher).includes('image')),
+    { matcher: ({ url }) => isPrivatePath(url.pathname), handler: new NetworkOnly({ networkTimeoutSeconds: 10 }) },
+    { matcher: ({ url }) => isPublicStatic(url.pathname), handler: new CacheFirst({ cacheName: 'static', plugins: [new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 30 * 86400 })] }) },
+    // Pages: straight to the network. If it fails, the fallback below shows the offline screen, never an old page.
+    { matcher: ({ request }) => request.mode === 'navigate', handler: new NetworkOnly({ networkTimeoutSeconds: 15 }) },
   ],
   fallbacks: { entries: [{ url: '/offline', matcher: ({ request }) => request.destination === 'document' }] },
+});
+
+// When this version takes over, delete any page caches an older version left on the phone.
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => { for (const k of await caches.keys()) if (isLegacyCache(k)) await caches.delete(k); })());
 });
 
 serwist.addEventListeners();

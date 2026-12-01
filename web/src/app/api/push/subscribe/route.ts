@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { requestOriginOk } from '@/lib/origin';
 import { parseSubscription } from '@/lib/pushSub';
 import { db } from '@/lib/supabase';
 
@@ -7,11 +8,7 @@ export const runtime = 'nodejs';
 
 const MAX_DEVICES = 8; // newest devices kept per business
 
-/** Same-site browsers only: if the browser says where the request came from, it must be us. */
-function sameOrigin(req: NextRequest): boolean {
-  const o = req.headers.get('origin');
-  return !o || new URL(o).host === req.headers.get('host');
-}
+const sameOrigin = (req: NextRequest) => requestOriginOk(req);
 
 const notReady = (code: string | undefined) => code === '42P01' || code === 'PGRST205'; // migration 004 not run yet
 

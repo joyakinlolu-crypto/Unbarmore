@@ -1,4 +1,6 @@
 import { Gift, Share2 } from 'lucide-react';
+import DevicesCard from '@/components/DevicesCard';
+import InstallCard from '@/components/InstallCard';
 import LogoutButton from '@/components/LogoutButton';
 import PushPrompt from '@/components/PushPrompt';
 import { requireSession } from '@/lib/auth';
@@ -33,6 +35,10 @@ export default async function Settings() {
         <ProfileForm name={b.name} rc={b.rc_number ?? ''} theme={b.studio_theme} themesLocked={b.subscription_tier === 'free_limited'} />
         <p className="mt-3 text-xs text-slate-500">{b.logo_url && b.logo_url !== 'none' ? '✅ Your logo is on your receipts and statements.' : 'Receipts show your business name as your logo.'} To add or change your logo, type <b>LOGO</b> on WhatsApp and send the picture.</p>
       </section>
+
+      <section className={card}><h2 className="mb-2 font-semibold">Put Unbarmore on your phone</h2><InstallCard /></section>
+
+      <section className={card}><h2 className="mb-2 font-semibold">Where you are logged in</h2><DevicesCard /></section>
 
       <section className={card}><h2 className="mb-2 font-semibold">Evening money alert</h2><PushPrompt compact /></section>
 

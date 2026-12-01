@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { NextResponse, type NextRequest } from 'next/server';
 import { buildAdvisorSystemPrompt, buildBusinessSnapshot, isFinalFreeMessage } from '@/lib/advisorContext';
 import { getSession } from '@/lib/auth';
+import { requestOriginOk } from '@/lib/origin';
 import { db } from '@/lib/supabase';
 import { streamWithFallback, type AiLike } from '@/lib/advisorStream';
 
@@ -21,6 +22,7 @@ async function reportToBot(message: string) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!requestOriginOk(req)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   if (session.readOnly) return NextResponse.json({ error: 'read_only' }, { status: 403 }); // an admin looking at a shop must not spend its advisor allowance or write its chat history

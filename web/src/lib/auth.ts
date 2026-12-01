@@ -1,10 +1,12 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import { cache } from 'react';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { after } from 'next/server';
 import { redirect } from 'next/navigation';
 import { db } from './supabase';
-import { ADMIN_COOKIE, SESSION_COOKIE, SESSION_DAYS, VIEWAS_COOKIE, signSession, verifyAdmin, verifySession, verifyViewAs, type SessionClaims } from './jwt';
+import { ADMIN_COOKIE, SESSION_ABSOLUTE_DAYS, SESSION_COOKIE, SESSION_DAYS, VIEWAS_COOKIE, sessionCookieOptions, signSession, verifyAdmin, verifySession, verifyViewAs, type SessionClaims } from './jwt';
+import { deviceLabel, evaluateSession, type SessionRow } from './sessionPolicy';
 
 export const hashToken = (raw: string) => crypto.createHash('sha256').update(raw).digest('hex');
 export const newRawToken = () => crypto.randomBytes(32).toString('hex');
@@ -30,18 +32,40 @@ export async function redeemToken(raw: string): Promise<SessionClaims | null> {
   return { sub: row.user_id, business_id: row.business_id, role: 'owner' };
 }
 
+/**
+ * Logs the person in on THIS device: creates a tracked session (so it can be ended from the Settings list) and sets the cookie.
+ * If the session table is unavailable (migration 027 not applied, or a database blip) the person still gets in with an untracked 30-day cookie
+ * rather than losing a login link that was just used up; that cookie can still be ended by "log out everywhere".
+ */
 export async function startSession(claims: SessionClaims) {
   const jar = await cookies();
-  jar.set(SESSION_COOKIE, await signSession(claims), {
-    httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: SESSION_DAYS * 86400,
-  });
+  let sid: string | undefined;
+  try {
+    const ua = (await headers()).get('user-agent');
+    const { data, error } = await db.rpc('create_web_session', { p_user_id: claims.sub, p_business_id: claims.business_id, p_device_label: deviceLabel(ua), p_absolute_days: SESSION_ABSOLUTE_DAYS });
+    if (error) console.error('[session] create_web_session failed, issuing an untracked session:', error.message);
+    else if (typeof data === 'string') sid = data;
+  } catch (e) { console.error('[session] create_web_session threw, issuing an untracked session:', e); }
+  const at = Math.floor(Date.now() / 1000);
+  jar.set(SESSION_COOKIE, await signSession({ ...claims, ...(sid ? { sid, at } : {}) }, at), sessionCookieOptions(SESSION_DAYS * 86400));
+  return sid;
 }
 
 export async function endSession() { (await cookies()).delete(SESSION_COOKIE); }
 
+/** Log out THIS device for real: end its session row (so a copied cookie stops working too), then remove the cookie. */
+export async function endCurrentSession() {
+  const jar = await cookies();
+  const c = await verifySession(jar.get(SESSION_COOKIE)?.value);
+  if (c?.sid) { try { await db.rpc('revoke_web_session', { p_user_id: c.sub, p_session_id: c.sid, p_reason: 'logout' }); } catch (e) { console.error('[session] revoke on logout failed:', e); } }
+  jar.delete(SESSION_COOKIE);
+}
+
+const isMissing = (e: { code?: string } | null) => !!e && ['42703', '42P01', 'PGRST204', 'PGRST205'].includes(String(e.code));
+
 /**
- * Cookie → JWT → live DB check. The JWT alone is not enough: a deactivated user or a deleted business
- * must lose access immediately, not in 30 days.
+ * Cookie → JWT → live DB check. The JWT alone is not enough: a deactivated user, a deleted business or an ended session
+ * must lose access immediately, not when the cookie runs out.
  */
 export const getSession = cache(async (): Promise<Session | null> => {
   const jar = await cookies();
@@ -54,14 +78,26 @@ export const getSession = cache(async (): Promise<Session | null> => {
   }
   const claims = await verifySession(jar.get(SESSION_COOKIE)?.value);
   if (!claims) return null;
-  const lookup = () => db.from('business_users').select('id, role, is_active, businesses(*)')
-    .eq('id', claims.sub).eq('business_id', claims.business_id).maybeSingle();
-  let { data, error } = await lookup();
-  if (error) ({ data, error } = await lookup()); // one retry for a network blip
+  const userQ = async () => {
+    const q = (cols: string) => db.from('business_users').select(cols).eq('id', claims.sub).eq('business_id', claims.business_id).maybeSingle();
+    const r = await q('id, role, is_active, sessions_valid_after, businesses(*)');
+    return isMissing(r.error) ? q('id, role, is_active, businesses(*)') : r; // database without migration 027: no "log out everywhere" marker yet
+  };
+  const sessQ = () => db.from('web_sessions').select('id, revoked_at, expires_at, last_seen_at').eq('id', claims.sid!).eq('user_id', claims.sub).maybeSingle();
+  const both = () => Promise.all([userQ(), claims.sid ? sessQ() : Promise.resolve(null)]);
+  let [u, ss] = await both();
+  if (u.error || (ss?.error && !isMissing(ss.error))) [u, ss] = await both(); // one retry for a network blip
   // A failed lookup is NOT "logged out": throw so the user sees an error page and can retry, instead of being bounced to /login.
-  if (error) throw new Error(`session lookup failed: ${error.message}`);
-  const row = data as unknown as { is_active: boolean; role: 'owner' | 'staff'; businesses: Business } | null;
+  if (u.error) throw new Error(`session lookup failed: ${u.error.message}`);
+  if (ss?.error && !isMissing(ss.error)) throw new Error(`session row lookup failed: ${ss.error.message}`);
+  const row = u.data as unknown as { is_active: boolean; role: 'owner' | 'staff'; sessions_valid_after?: string | null; businesses: Business } | null;
   if (!row || !row.is_active || row.role !== 'owner') return null;
+  const sess = (ss?.error ? null : (ss?.data as (SessionRow & { last_seen_at: string }) | null)) ?? null;
+  if (evaluateSession(claims, sess, row.sessions_valid_after ?? null) !== 'ok') return null;
+  // "Last used" for the device list, at most about once an hour per device.
+  if (claims.sid && sess && Date.now() - Date.parse(sess.last_seen_at) > 3600_000) {
+    try { after(async () => { await db.rpc('touch_web_session', { p_session_id: claims.sid }); }); } catch { /* outside a request: skip */ }
+  }
   return { ...claims, business: row.businesses };
 });
 

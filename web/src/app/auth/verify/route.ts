@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { redeemToken, startSession } from '@/lib/auth';
+import { extractToken } from '@/lib/loginLink';
+import { requestOriginOk } from '@/lib/origin';
 
 export const runtime = 'nodejs';
 
@@ -29,8 +31,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const token = String((await req.formData()).get('token') ?? '');
-  const claims = await redeemToken(token);
+  // Not a cookie-authenticated action (the token in the body is the credential), but refuse form posts that come from other websites.
+  if (!requestOriginOk(req)) return NextResponse.redirect(new URL('/login?error=expired', req.url), 303);
+  // Accepts the link exactly as the customer pastes it on the login page (the iPhone home-screen app has its own cookie jar and can not open links itself).
+  const token = extractToken(String((await req.formData()).get('token') ?? ''));
+  const claims = token ? await redeemToken(token) : null;
   if (!claims) return NextResponse.redirect(new URL('/login?error=expired', req.url), 303);
   await startSession(claims);
   return NextResponse.redirect(new URL('/dashboard', req.url), 303);
