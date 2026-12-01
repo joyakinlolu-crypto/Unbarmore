@@ -1066,3 +1066,95 @@ describe('the staff route allowlist is enforced by exact route id', () => {
     }
   });
 });
+
+// ═════════════════ 16. final pre-merge corrections ═════════════════
+describe('a repeated transfer screenshot never reveals another business', () => {
+  const SID = '9'.repeat(30);
+  const alertFor = { is_bank_alert: true, is_supplier_receipt: false, sender_name: 'Ada Obi', bank_name: 'GTBank', amount_ngn: 5000, session_id: SID, timestamp_iso: new Date().toISOString(), anomalies: [] };
+  const actorFor = (role: 'owner' | 'staff') => { as(role); h.state.tables.customers = [{ id: 'c9', business_id: BID, name: 'Ada Obi', name_key: 'ada obi', outstanding_debt_ngn: 0 }]; return { phone: role === 'owner' ? OWNER : STAFF, isStaff: role === 'staff', user: { id: role === 'owner' ? 'u-owner' : 'u-staff', full_name: 'X' }, business: business() } as never; };
+  const OTHER_ROW = { business_id: 'OTHER-BIZ-9f3', business_name: 'Kemi Provisions Ikeja', transaction_date: '2026-11-02T09:00:00Z', bank_session_id: SID, status: 'confirmed', total_amount_ngn: 424242, description: 'Their secret sale' };
+  const OWN_ROW = { business_id: BID, transaction_date: '2026-11-01T10:00:00Z', bank_session_id: SID, status: 'confirmed', total_amount_ngn: 5000, description: 'Our earlier sale' };
+  const LEAKS = /another business|other business|another shop|other shop|elsewhere|OTHER-BIZ|Kemi|Ikeja|424,?242|secret sale|2026-11-02|recycled|fake/i;
+  const reasonStored = () => String(((writes('transactions')[0]?.args as Record<string, unknown>[] | undefined)?.[0])?.ocr_fraud_reason ?? '');
+
+  it.each(['owner', 'staff'] as const)('%s: a screenshot already submitted by ANOTHER business gets the neutral warning and nothing about them', async (role) => {
+    const { bankAlertReply, DUPLICATE_SCREENSHOT_WARNING } = await import('../flows/ledger.js');
+    h.state.tables.transactions = [OTHER_ROW];
+    const r = out(await bankAlertReply(actorFor(role), alertFor as never, null));
+    expect(r).toContain(DUPLICATE_SCREENSHOT_WARNING);
+    expect(DUPLICATE_SCREENSHOT_WARNING).toBe('This transfer screenshot has already been submitted. Please verify the payment independently.');
+    expect(r).toContain('Be careful');                                         // the fraud protection is unchanged: still a hard red flag
+    expect(r).not.toContain('look valid'); expect(r).not.toMatch(LEAKS);
+    const batch = (writes('transactions')[0]!.args as Record<string, unknown>[])[0]!;
+    expect(batch.ocr_fraud_flag).toBe(true);                                   // and the pending entry is still flagged in the ledger
+    expect(reasonStored()).toContain(DUPLICATE_SCREENSHOT_WARNING); expect(reasonStored()).not.toMatch(LEAKS);
+  });
+  it('the submitting business still gets a useful duplicate warning with ITS OWN date', async () => {
+    const { bankAlertReply } = await import('../flows/ledger.js');
+    h.state.tables.transactions = [OWN_ROW];
+    const r = out(await bankAlertReply(actorFor('owner'), alertFor as never, null));
+    expect(r).toContain('already logged on 2026-11-01'); expect(r).toContain('Be careful'); expect(r).not.toMatch(LEAKS);
+  });
+  it('when BOTH this business and another hold the screenshot, the warning is about this business\'s own entry', async () => {
+    const { bankAlertReply } = await import('../flows/ledger.js');
+    h.state.tables.transactions = [OTHER_ROW, OWN_ROW];                       // the other business is listed first
+    const r = out(await bankAlertReply(actorFor('owner'), alertFor as never, null));
+    expect(r).toContain('already logged on 2026-11-01'); expect(r).not.toMatch(LEAKS);
+  });
+  it('a screenshot nobody has submitted still passes verification normally', async () => {
+    const { bankAlertReply } = await import('../flows/ledger.js');
+    h.state.tables.transactions = [{ ...OTHER_ROW, bank_session_id: 'a-different-session' }];
+    const r = out(await bankAlertReply(actorFor('staff'), alertFor as never, null));
+    expect(r).toContain('Screenshot looks consistent'); expect(r).toContain('look valid'); expect(r).not.toContain('Be careful');
+    expect((writes('transactions')[0]!.args as Record<string, unknown>[])[0]!.ocr_fraud_flag).toBe(false);
+  });
+});
+
+describe('staff receipts mask the customer\'s stored phone number', () => {
+  const credit = (over: Record<string, unknown> = {}) => batchRows([{ status: 'confirmed', customer_id: 'c1', total_amount_ngn: 50000, amount_paid_ngn: 20000, balance_due_ngn: 30000, customers: { name: 'Mama Tunde', phone_number: '2348031234567' }, ...over }]);
+  const DIGITS = /803\s?123\s?4567|8031234567|2348031234567|0803/;
+
+  it('maskPhone keeps only the last two digits and handles missing numbers', async () => {
+    const { maskPhone, displayPhone } = await import('../lib/phone.js');
+    expect(maskPhone(displayPhone('2348031234567'))).toBe('**** *** **67');
+    expect(maskPhone(null)).toBeNull(); expect(maskPhone('')).toBeNull(); expect(maskPhone('7')).toBeNull();
+  });
+  it('button path (RCPT): the PDF shows the customer\'s name and a masked number, and no digit of the stored number reaches the staff member', async () => {
+    h.state.tables.customers = CUSTOMERS; h.state.tables.transactions = credit();
+    const r = await press(as('staff'), 'RCPT:batch1');
+    expect(h.state.pdfs).toHaveLength(1);
+    expect(h.state.pdfs[0]).toMatchObject({ customerName: 'Mama Tunde', customerPhone: '**** *** **67', receiptNumber: expect.any(String) });
+    expect(JSON.stringify(h.state.pdfs[0]!.lines)).toContain('Lace');          // the receipt still identifies the transaction
+    expect(r).toContain('Mama Tunde'); expect(r).not.toMatch(DIGITS); expect(JSON.stringify(h.state.pdfs[0])).not.toMatch(DIGITS);
+  });
+  it('typed path (RECEIPT <name>): same masking', async () => {
+    h.state.tables.customers = CUSTOMERS; h.state.tables.transactions = credit();
+    const r = await say(as('staff'), 'RECEIPT Mama');
+    expect(h.state.pdfs[0]).toMatchObject({ customerName: 'Mama Tunde', customerPhone: '**** *** **67' });
+    expect(r).not.toMatch(DIGITS); expect(JSON.stringify(h.state.pdfs[0])).not.toMatch(DIGITS);
+  });
+  it('typed path (plain RECEIPT): same masking', async () => {
+    h.state.tables.customers = CUSTOMERS; h.state.tables.transactions = credit();
+    await say(as('staff'), 'RECEIPT');
+    expect(h.state.pdfs[0]).toMatchObject({ customerPhone: '**** *** **67' });
+  });
+  it('a payment receipt for staff is masked too', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    h.state.tables.transactions = credit({ tx_type: 'debt_repayment', description: 'Payment', total_amount_ngn: 20000, amount_paid_ngn: 20000, balance_due_ngn: 0 });
+    await press(as('staff'), 'RCPT:batch1');
+    expect(h.state.pdfs[0]).toMatchObject({ customerPhone: '**** *** **67' });
+  });
+  it('a customer with no stored number still gets a receipt, with no phone line', async () => {
+    h.state.tables.customers = CUSTOMERS; h.state.tables.transactions = credit({ customers: { name: 'Mama Tunde', phone_number: null } });
+    await press(as('staff'), 'RCPT:batch1');
+    expect(h.state.pdfs[0]!.customerPhone).toBeNull(); expect(h.state.pdfs[0]).toMatchObject({ customerName: 'Mama Tunde' });
+  });
+  it('owners are unchanged: both paths show the full number', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    h.state.tables.transactions = credit().map((t) => ({ ...t, logged_by_user_id: 'u-owner' }));
+    await press(as('owner'), 'RCPT:batch1');
+    await say(as('owner'), 'RECEIPT Mama');
+    expect(h.state.pdfs).toHaveLength(2);
+    for (const p of h.state.pdfs) expect(p).toMatchObject({ customerName: 'Mama Tunde', customerPhone: '0803 123 4567' });
+  });
+});

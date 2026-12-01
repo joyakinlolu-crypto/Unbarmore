@@ -399,7 +399,13 @@ export async function latestUndoableBatch(businessId: string, userId: string): P
 }
 
 /** Same NIP session id seen before (any business) = recycled/forged screenshot. */
-export async function findBankSessionReuse(sessionId: string): Promise<{ business_id: string; transaction_date: string } | null> {
+export async function findBankSessionReuse(sessionId: string, preferBusinessId?: string): Promise<{ business_id: string; transaction_date: string } | null> {
+  // The caller's own earlier entry wins, so a duplicate of your OWN screenshot is reported as yours even when another shop also holds one.
+  if (preferBusinessId) {
+    const own = await db.from('transactions').select('business_id, transaction_date')
+      .eq('bank_session_id', sessionId).eq('business_id', preferBusinessId).neq('status', 'undone').limit(1).maybeSingle();
+    if (own.data) return own.data as { business_id: string; transaction_date: string };
+  }
   const { data } = await db.from('transactions').select('business_id, transaction_date')
     .eq('bank_session_id', sessionId).neq('status', 'undone').limit(1).maybeSingle();
   return (data as { business_id: string; transaction_date: string } | null) ?? null;

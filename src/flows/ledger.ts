@@ -320,6 +320,9 @@ export async function discardPending(actor: Actor, batchId: string): Promise<Rep
 
 // ───────────── Bank alert verification ─────────────
 
+/** Shown when the same transfer was submitted before by someone else. Deliberately says nothing about who, where or when. */
+export const DUPLICATE_SCREENSHOT_WARNING = 'This transfer screenshot has already been submitted. Please verify the payment independently.';
+
 export async function bankAlertReply(actor: Actor, a: BankAlert, imagePath: string | null): Promise<Reply> {
   // HARD reasons are checkable facts (we looked it up / measured it) → red warning.
   // SOFT reasons are only the AI's visual impression ("layout looks odd"); an AI can be wrong about a genuine receipt from a
@@ -327,11 +330,13 @@ export async function bankAlertReply(actor: Actor, a: BankAlert, imagePath: stri
   const reasons: string[] = [];
   const soft = a.anomalies.filter(Boolean);
   if (a.session_id) {
-    const reuse = await findBankSessionReuse(a.session_id);
+    // The shop's OWN earlier entry is looked up first, so the date it shows is always this shop's. A match from any other shop gets the neutral wording below:
+    // it must not say that another business exists, used this screenshot, or when. The warning is still a hard (red) flag either way.
+    const reuse = await findBankSessionReuse(a.session_id, actor.business.id);
     if (reuse) {
       reasons.unshift(reuse.business_id === actor.business.id
         ? `This exact transfer (session ID) was already logged on ${reuse.transaction_date.slice(0, 10)} — likely a re-sent screenshot.`
-        : 'This transfer session ID has already been used at another business — strong sign of a recycled/fake screenshot.');
+        : DUPLICATE_SCREENSHOT_WARNING);
     }
     if (/^\d+$/.test(a.session_id) && a.session_id.length !== 30) reasons.push(`Session ID has ${a.session_id.length} digits; NIP session IDs have 30.`);
   } else {
