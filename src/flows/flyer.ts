@@ -84,15 +84,16 @@ export async function flyerReply(actor: Actor, photo: Buffer, caption: string, p
   if (!(await consumeFlyer(actor.business, cap, monthKey()))) {
     return reply(actor.phone).text(`🖼️ You have used your ${cap} free flyers.`, `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/month) gives you unlimited flyers, unlimited sales and debt logging, and ${PLANS.starter_5k.videos_used_this_month} sales videos. Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/month) adds staff numbers and ${PLANS.growth_15k.videos_used_this_month} videos with no watermark.`).button('PLANS', '⭐ Upgrade now');
   }
-  let png: Buffer;
+  let path: string;
   try {
-    png = await renderFlyer({
+    const png = await renderFlyer({
       photo, businessName: actor.business.name, product: parsed.name, priceNgn: parsed.price,
       contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone), logo: await loadLogo(actor.business),
       footer: PLANS[actor.business.subscription_tier].watermark !== 'none', palette, tag, autoTheme,
     });
+    // INTERIM (replaced by the usage ledger): the upload is part of "making the flyer": if it fails the allowance must come back too.
+    path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/${Date.now()}.png`, png, 'image/png');
   } catch (e) { await refundFlyer(actor.business.id, monthKey()); throw e; }
-  const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/${Date.now()}.png`, png, 'image/png');
   return reply(actor.phone)
     .image(await signedUrl('cleaned-images', path))
     .text(`🖼️ *${parsed.name}* is ready. Post it on your WhatsApp Status now.`, 'Other looks: add *SALE* (flash sale), *NEW* (new arrival) or *RESTOCK*, and *GREEN*, *NAVY* or *WINE* to choose the colour (I pick one that suits your photo if you do not), e.g. _flyer gele 5k sale navy_.',

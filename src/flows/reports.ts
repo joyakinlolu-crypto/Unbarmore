@@ -2,7 +2,7 @@ import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { PLANS } from '../config/plans.js';
 import { completenessFor } from './completeness.js';
 import {
-  consumeQuota, deadStock, debtors, expensesByCategory, ledgerSummary, signedUrl, topProducts, uploadFile, db,
+  consumeQuota, refundQuota, deadStock, debtors, expensesByCategory, ledgerSummary, signedUrl, topProducts, uploadFile, db,
   type Actor, type Business,
 } from '../db/supabase.js';
 import { ngn, ngnShort, watWeekKey } from '../lib/money.js';
@@ -153,16 +153,22 @@ export async function statementReply(actor: Actor): Promise<Reply> {
   if (!(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) {
     return reply(actor.phone).text('You\'ve used your free PDFs this month.').button('PLANS', '⭐ See plans');
   }
-  const r = await buildWeeklyReport(actor.business);
-  const pdf = await weeklyStatementPdf({
-    businessName: actor.business.name, rcNumber: actor.business.rc_number, periodLabel: r.periodLabel, logo: await loadLogo(actor.business),
-    revenue: r.revenue, expenses: r.expenses, restock: r.restock, netProfit: r.netProfit, cogs: r.cogs, unpriced: r.unpriced, trueProfit: r.trueProfit, cashIn: r.cashIn,
-    debtCollected: r.debtCollected, expenseByCategory: r.expenseByCategory, topProducts: r.topProducts,
-    debtors: r.debtors, deadStock: r.deadStock, valueRecovered: r.valueRecovered,
-  });
-  const name = `Statement-${watWeekKey()}.pdf`;
-  const path = await uploadFile('pdf-receipts', `${actor.business.id}/statements/${name}`, pdf, 'application/pdf');
-  return reply(actor.phone)
-    .document(await signedUrl('pdf-receipts', path), name)
-    .text(`📄 Income & Expense Statement, ${r.periodLabel}. ${r.trueProfit ? 'Profit' : 'Cash left'} ${ngn(r.netProfit)}${r.unpriced > 0 ? ' (up to: some cost prices are missing)' : ''}.`, 'Good for loan applications & your accountant.');
+  // INTERIM (replaced by the usage ledger): a statement that could not be made must not use up the monthly allowance.
+  try {
+    const r = await buildWeeklyReport(actor.business);
+    const pdf = await weeklyStatementPdf({
+      businessName: actor.business.name, rcNumber: actor.business.rc_number, periodLabel: r.periodLabel, logo: await loadLogo(actor.business),
+      revenue: r.revenue, expenses: r.expenses, restock: r.restock, netProfit: r.netProfit, cogs: r.cogs, unpriced: r.unpriced, trueProfit: r.trueProfit, cashIn: r.cashIn,
+      debtCollected: r.debtCollected, expenseByCategory: r.expenseByCategory, topProducts: r.topProducts,
+      debtors: r.debtors, deadStock: r.deadStock, valueRecovered: r.valueRecovered,
+    });
+    const name = `Statement-${watWeekKey()}.pdf`;
+    const path = await uploadFile('pdf-receipts', `${actor.business.id}/statements/${name}`, pdf, 'application/pdf');
+    return reply(actor.phone)
+      .document(await signedUrl('pdf-receipts', path), name)
+      .text(`📄 Income & Expense Statement, ${r.periodLabel}. ${r.trueProfit ? 'Profit' : 'Cash left'} ${ngn(r.netProfit)}${r.unpriced > 0 ? ' (up to: some cost prices are missing)' : ''}.`, 'Good for loan applications & your accountant.');
+  } catch (e) {
+    await refundQuota(actor.business.id, 'pdf_receipts_used_this_month').catch(() => undefined);
+    throw e;
+  }
 }

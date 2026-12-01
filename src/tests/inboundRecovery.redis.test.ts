@@ -17,6 +17,7 @@ vi.hoisted(() => {
     WHATSAPP_DISPLAY_NUMBER: '2348000000000', WHATSAPP_APP_SECRET: 's', WHATSAPP_VERIFY_TOKEN: 'verify-token-123', GEMINI_API_KEY: 'x',
     REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
   });
+  process.env.QUEUE_NAMESPACE = `t-recovery-${Math.random().toString(36).slice(2, 8)}`;
   delete process.env.ADMIN_PHONE; delete process.env.OPS_ALERT_PHONE;     // alertAdmin must not try to message anyone
 });
 

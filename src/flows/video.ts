@@ -31,36 +31,45 @@ export async function startVideo(
     if (funded) await refundVideoCredit(b.id); else { await refundQuota(b.id, 'videos_used_this_month'); await uncountVideoToday(b.id); }
   };
 
-  let product;
-  try { product = await upsertProduct(actor.business.id, p.productName); } catch (e) { await giveBack(); throw e; }
-  if (p.priceNgn && !p.clearance) {
-    await db.from('products').update({ selling_price_ngn: p.priceNgn, updated_at: new Date().toISOString() }).eq('id', product.id);
-  }
+  // INTERIM (replaced by the usage ledger): anything that fails after the allowance was taken gives it back, and a job row that was
+  // written but never queued is marked failed, so neither a retry nor the stuck-video cleanup can charge or refund it twice.
+  let jobId: string | null = null;
   const plan = PLANS[actor.business.subscription_tier];
   const isMiniPlan = !funded && plan.videoLength === 'mini';
   const wanted = p.voice ?? (p.pidgin ? 'pidgin' : 'english');
-  const insertJob = (voiceLanguage: string) => db.from('video_jobs').insert({
-    business_id: actor.business.id,
-    product_id: product.id,
-    raw_image_urls: p.rawPaths,
-    include_watermark: plan.watermark !== 'none',
-    is_clearance: !!p.clearance,
-    delivery_info: p.deliveryInfo,
-    voice_language: voiceLanguage,
-    ...(funded ? { credit_funded: true } : {}), // a bought credit = a full-length video (migration 008)
-  }).select('id').single();
-  let { data, error } = await insertJob(wanted === 'yoruba' ? 'yoruba' : wanted === 'pidgin' ? 'pidgin' : 'en-NG');
   let note: string | null = null;
-  if (error && wanted === 'yoruba') {
-    // The database rule that allows a Yoruba voice (migration 006) is not applied yet: still make the video, in English, and say so.
-    console.error('[video] Yoruba not allowed by the database yet (migration 006?):', error.message);
-    ({ data, error } = await insertJob('en-NG'));
-    note = '⚠️ The Yoruba voice is not switched on yet, so this video is in English.';
-  }
-  if (error || !data) { await giveBack(); throw new Error(`video_jobs insert: ${error?.message}`); }
+  try {
+    const product = await upsertProduct(actor.business.id, p.productName);
+    if (p.priceNgn && !p.clearance) {
+      await db.from('products').update({ selling_price_ngn: p.priceNgn, updated_at: new Date().toISOString() }).eq('id', product.id);
+    }
+    const insertJob = (voiceLanguage: string) => db.from('video_jobs').insert({
+      business_id: actor.business.id,
+      product_id: product.id,
+      raw_image_urls: p.rawPaths,
+      include_watermark: plan.watermark !== 'none',
+      is_clearance: !!p.clearance,
+      delivery_info: p.deliveryInfo,
+      voice_language: voiceLanguage,
+      ...(funded ? { credit_funded: true } : {}), // a bought credit = a full-length video (migration 008)
+    }).select('id').single();
+    let { data, error } = await insertJob(wanted === 'yoruba' ? 'yoruba' : wanted === 'pidgin' ? 'pidgin' : 'en-NG');
+    if (error && wanted === 'yoruba') {
+      // The database rule that allows a Yoruba voice (migration 006) is not applied yet: still make the video, in English, and say so.
+      console.error('[video] Yoruba not allowed by the database yet (migration 006?):', error.message);
+      ({ data, error } = await insertJob('en-NG'));
+      note = '⚠️ The Yoruba voice is not switched on yet, so this video is in English.';
+    }
+    if (error || !data) throw new Error(`video_jobs insert: ${error?.message}`);
+    jobId = data.id as string;
 
-  const job: VideoJob = { videoId: data.id as string, businessId: actor.business.id, phone: actor.phone };
-  await videoQueue.add('render', job, { jobId: `video-${data.id}` });
+    const job: VideoJob = { videoId: data.id as string, businessId: actor.business.id, phone: actor.phone };
+    await videoQueue.add('render', job, { jobId: `video-${data.id}` });
+  } catch (e) {
+    if (jobId) await db.from('video_jobs').update({ status: 'failed', error_message: 'could not be queued' }).eq('id', jobId).then(() => undefined, () => undefined);
+    await giveBack();
+    throw e;
+  }
   // How many videos are ahead of this one (waiting or being made, not counting itself): an honest wait instead of a fixed promise.
   const ahead = await videoQueue.getJobCounts('waiting', 'active').then((c) => Math.max(0, (c.waiting ?? 0) + (c.active ?? 0) - 1)).catch(() => 0);
 

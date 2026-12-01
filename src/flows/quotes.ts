@@ -1,7 +1,7 @@
 import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { PLANS } from '../config/plans.js';
 import { env } from '../config/env.js';
-import { consumeQuota, createPendingBatch, db, signedUrl, uploadFile, upsertCustomer, type Actor, type TxnDraft } from '../db/supabase.js';
+import { consumeQuota, refundQuota, createPendingBatch, db, signedUrl, uploadFile, upsertCustomer, type Actor, type TxnDraft } from '../db/supabase.js';
 import { businessContact } from '../lib/contact.js';
 import { displayPhone } from '../lib/phone.js';
 import { normalisePhone } from '../lib/waLink.js';
@@ -96,42 +96,50 @@ export async function createQuote(actor: Actor, req: QuoteRequest): Promise<Repl
   const total = quoteTotal(lines, delivery);
   if (!(total > 0)) return reply(actor.phone).text('That invoice adds up to ₦0. Please give me the prices, like: _2 lace 50k each_');
   if (!(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) return quotaReply(actor, 'pdf_receipts_used_this_month');
+  // INTERIM (replaced by the usage ledger): an invoice that could not be made must not use up the monthly allowance.
+  const giveBack = () => refundQuota(actor.business.id, 'pdf_receipts_used_this_month').catch(() => undefined);
+  const failed = async () => { await giveBack(); return reply(actor.phone).text(NOT_READY); };
+  try {
 
-  const planCaps = PLANS[actor.business.subscription_tier];
-  const today = watDateKey();
-  const until = planCaps.quoteExpiry ? validUntil(today, req.valid_days ?? DEFAULT_VALID_DAYS) : null;
-  const customer = req.customer_name?.trim().slice(0, 60) || null;
+    const planCaps = PLANS[actor.business.subscription_tier];
+    const today = watDateKey();
+    const until = planCaps.quoteExpiry ? validUntil(today, req.valid_days ?? DEFAULT_VALID_DAYS) : null;
+    const customer = req.customer_name?.trim().slice(0, 60) || null;
 
-  // The customer's number: what the owner said, else what we already hold for that customer.
-  // Staff only get a number they typed themselves: the stored one is customer data (and would be printed on the PDF they receive).
-  let phone = normalisePhone(req.customer_phone ?? '');
-  if (!phone && customer && !actor.isStaff) {
-    const known = await db.from('customers').select('phone_number').eq('business_id', actor.business.id).eq('name_key', customer.toLowerCase().replace(/\s+/g, ' ')).maybeSingle();
-    phone = normalisePhone(String(known.data?.phone_number ?? ''));
+    // The customer's number: what the owner said, else what we already hold for that customer.
+    // Staff only get a number they typed themselves: the stored one is customer data (and would be printed on the PDF they receive).
+    let phone = normalisePhone(req.customer_phone ?? '');
+    if (!phone && customer && !actor.isStaff) {
+      const known = await db.from('customers').select('phone_number').eq('business_id', actor.business.id).eq('name_key', customer.toLowerCase().replace(/\s+/g, ' ')).maybeSingle();
+      phone = normalisePhone(String(known.data?.phone_number ?? ''));
+    }
+    const paymentPlan = buildPlan(total, req.payment_plan, today);
+
+    let row: QuoteRow | null = null;
+    for (let attempt = 0; attempt < 3 && !row; attempt++) {
+      const last = await db.from('quotes').select('quote_no').eq('business_id', actor.business.id).order('quote_no', { ascending: false }).limit(1).maybeSingle();
+      if (last.error) return failed();
+      const no = Number(last.data?.quote_no ?? 0) + 1;
+      const base = { business_id: actor.business.id, quote_no: no, customer_name: customer, lines, delivery_fee_ngn: delivery, total_ngn: total, valid_until: until, note: req.note?.trim().slice(0, 160) || null };
+      let ins = await db.from('quotes').insert({ ...base, customer_phone: phone, payment_plan: paymentPlan }).select('*').single();
+      // Migration 013 not run yet: save the invoice without the new columns rather than failing. This invoice still shows the phone and plan.
+      if (ins.error && (ins.error.code === '42703' || ins.error.code === 'PGRST204' || /column/i.test(ins.error.message))) ins = await db.from('quotes').insert(base).select('*').single();
+      if (!ins.error) row = { ...toRow(ins.data as Record<string, unknown>), customer_phone: phone, payment_plan: paymentPlan };
+      else if (ins.error.code !== '23505') return failed();   // 23505 = two invoices at once took the same number: try the next one
+    }
+    if (!row) return failed();
+
+    // Remember the customer's number, so reminders and later invoices open their chat. Never blocks the invoice.
+    if (customer && phone && !actor.isStaff) {       // staff never create or change a customer's record this way
+      try { const id = await upsertCustomer(actor.business.id, customer); await db.from('customers').update({ phone_number: phone }).eq('id', id).is('phone_number', null); } catch { /* optional */ }
+    }
+    const skipped = req.payment_plan?.instalments?.length && !paymentPlan ? 'I could not make sense of the payment plan, so this invoice has none. Tell me again, like: _half now, half in 2 weeks_.' : '';
+    const msg = quoteMessage(actor, row, await pdfFor(actor, row));
+    return skipped ? msg.text('', skipped) : msg;
+  } catch (e) {
+    await giveBack();
+    throw e;
   }
-  const paymentPlan = buildPlan(total, req.payment_plan, today);
-
-  let row: QuoteRow | null = null;
-  for (let attempt = 0; attempt < 3 && !row; attempt++) {
-    const last = await db.from('quotes').select('quote_no').eq('business_id', actor.business.id).order('quote_no', { ascending: false }).limit(1).maybeSingle();
-    if (last.error) return reply(actor.phone).text(NOT_READY);
-    const no = Number(last.data?.quote_no ?? 0) + 1;
-    const base = { business_id: actor.business.id, quote_no: no, customer_name: customer, lines, delivery_fee_ngn: delivery, total_ngn: total, valid_until: until, note: req.note?.trim().slice(0, 160) || null };
-    let ins = await db.from('quotes').insert({ ...base, customer_phone: phone, payment_plan: paymentPlan }).select('*').single();
-    // Migration 013 not run yet: save the invoice without the new columns rather than failing. This invoice still shows the phone and plan.
-    if (ins.error && (ins.error.code === '42703' || ins.error.code === 'PGRST204' || /column/i.test(ins.error.message))) ins = await db.from('quotes').insert(base).select('*').single();
-    if (!ins.error) row = { ...toRow(ins.data as Record<string, unknown>), customer_phone: phone, payment_plan: paymentPlan };
-    else if (ins.error.code !== '23505') return reply(actor.phone).text(NOT_READY);   // 23505 = two invoices at once took the same number: try the next one
-  }
-  if (!row) return reply(actor.phone).text(NOT_READY);
-
-  // Remember the customer's number, so reminders and later invoices open their chat. Never blocks the invoice.
-  if (customer && phone && !actor.isStaff) {       // staff never create or change a customer's record this way
-    try { const id = await upsertCustomer(actor.business.id, customer); await db.from('customers').update({ phone_number: phone }).eq('id', id).is('phone_number', null); } catch { /* optional */ }
-  }
-  const skipped = req.payment_plan?.instalments?.length && !paymentPlan ? 'I could not make sense of the payment plan, so this invoice has none. Tell me again, like: _half now, half in 2 weeks_.' : '';
-  const msg = quoteMessage(actor, row, await pdfFor(actor, row));
-  return skipped ? msg.text('', skipped) : msg;
 }
 
 export async function quotesListReply(actor: Actor): Promise<Reply> {

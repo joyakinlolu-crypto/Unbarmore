@@ -15,7 +15,7 @@ import { foundingPrice } from '../lib/pricing.js';
 import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import {
   addStaff, claimMessageId, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
-  resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, createBusiness, debtors,
+  resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, createBusiness, debtors,
   type Actor, type Session,
 } from '../db/supabase.js';
 import { imageBatchQueue, QUEUE, redisConnection } from '../lib/queues.js';
@@ -876,13 +876,19 @@ async function runBrain(
     case 'VERIFY_BANK_ALERT': {
       if (!input.image) return reply(actor.phone).text('Send the transfer screenshot and I\'ll check it.');
       if (!(await consumeQuota(actor.business, 'ocr_scans_used_this_month'))) return quotaReply(actor, 'ocr_scans_used_this_month');
-      const alert = brain.bank_alert?.is_bank_alert || brain.bank_alert?.is_supplier_receipt ? brain.bank_alert : await readBankAlert(input.image);
-      if (alert.is_supplier_receipt && alert.supplier_lines?.length) {
-        return proposeBatch(actor, 'whatsapp_image', linesToDrafts(alert.supplier_lines), { prefix: '🧾 Supplier receipt read:' });
+      // INTERIM (replaced by the usage ledger): a scan whose result never reached the owner must not use up the allowance.
+      try {
+        const alert = brain.bank_alert?.is_bank_alert || brain.bank_alert?.is_supplier_receipt ? brain.bank_alert : await readBankAlert(input.image);
+        if (alert.is_supplier_receipt && alert.supplier_lines?.length) {
+          return proposeBatch(actor, 'whatsapp_image', linesToDrafts(alert.supplier_lines), { prefix: '🧾 Supplier receipt read:' });
+        }
+        if (!alert.is_bank_alert) return reply(actor.phone).text('That doesn\'t look like a transfer receipt. For a product video, send 2–5 photos together.');
+        const path = await uploadFile('raw-images', `${actor.business.id}/alerts/${Date.now()}.jpg`, input.image.data, input.image.mimeType);
+        return bankAlertReply(actor, alert, path);
+      } catch (e) {
+        await refundQuota(actor.business.id, 'ocr_scans_used_this_month').catch(() => undefined);
+        throw e;
       }
-      if (!alert.is_bank_alert) return reply(actor.phone).text('That doesn\'t look like a transfer receipt. For a product video, send 2–5 photos together.');
-      const path = await uploadFile('raw-images', `${actor.business.id}/alerts/${Date.now()}.jpg`, input.image.data, input.image.mimeType);
-      return bankAlertReply(actor, alert, path);
     }
     case 'DRAFT_SALES_REPLY': {
       const s = brain.sales_reply;

@@ -11,11 +11,13 @@ export const redisConnection: ConnectionOptions = {
   maxRetriesPerRequest: null, // required by BullMQ workers
 };
 
+/** Production leaves QUEUE_NAMESPACE unset (names unchanged). Test files that start real workers each set their own, so two files never steal each other's jobs. */
+const NS = process.env.QUEUE_NAMESPACE ? `${process.env.QUEUE_NAMESPACE}-` : '';
 export const QUEUE = {
-  inbound: 'inbound-messages',
-  imageBatch: 'image-batches',
-  video: 'video-render',
-  cron: 'cron',
+  inbound: `${NS}inbound-messages`,
+  imageBatch: `${NS}image-batches`,
+  video: `${NS}video-render`,
+  cron: `${NS}cron`,
 } as const;
 
 const defaults = {
