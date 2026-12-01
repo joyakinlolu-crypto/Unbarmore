@@ -48,6 +48,8 @@ import { remakeLastVideo, startVideo } from '../flows/video.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
 import { createOwnerMagicLink } from '../services/webLink.js';
 import { withInterimNotice } from '../lib/interim.js';
+import { claimInbound, type ClaimState } from '../lib/inboundClaim.js';
+import { imgBufferKey, popImageBatch, restoreImageBatch } from '../lib/imageBuffer.js';
 import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
@@ -71,9 +73,10 @@ import { setReminders } from '../flows/reminders.js';
 import { adminStatsReply, isAdmin, supportReply } from '../flows/platform.js';
 
 export interface InboundJob { msg: WaInboundMessage; profileName: string | null }
+export type InboundJobData = InboundJob & ClaimState;
 
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
-const IMG_KEY = (phone: string) => `img_buffer:${phone}`;
+const IMG_KEY = imgBufferKey;
 const IMG_WINDOW_MS = 8000;
 const MAX_VIDEO_PHOTOS = 5;
 const LOCK_KEY = (phone: string) => `lock:msg:${phone}`;
@@ -106,7 +109,7 @@ export async function sendReplySafely(r: Reply, to: string): Promise<boolean> {
 
 // ═════════════════════════ ENTRY ═════════════════════════
 
-async function processInbound(job: Job<InboundJob & { claimed?: boolean }>, token?: string): Promise<void> {
+export async function processInbound(job: Job<InboundJobData>, token?: string): Promise<void> {
   const { msg, profileName } = job.data;
   const phone = msg.from;
 
@@ -120,10 +123,9 @@ async function processInbound(job: Job<InboundJob & { claimed?: boolean }>, toke
     // Idempotency for Meta re-deliveries. Claimed AFTER taking the lock and remembered on the job: a job that waited for the
     // lock is re-run with attemptsMade still 0, and re-claiming then would wrongly drop it as a "duplicate"
     // (this silently lost the 2nd/3rd photo when several arrived at once, and any message sent while another was processing).
-    if (!job.data.claimed) {
-      if (!(await claimMessageId(msg.id))) return;
-      await job.updateData({ ...job.data, claimed: true });
-    }
+    // The claim carries a recovery marker (see lib/inboundClaim.ts): a genuine duplicate is dropped, but a retry of the job that made the
+    // claim before it crashed is processed. Without the marker, a crash between the database insert and saving `claimed` lost the message.
+    if ((await claimInbound(job, msg.id, claimMessageId)) === 'duplicate') return;
     void markReadWithTyping(msg.id);
     // If the AI is slow (>12s), tell the user we are on it — once. Silence on WhatsApp reads as "broken".
     const r = await withInterimNotice(() => handle(msg, profileName), env.INTERIM_NOTICE_MS, async () => { await reply(phone).text('⏳ Processing your entry...').send(); });
@@ -981,22 +983,38 @@ async function unsupportedNote(phone: string): Promise<void> {
   await sendReplySafely(reply(phone).text('I couldn\'t open that. Please send product photos again (select them and send), a voice note, or type it.'), phone);
 }
 
-export async function flushImageBatch(phone: string): Promise<void> {
-  const res = await redis.multi().lrange(IMG_KEY(phone), 0, -1).del(IMG_KEY(phone)).exec();
-  const items = ((res?.[0]?.[1] as string[] | undefined) ?? []).map((s) => JSON.parse(s) as { mediaId: string; caption: string; mime: string });
-  if (!items.length) return;
+/**
+ * Takes the buffered photos and processes them. The photos are popped atomically (so two flush jobs never process the same photo), which
+ * means a failure AFTER the pop used to lose them: the queue's retry found an empty buffer, "succeeded", and the owner heard nothing.
+ * Now a failed batch is never swallowed:
+ *  - not the last attempt → the photos go back to the FRONT of the buffer (original order, newer photos stay behind them), and the error is
+ *    rethrown, so the queue retries and finds them;
+ *  - last attempt → they are not put back (they would resurface inside the owner's next batch), and the error is rethrown, so the job is
+ *    recorded as failed and `onImageBatchFailed` tells the owner to send them again.
+ * `final` defaults to true: a caller that cannot retry gets the visible failure, never a silent restore.
+ */
+export async function flushImageBatch(phone: string, ctx: { final?: boolean } = {}): Promise<void> {
+  const raw = await popImageBatch(redis, phone);
+  if (!raw.length) return;
+  try {
+    await processImageBatch(phone, raw);
+  } catch (err) {
+    if (ctx.final === false) {
+      await restoreImageBatch(redis, phone, raw).catch((e) => console.error('[images] could not put the photos back:', String((e as Error)?.message ?? e).slice(0, 200)));
+    }
+    throw err;
+  }
+}
+
+async function processImageBatch(phone: string, raw: string[]): Promise<void> {
+  const items = raw.map((s) => JSON.parse(s) as { mediaId: string; caption: string; mime: string });
 
   const actor = await resolveActor(phone);
   if (!actor) return;
   bindUsageToBusiness(actor.business.id);
   const caption = items.map((i) => i.caption).filter(Boolean).join(' ');
-  let images: Awaited<ReturnType<typeof downloadMedia>>[];
-  try { images = await Promise.all(items.slice(0, 5).map((i) => downloadMedia(i.mediaId))); }
-  catch (err) {
-    console.error('[images] could not download:', String((err as Error)?.message ?? err).slice(0, 200));
-    await sendReplySafely(reply(phone).text('😕 I could not get that photo from WhatsApp. Please send it again.'), phone);
-    return;
-  }
+  // A failed download throws (it is retried, and the owner is told on the last attempt) instead of being swallowed here.
+  const images = await Promise.all(items.slice(0, 5).map((i) => downloadMedia(i.mediaId)));
 
   let r: Reply;
   // Photos + a caption with a name and a price = video details. Read deterministically: the AI router reads "Cord lace 17500" as
@@ -1006,8 +1024,11 @@ export async function flushImageBatch(phone: string): Promise<void> {
     return;
   }
   if (isFlyerCaption(caption)) {
+    const flyerKey = `flyer:${phone}:${watDateKey()}`;
+    let counted = false;
     try {
-      const { ok } = await dailyCount(redis, `flyer:${phone}:${watDateKey()}`, FLYER_PER_DAY);
+      const { ok } = await dailyCount(redis, flyerKey, FLYER_PER_DAY);
+      counted = true;
       if (ok && wantsAiPoster(caption)) {
         // Fully designed AI poster: needs the name and price in the caption, and spends a video credit.
         r = await aiPosterReply(actor, images[0]!, caption);
@@ -1026,11 +1047,12 @@ export async function flushImageBatch(phone: string): Promise<void> {
       await sendReplySafely(r, phone);
       return;
     } catch (err) {
-      // A bad photo or a failed drawing must never be silent: the queue retry finds nothing left to do, so the owner would hear nothing.
+      // A failed drawing is no longer swallowed here (that is what hid it from the queue). It is retried like any other batch, so the attempt
+      // must not use up one of the owner's daily pictures: give the count back before rethrowing.
       console.error('[flyer] failed:', String((err as Error)?.message ?? err).slice(0, 300));
-      await sendReplySafely(reply(phone).text('😕 I could not make that picture from this photo. Please send the photo again, or a different one.'), phone);
+      if (counted) await redis.decr(flyerKey).catch(() => undefined);
+      throw err;
     }
-    return;
   }
   const quick = parseVideoCaption(caption);
   if (quick) {
@@ -1049,6 +1071,15 @@ export async function flushImageBatch(phone: string): Promise<void> {
   await sendReplySafely(r, phone);
 }
 
+/** The last attempt at a photo batch failed (or the queue gave up on it): one alert for the platform owner and one honest message to the sender. */
+export function onImageBatchFailed(job: Job<{ phone: string }> | undefined, err: Error): void {
+  console.error('[images] failed', job?.data.phone, err);
+  if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
+    void alertAdmin('worker', `Photo batch failed (…${job.data.phone.slice(-4)})`, String((err as Error)?.message ?? err), { key: String((err as Error)?.message ?? err).slice(0, 60), cooldownS: 900 });
+    void reply(job.data.phone).text('😓 I couldn\'t read those photos. Please send them again.').send().catch(() => undefined);
+  }
+}
+
 // ═════════════════════════ WORKERS ═════════════════════════
 
 export function startMessageWorkers() {
@@ -1056,7 +1087,7 @@ export function startMessageWorkers() {
   const routeProblems = routeTableProblems(COMMAND_ROUTES);
   if (routeProblems.length) console.error('[routes] COMMAND_ROUTES has problems:', routeProblems.join('; '));
   const inbound = new Worker<InboundJob>(QUEUE.inbound, processInbound, { connection: redisConnection, concurrency: 20 });
-  const images = new Worker<{ phone: string }>(QUEUE.imageBatch, async (job) => (job.name === 'unsupported' ? unsupportedNote(job.data.phone) : flushImageBatch(job.data.phone)), { connection: redisConnection, concurrency: 10 });
+  const images = new Worker<{ phone: string }>(QUEUE.imageBatch, async (job) => (job.name === 'unsupported' ? unsupportedNote(job.data.phone) : flushImageBatch(job.data.phone, { final: job.attemptsMade + 1 >= (job.opts.attempts ?? 1) })), { connection: redisConnection, concurrency: 10 });
 
   // Final failure → one apology, so the user is never left on "typing…".
   inbound.on('failed', (job, err) => {
@@ -1074,12 +1105,7 @@ export function startMessageWorkers() {
       void reply(job.data.msg.from).text('😓 Sorry, I couldn\'t process that. Please try again in a minute.').send().catch(() => undefined);
     }
   });
-  images.on('failed', (job, err) => {
-    console.error('[images] failed', job?.data.phone, err);
-    if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) void alertAdmin('worker', `Photo batch failed (…${job.data.phone.slice(-4)})`, String((err as Error)?.message ?? err), { key: String((err as Error)?.message ?? err).slice(0, 60), cooldownS: 900 });
-    if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
-      void reply(job.data.phone).text('😓 I couldn\'t read those photos. Please send them again.').send().catch(() => undefined);
-    }
-  });
+  images.on('failed', onImageBatchFailed);
+
   return [inbound, images];
 }

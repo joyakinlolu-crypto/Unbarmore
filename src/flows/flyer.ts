@@ -109,14 +109,23 @@ export async function aiPosterReply(actor: Actor, photo: { data: Buffer; mimeTyp
   if (!(await consumeVideoCredit(actor.business.id))) {
     return reply(actor.phone).text('🎨 An AI poster is fully designed for you, and it uses *1 video credit* (₦500).', 'Send *BUY VIDEOS* to get credits, then send this photo again. Or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_').button('BUYV1', 'Buy 1 credit');
   }
-  const made = await aiPoster({ photo, shop: posterShopName(actor.business.name), product: parsed.name, priceNgn: parsed.price, contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone) });
-  if (!made) {
-    await refundVideoCredit(actor.business.id);
-    return reply(actor.phone).text('😕 The AI could not draw that poster this time, and I have given your credit back.', 'Try again in a minute, or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_');
+  // The credit is taken above. A failure after that point (not only "the AI returned nothing") must give it back exactly once, because a failed
+  // photo batch is now retried and a retry takes the credit again.
+  let given = false;
+  const giveBack = async () => { if (!given) { given = true; await refundVideoCredit(actor.business.id); } };
+  try {
+    const made = await aiPoster({ photo, shop: posterShopName(actor.business.name), product: parsed.name, priceNgn: parsed.price, contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone) });
+    if (!made) {
+      await giveBack();
+      return reply(actor.phone).text('😕 The AI could not draw that poster this time, and I have given your credit back.', 'Try again in a minute, or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_');
+    }
+    const png = await fitPoster(made.data);
+    const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/ai-${Date.now()}.png`, png, 'image/png');
+    return reply(actor.phone).image(await signedUrl('cleaned-images', path)).text(`🎨 Your AI poster for *${parsed.name}* is ready. Check the spelling and the price before you post it.`);
+  } catch (err) {
+    await giveBack().catch(() => undefined);
+    throw err;
   }
-  const png = await fitPoster(made.data);
-  const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/ai-${Date.now()}.png`, png, 'image/png');
-  return reply(actor.phone).image(await signedUrl('cleaned-images', path)).text(`🎨 Your AI poster for *${parsed.name}* is ready. Check the spelling and the price before you post it.`);
 }
 
 /** NAVY / WINE at the end of the caption picks another colour. */
