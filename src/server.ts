@@ -12,6 +12,8 @@ import { startMessageWorkers } from './workers/messageWorker.js';
 import { startVideoWorker } from './workers/videoWorker.js';
 import { registerSchedules, startCronWorker } from './jobs/cronJobs.js';
 import { alertAdmin, noteGeminiError } from './lib/alerts.js';
+import { checkRedisSafety } from './lib/redisSafety.js';
+import { Redis } from 'ioredis';
 import { timingSafeEqual } from 'node:crypto';
 import { videoQueue } from './lib/queues.js';
 
@@ -177,6 +179,13 @@ if (role === 'all' || role === 'cron') {
 if (role === 'all' || role === 'api') {
   await app.listen({ port: env.PORT, host: '0.0.0.0' });
   closers.push(() => app.close());
+}
+
+// Tell the owner on WhatsApp if the Redis behind the queues would lose or silently delete data (checked at every start, once a day per problem).
+{
+  const probe = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, lazyConnect: true });
+  void probe.connect().then(() => checkRedisSafety(probe, (title, detail, key) => alertAdmin('system', title, detail, { key, cooldownS: 86_400 }), (m) => app.log.info(m)))
+    .catch((e) => app.log.warn(`[redis-safety] could not connect to check: ${String(e?.message ?? e).slice(0, 120)}`)).finally(() => probe.disconnect());
 }
 
 const shutdown = async (sig: string) => {
