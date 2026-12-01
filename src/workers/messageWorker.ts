@@ -15,7 +15,7 @@ import { foundingPrice } from '../lib/pricing.js';
 import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import {
   addStaff, claimMessage, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
-  resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, refundScope, refundUnlessLedgered, createBusiness, debtors,
+  resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, flagScopeForReview, refundUnlessLedgered, createBusiness, debtors,
   type Actor, type Session,
 } from '../db/supabase.js';
 import { imageBatchQueue, QUEUE, redisConnection } from '../lib/queues.js';
@@ -49,9 +49,10 @@ import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.
 import { createOwnerMagicLink } from '../services/webLink.js';
 import { withInterimNotice } from '../lib/interim.js';
 import { claimInbound, type ClaimState } from '../lib/inboundClaim.js';
-import { currentOpScope, withOpScope } from '../lib/opScope.js';
+import { currentOpScope, runInScope } from '../lib/opScope.js';
 import { sendOnce } from '../lib/sendOnce.js';
-import { settleWithRetry } from '../lib/settleCharges.js';
+import { refundScopeSafely, settleScopeSafely } from '../lib/ledgerActions.js';
+import { classifyFailure } from '../lib/failureKind.js';
 import { randomUUID } from 'node:crypto';
 import { ackImageBatch, adoptOrphanBatch, claimImageBatch, imgBufferKey, inflightInfo, ORPHAN_MAX_AGE_MS } from '../lib/imageBuffer.js';
 import { displayPhone } from '../lib/phone.js';
@@ -149,7 +150,7 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
     // Everything this message charges belongs to ONE scope (lib/opScope.ts): charged once even if the job is retried, settled when it succeeds,
     // refunded only if it fails permanently (the failed handler below).
     const scope = `msg:${msg.id}`;
-    await withOpScope(scope, async () => {
+    const { touched } = await runInScope(scope, async () => {
       // If the AI is slow (>12s), tell the user we are on it — once. Silence on WhatsApp reads as "broken".
       const r = await withInterimNotice(() => handle(msg, profileName), env.INTERIM_NOTICE_MS, async () => { await sendOnce(`interim:${msg.id}`, () => reply(phone).text('⏳ Processing your entry...').send()); });
       if (r && !r.isEmpty) {
@@ -163,7 +164,9 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
         await sendReplySafely(r, phone, `reply:${msg.id}`);             // at most once, even if this job runs again after a crash
       }
     }, { final: () => job.attemptsMade + 1 >= (job.opts.attempts ?? 1) });
-    await settleWithRetry(scope);
+    // The work is delivered. Settle exactly the charges THIS run used (an earlier attempt's charge for something this run did not need is given back).
+    // If the database is unavailable the settlement is queued, never refunded, and this job still finishes (lib/ledgerActions.ts).
+    await settleScopeSafely(scope, touched);
   } finally {
     await redis.del(LOCK_KEY(phone));
   }
@@ -1044,11 +1047,14 @@ export async function flushImageBatch(phone: string, ctx: FlushContext): Promise
     const info = await inflightInfo(r, phone);                                                              // its owner is gone
     if (!info || info.owner !== claim.owner) return { rerunInMs: 200 };
     if (now() - claim.at > ORPHAN_MAX_AGE_MS) {                                                              // too old to surprise the owner with: give up on it
+      // Look at the owner ONE MORE TIME first: a job that was only slow to answer (a delayed job, a busy or briefly unreachable Redis) must never lose its batch.
+      if (ctx.ownerAlive && await ctx.ownerAlive(claim.owner)) return { rerunInMs: 1500 };
       if (await adoptOrphanBatch(r, phone, claim.owner, ctx.jobId)) {
-        await refundScope(`batch:${info.batchId}`).catch((e) => console.error('[ledger] could not refund an abandoned photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));
+        // Nobody can tell whether that batch was finished before its job disappeared, so its charges are NOT refunded: they stay and are marked for reconciliation.
+        await flagScopeForReview(`batch:${info.batchId}`, 'photo batch abandoned: its job disappeared and nobody can tell whether it was finished').catch(() => undefined);
         await ackImageBatch(r, phone, ctx.jobId);
-        void alertAdmin('worker', `Discarded a photo batch whose job was lost (…${phone.slice(-4)})`, `older than ${Math.round(ORPHAN_MAX_AGE_MS / 60000)} minutes; its charges were given back`, { key: info.batchId, cooldownS: 86_400 });
-        await sendOnce(`apology:batch:${info.batchId}`, () => reply(phone).text('😓 I couldn\'t read those photos. Please send them again.').send()).catch(() => undefined);
+        void alertAdmin('worker', `Discarded a photo batch whose job was lost (…${phone.slice(-4)})`, `older than ${Math.round(ORPHAN_MAX_AGE_MS / 60000)} minutes. Its charges stay CHARGED and need reconciliation (scope batch:${info.batchId}).`, { key: info.batchId, cooldownS: 86_400 });
+        await sendOnce(`apology:batch:${info.batchId}`, () => reply(phone).text('⚠️ I could not confirm that your photos were processed. If you did not get your result, please send them again.').send()).catch(() => undefined);
       }
       return { rerunInMs: 0 };
     }
@@ -1060,13 +1066,15 @@ export async function flushImageBatch(phone: string, ctx: FlushContext): Promise
   const scope = `batch:${claim.batchId}`;          // stable across retries and crashes: the same batch always has the same charge keys
   let processed = false;
   try {
-    await withOpScope(scope, () => processImageBatch(phone, claim.items, scope), { final: () => final });
+    const { touched } = await runInScope(scope, () => processImageBatch(phone, claim.items, scope), { final: () => final });
     processed = true;
-    await settleWithRetry(scope);                  // the work is done: its charges become final
+    // The work is delivered: settle exactly the charges THIS run used (queued, never refunded, if the database is unavailable). Releasing the batch comes only
+    // after that, so a job that dies before it can settle leaves the batch for its retry.
+    await settleScopeSafely(scope, touched);
     await ackImageBatch(r, phone, ctx.jobId);      // only now is the batch released. If THIS fails the job fails and the retry adopts the batch again:
   } catch (err) {                                  //   re-running it is safe (same charges, same video job, replies sent at most once).
     if (final) {
-      if (!processed) await refundScope(scope).catch((e) => console.error('[ledger] could not refund a failed photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));
+      if (!processed) await refundScopeSafely(scope).catch((e) => console.error('[ledger] could not refund or queue the refund of a failed photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));
       await ackImageBatch(r, phone, ctx.jobId).catch(() => undefined);   // nothing will retry: free the slot so the owner's next photos are not stuck behind it
     }
     throw err;
@@ -1164,14 +1172,18 @@ export async function onImageBatchFailed(job: Job<{ phone: string }> | undefined
   if (err instanceof DelayedError) return;
   console.error('[images] failed', job?.data.phone, err);
   if (!job || !(await isPermanentFailure(job as never))) return;
-  // A job BullMQ gave up on never reached its own cleanup: if it still owns a batch, give that batch's charges back and free the slot.
+  const kind = classifyFailure(err);
+  // A job BullMQ gave up on never reached its own cleanup: if it still owns a batch, free the slot. The batch's charges are given back ONLY when the work is
+  // known not to have completed; a worker that kept dying may have died after the customer was served, so those charges stay for reconciliation.
   const info = await inflightInfo(redis, job.data.phone).catch(() => null);
   if (info && info.owner === String(job.id)) {
-    await refundScope(`batch:${info.batchId}`).catch((e) => console.error('[ledger] could not refund a failed photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));
+    if (kind === 'not_completed') await refundScopeSafely(`batch:${info.batchId}`).catch((e) => console.error('[ledger] could not refund or queue the refund of a failed photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));
+    else await flagScopeForReview(`batch:${info.batchId}`, 'the photo-batch job was abandoned after its worker kept dying').catch(() => undefined);
     await ackImageBatch(redis, job.data.phone, String(job.id)).catch(() => undefined);
   }
-  void alertAdmin('worker', `Photo batch failed (…${job.data.phone.slice(-4)})`, String((err as Error)?.message ?? err), { key: String(job.id ?? job.data.phone), cooldownS: 86_400 });
-  await sendOnce(`apology:image:${QUEUE.imageBatch}:${job.id ?? job.data.phone}`, () => reply(job.data.phone).text('😓 I couldn\'t read those photos. Please send them again.').send()).catch(() => undefined);
+  void alertAdmin('worker', `Photo batch failed (…${job.data.phone.slice(-4)})`, `${String((err as Error)?.message ?? err)}${kind === 'ambiguous' ? ' (its charge stays and needs reconciliation)' : ''}`, { key: String(job.id ?? job.data.phone), cooldownS: 86_400 });
+  const text = kind === 'ambiguous' ? '⚠️ I could not confirm that your photos were processed. If you did not get your result, please send them again.' : '😓 I couldn\'t read those photos. Please send them again.';
+  await sendOnce(`apology:image:${QUEUE.imageBatch}:${job.id ?? job.data.phone}`, () => reply(job.data.phone).text(text).send()).catch(() => undefined);
 }
 
 // ═════════════════════════ WORKERS ═════════════════════════
@@ -1185,10 +1197,23 @@ export async function onInboundFailed(job: Job<InboundJobData> | undefined, err:
   if (!job || err instanceof DelayedError) return;
   if (!(await isPermanentFailure(job as never))) return;
   console.error('[inbound] failed', job.data.msg.id, err);
-  await refundScope(`msg:${job.data.msg.id}`).catch((e) => console.error('[ledger] could not refund a failed message:', String((e as Error)?.message ?? e).slice(0, 200)));
-  const id = job.data.msg.id, from = job.data.msg.from;
+  const id = job.data.msg.id, from = job.data.msg.from, scope = `msg:${id}`;
+  const kind = classifyFailure(err);
+  if (kind === 'not_completed') {
+    // The work threw on its last attempt: it did not complete, so its charges are given back (queued if the database is unavailable).
+    await refundScopeSafely(scope).catch((e) => console.error('[ledger] could not refund or queue the refund of a failed message:', String((e as Error)?.message ?? e).slice(0, 200)));
+  } else {
+    // 'ambiguous': BullMQ gave up on a job whose worker kept dying: nobody can tell whether the customer was served. 'settlement': they were served.
+    // Either way NOTHING is refunded; the charge stays and an administrator reconciles it (an ambiguous one is marked for review).
+    if (kind === 'ambiguous') await flagScopeForReview(scope, 'the job was abandoned after its worker kept dying').catch(() => undefined);
+    void alertAdmin('system', kind === 'ambiguous' ? 'A message job was abandoned: its charge needs reconciliation' : 'Finished work could not be settled', `${scope.slice(0, 50)}: stays CHARGED, not refunded.`, { key: `review:${scope}`, cooldownS: 86_400 });
+  }
   const cls = classifyGeminiError(err);
-  if (cls === '402' || cls === '401' || cls === '403') {
+  if (kind === 'ambiguous') {
+    await sendOnce(`apology:${id}`, () => reply(from).text('⚠️ I could not confirm that your message was processed. If you did not get a reply, please send it again.').send()).catch(() => undefined);
+  } else if (kind === 'settlement') {
+    return;                                                           // the customer was served: nothing to apologise for
+  } else if (cls === '402' || cls === '401' || cls === '403') {
     // Our AI account is out of credit / the key is rejected: the owner already got ONE clear Gemini alert. Don't add a second, noisy one,
     // and tell the customer the truth instead of "try again in a minute" (a minute will not fix it). Once per 30 min per person.
     const fresh = await redis.set(`outage_note:${from}`, '1', 'EX', 1800, 'NX');

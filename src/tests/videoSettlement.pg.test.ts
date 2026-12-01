@@ -108,13 +108,13 @@ describe.skipIf(!pgAvailable())('video settlement and refunds (real PostgreSQL l
     expect(await col(biz, 'videos_used_this_month')).toBe(3);
   });
 
-  it('RECONCILIATION: after finishing, failing and cancelling several videos, the counters equal the ledger', async () => {
+  it('RECONCILIATION: after finishing, failing and leaving several videos unresolved, the counters equal the ledger', async () => {
     const biz = await pg.sql(`INSERT INTO businesses (name, owner_phone, subscription_tier, video_credits) VALUES ('R', 'r${rnd()}', 'starter_5k', 0) RETURNING id`).then((o) => o.split('\n')[0]!);
     for (let i = 0; i < 9; i++) await pg.sql(`SELECT consume_quota_op('video:r${i}:incl', 'video:r${i}', '${biz}', 'videos_used_this_month', 15, 1)`);
     for (let i = 0; i < 3; i++) await pg.sql(`SELECT settle_scope('video:r${i}')`);                               // finished
     for (let i = 3; i < 6; i++) await Promise.all([pg.sql(`SELECT refund_scope('video:r${i}')`), pg.sql(`SELECT refund_scope('video:r${i}')`)]);   // failed (two paths at once)
-    for (let i = 6; i < 9; i++) await pg.sql(`SELECT refund_stale_ops(INTERVAL '0 seconds')`);                      // abandoned: the safety net
+    // i = 6..8: unresolved. They STAY charged (no automatic refund): the counter and the ledger still agree.
     const ledger = Number(await pg.sql(`SELECT COALESCE(SUM(amount),0) FROM usage_ops WHERE business_id='${biz}' AND state IN ('charged','settled')`));
-    expect(await col(biz, 'videos_used_this_month')).toBe(ledger); expect(ledger).toBe(3);
+    expect(await col(biz, 'videos_used_this_month')).toBe(ledger); expect(ledger).toBe(6);
   });
 });

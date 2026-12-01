@@ -1,4 +1,5 @@
 import { refundQuota, refundScope, refundVideoCredit, scopeHasOps } from '../db/supabase.js';
+import { refundScopeSafely } from '../lib/ledgerActions.js';
 import { uncountVideoToday } from '../lib/videoDaily.js';
 
 /**
@@ -8,7 +9,10 @@ import { uncountVideoToday } from '../lib/videoDaily.js';
  */
 export async function refundVideoCharge(v: { id: string; business_id: string; credit_funded?: boolean | null }): Promise<void> {
   const scope = `video:${v.id}`;
-  const given = await refundScope(scope);
+  // Non-completion is established by the caller (the last attempt threw; the 3-hour cleanup claimed the job; queueing failed for good). If the database is
+  // unavailable the refund is queued and applied later, never dropped.
+  let given = 0;
+  try { given = await refundScope(scope); } catch { await refundScopeSafely(scope); return void (await uncountVideoToday(v.business_id, v.id)); }
   if (given === 0 && !(await scopeHasOps(scope))) {
     if (v.credit_funded) await refundVideoCredit(v.business_id);
     else { await refundQuota(v.business_id, 'videos_used_this_month'); await uncountVideoToday(v.business_id); }

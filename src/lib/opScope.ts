@@ -7,14 +7,25 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-interface Store { scope: string; seq: Map<string, number>; ledgered: boolean; final: () => boolean }
+interface Store { scope: string; seq: Map<string, number>; ledgered: boolean; final: () => boolean; touched: Set<string> }
 const als = new AsyncLocalStorage<Store>();
 
 export interface OpRef { op: string; scope: string }
 
 export function withOpScope<T>(scope: string, fn: () => Promise<T>, opts: { final?: () => boolean } = {}): Promise<T> {
-  return als.run({ scope, seq: new Map(), ledgered: false, final: opts.final ?? (() => false) }, fn);
+  return runInScope(scope, fn, opts).then((r) => r.value);
 }
+/**
+ * Like withOpScope, but also returns which operations THIS run actually used (charged or reused). The settlement keeps exactly those: a charge an
+ * EARLIER attempt made for something this finishing run did not need was never delivered, so it is not settled (it is given back).
+ */
+export async function runInScope<T>(scope: string, fn: () => Promise<T>, opts: { final?: () => boolean } = {}): Promise<{ value: T; touched: string[] }> {
+  const store: Store = { scope, seq: new Map(), ledgered: false, final: opts.final ?? (() => false), touched: new Set() };
+  const value = await als.run(store, fn);
+  return { value, touched: [...store.touched] };
+}
+/** Records that this run used (charged or reused) the operation. */
+export const touchOp = (op: string): void => { als.getStore()?.touched.add(op); };
 export const currentOpScope = (): string | null => als.getStore()?.scope ?? null;
 
 /** The key for the next charge of this kind in the current scope, or null when no scope is open (an unscoped charge keeps the older behaviour). */

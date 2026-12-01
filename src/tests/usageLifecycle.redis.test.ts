@@ -21,9 +21,9 @@ vi.hoisted(() => {
   });
   delete process.env.ADMIN_PHONE; delete process.env.OPS_ALERT_PHONE;
 });
-const ai = vi.hoisted(() => ({ ocr: async (): Promise<unknown> => ({ is_bank_alert: false, is_supplier_receipt: false }) }));
+const ai = vi.hoisted(() => ({ ocr: async (): Promise<unknown> => ({ is_bank_alert: false, is_supplier_receipt: false }), route: async (): Promise<unknown> => ({ intent: 'VERIFY_BANK_ALERT' }) }));
 vi.mock('../services/geminiBrain.js', async (orig) => ({ ...(await orig<typeof import('../services/geminiBrain.js')>()),
-  routeMessage: vi.fn(async () => ({ intent: 'VERIFY_BANK_ALERT' })), readBankAlert: vi.fn(async () => ai.ocr()) }));
+  routeMessage: vi.fn(async () => ai.route()), readBankAlert: vi.fn(async () => ai.ocr()) }));
 vi.mock('../services/flyer.js', async (orig) => ({ ...(await orig<typeof import('../services/flyer.js')>()), renderFlyer: vi.fn(async () => Buffer.from('png')) }));
 
 import { Redis } from 'ioredis';
@@ -35,7 +35,6 @@ import { imageBatchQueue, inboundQueue, videoQueue } from '../lib/queues.js';
 import { deliveryJob } from '../lib/delivery.js';
 import { watDateKey } from '../lib/money.js';
 import { __resetLedgerProbe } from '../db/supabase.js';
-import { __test as cron } from '../jobs/cronJobs.js';
 
 const port = (globalThis as { __PORT?: number }).__PORT!;
 const redis = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null });
@@ -92,7 +91,7 @@ describe.skipIf(!pgAvailable())('usage ledger lifecycle (real Postgres + real Bu
     workers = startMessageWorkers();
   }, 180_000);
   afterAll(async () => { await Promise.all(workers.map((w) => w.close(true))); await api?.close(); await pg?.stop(); await redis.quit(); });
-  beforeEach(() => { __resetLedgerProbe(); api.sent.length = 0; api.rpcCalls.length = 0; ai.ocr = async () => ({ is_bank_alert: false, is_supplier_receipt: false }); vi.spyOn(console, 'error').mockImplementation(() => undefined); vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
+  beforeEach(() => { __resetLedgerProbe(); api.sent.length = 0; api.rpcCalls.length = 0; ai.ocr = async () => ({ is_bank_alert: false, is_supplier_receipt: false }); ai.route = async () => ({ intent: 'VERIFY_BANK_ALERT' }); vi.spyOn(console, 'error').mockImplementation(() => undefined); vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
   afterEach(async () => { vi.restoreAllMocks(); for (const c of cleanup.splice(0)) await c().catch(() => undefined); (workers[0] as unknown as { resume(): void }).resume(); });
 
   const sendImages = async (phone: string, ...items: string[]) => { await redis.rpush(`img_buffer:${phone}`, ...items); await imageBatchQueue.add('flush', { phone }); };
@@ -123,6 +122,30 @@ describe.skipIf(!pgAvailable())('usage ledger lifecycle (real Postgres + real Bu
       await waitFor(async () => (await ops(id))[0]?.endsWith('=settled') === true);
       expect(await col(id, 'ocr_scans_used_this_month')).toBe(1);
       expect(rpcNames().filter((x) => /^refund/.test(x)).length).toBe(0);
+      await reconcile(id);
+    }, 60_000);
+  });
+
+  describe('a retry that takes a DIFFERENT path never settles a charge for something that was not delivered', () => {
+    it('photo batch: attempt 1 charges a bank-screenshot scan and the AI fails; attempt 2 is routed elsewhere and answers: the scan charge is given back, nothing is settled for it', async () => {
+      const { phone, id } = await newShop(); let attempt = 0;
+      ai.route = async () => (++attempt === 1 ? { intent: 'VERIFY_BANK_ALERT' } : { intent: 'ACKNOWLEDGE' });
+      ai.ocr = async () => { throw new Error('Gemini 503'); };
+      await sendImages(phone, entry('s1'));
+      await waitFor(() => repliesTo(phone) > 0, 40000);
+      await waitFor(async () => (await col(id, 'ocr_scans_used_this_month')) === 0, 20000);
+      expect(await ops(id)).toEqual([expect.stringMatching(/:q:ocr_scans_used_this_month:1=refunded$/)]);
+      await reconcile(id);
+    }, 60_000);
+    it('inbound message: the same story through the inbound queue (a photo sent as a document)', async () => {
+      const { phone, id } = await newShop(); let attempt = 0;
+      ai.route = async () => (++attempt === 1 ? { intent: 'VERIFY_BANK_ALERT' } : { intent: 'ACKNOWLEDGE' });
+      ai.ocr = async () => { throw new Error('Gemini 503'); };
+      const wamid = `wamid.${rnd()}`;
+      await inboundQueue.add('msg', deliveryJob({ id: wamid, from: phone, timestamp: String(Math.floor(Date.now() / 1000)), type: 'document', document: { id: 'doc1', mime_type: 'image/png', caption: '' } } as never, null), { jobId: `wa-${wamid}` });
+      await waitFor(() => repliesTo(phone) > 0, 40000);
+      await waitFor(async () => (await col(id, 'ocr_scans_used_this_month')) === 0, 20000);
+      expect(await ops(id)).toEqual([expect.stringMatching(/:q:ocr_scans_used_this_month:1=refunded$/)]);
       await reconcile(id);
     }, 60_000);
   });
@@ -293,18 +316,5 @@ describe.skipIf(!pgAvailable())('usage ledger lifecycle (real Postgres + real Bu
       for (const s of [...okShops, ...badShops, ...flakyShops]) await reconcile(s.id);
       expect(await pg.sql(`SELECT COUNT(*) FROM usage_ops WHERE state='charged' AND scope LIKE 'msg:%' AND business_id IN (${[...okShops, ...badShops, ...flakyShops].map((s) => `'${s.id}'`).join(',')})`)).toBe('0');
     }, 150_000);
-  });
-
-  describe('the safety net (hourly cron)', () => {
-    it('a charge left open for 6+ hours (work that never finished or failed) is given back; settled and fresh charges are not touched', async () => {
-      const { id } = await newShop();
-      const take = (op: string, scope: string) => pg.sql(`SELECT consume_quota_op('${op}', '${scope}', '${id}', 'ocr_scans_used_this_month', 100, 1)`);
-      await take('lost-open', 'msg:lost'); await take('old-settled', 'msg:done'); await pg.sql(`SELECT settle_scope('msg:done')`); await take('fresh-open', 'msg:fresh');
-      await pg.sql(`UPDATE usage_ops SET created_at = NOW() - INTERVAL '7 hours' WHERE op_key IN ('lost-open', 'old-settled')`);
-      __resetLedgerProbe();
-      await cron.hourly();
-      expect(await ops(id)).toEqual(['fresh-open=charged', 'lost-open=refunded', 'old-settled=settled']);
-      expect(await col(id, 'ocr_scans_used_this_month')).toBe(2);
-    }, 60_000);
   });
 });

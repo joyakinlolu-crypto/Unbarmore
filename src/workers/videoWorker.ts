@@ -8,7 +8,7 @@ import { MINI_VIDEO, PLANS } from '../config/plans.js';
 import { db, downloadFile, getBusiness, getProduct, signedUrl, uploadFile } from '../db/supabase.js';
 import { refundVideoCharge } from '../flows/videoCharge.js';
 import { sendReplySafely } from './messageWorker.js';
-import { settleWithRetry } from '../lib/settleCharges.js';
+import { settleScopeSafely } from '../lib/ledgerActions.js';
 import { reusableCleaned } from '../lib/cleanedReuse.js';
 import { QUEUE, redisConnection, type VideoJob } from '../lib/queues.js';
 import { ngn } from '../lib/money.js';
@@ -217,12 +217,12 @@ async function pickBgm(): Promise<string | null> {
 
 // ═════════════════════════ JOB ═════════════════════════
 
-async function processVideo(job: Job<VideoJob>): Promise<void> {
+export async function processVideo(job: Job<VideoJob>): Promise<void> {
   const { videoId, businessId, phone } = job.data;
   const { data: row, error } = await db.from('video_jobs').select('*').eq('id', videoId).single();
   if (error || !row) throw new Error(`video_jobs ${videoId} not found`);
   if (row.status === 'completed') {                       // re-run after a crash that happened AFTER the video was made: never render again, just finish the bookkeeping
-    await settleWithRetry(`video:${videoId}`);
+    await settleScopeSafely(`video:${videoId}`);
     const business = await getBusiness(businessId); const product = await getProduct(row.product_id as string);
     await announceVideo({ videoId, phone, business, product, row, videoPath: String(row.final_video_url ?? ''), bytes: null });
     return;
@@ -321,7 +321,7 @@ async function processVideo(job: Job<VideoJob>): Promise<void> {
   if (!completed) return;
   // The video exists. From here nothing may re-render it or give its charge back: settle (retried; a failure re-runs this job, which lands in the
   // early path above) and announce it at most once. A message that cannot be delivered is logged and alerted, never turned into a failed video.
-  await settleWithRetry(`video:${videoId}`);
+  await settleScopeSafely(`video:${videoId}`);
   await announceVideo({ videoId, phone, business, product, row, videoPath: completed.videoPath, bytes: completed.bytes });
 }
 

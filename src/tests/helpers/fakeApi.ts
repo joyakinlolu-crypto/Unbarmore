@@ -17,7 +17,10 @@ export interface FakeApiOptions {
   owner?: (phone: string) => Record<string, unknown> | null;      // the business_users row (with embedded `businesses`) for a phone
   beforeSend?: (to: string, body: Record<string, unknown>) => void | Promise<void>;
   failSendsTo?: Set<string>;
+  storageBytes?: Buffer;                                         // what a storage download returns (default: a few bytes). Give it a real image to run real image/video code.
+  down?: () => boolean;                                          // true = the database/storage are UNAVAILABLE (503); WhatsApp keeps answering
   defaults?: Record<string, Record<string, unknown>>;                // column defaults the real database would fill in on insert (e.g. video_jobs.status = 'queued')
+  writeTable?: (method: string, table: string, params: URLSearchParams, body: unknown) => Promise<boolean>;   // handle chosen writes elsewhere (e.g. real Postgres): return true when handled
   readTable?: (table: string, params: URLSearchParams) => Promise<Record<string, unknown>[] | undefined>;   // forward chosen table reads elsewhere (e.g. to real Postgres)
 }
 export interface FakeApi {
@@ -26,6 +29,7 @@ export interface FakeApi {
   sent: { to: string; body: Record<string, any> }[];
   calls: { method: string; path: string; body?: unknown }[];
   rpcCalls: { name: string; args: Record<string, unknown> }[];
+  uploads: Record<string, Buffer>;                               // every storage upload, by path: the real bytes the application stored
   close(): Promise<void>;
 }
 
@@ -49,7 +53,7 @@ function matches(row: Record<string, unknown>, params: URLSearchParams): boolean
 }
 
 export async function startFakeApi(opts: FakeApiOptions = {}): Promise<FakeApi> {
-  const api: FakeApi = { url: '', tables: {}, sent: [], calls: [], rpcCalls: [], close: async () => undefined };
+  const api: FakeApi = { url: '', tables: {}, sent: [], calls: [], rpcCalls: [], uploads: {}, close: async () => undefined };
   let seq = 0;
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
@@ -75,10 +79,12 @@ export async function startFakeApi(opts: FakeApiOptions = {}): Promise<FakeApi> 
       }
       if (method === 'GET' && u.pathname.startsWith('/media/')) { res.writeHead(200, { 'content-type': 'image/jpeg' }); return void res.end(Buffer.from('jpegbytes')); }
       if (method === 'GET' && /^\/[A-Za-z0-9_-]+$/.test(u.pathname) && !u.pathname.startsWith('/rest')) return json(200, { url: `${api.url}/media${u.pathname}`, mime_type: 'image/jpeg', file_size: 9 });
+      if (opts.down?.() && (u.pathname.startsWith('/rest/') || u.pathname.startsWith('/storage/'))) return json(503, { message: 'Service Unavailable', code: 'PGRST000', details: null, hint: null });
       // ───────── Supabase storage
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return json(200, { signedURL: `/object/sign${u.pathname.slice('/storage/v1/object/sign'.length)}?token=t` });
       if (u.pathname.startsWith('/storage/v1/object/')) {
-        if (method === 'GET') { res.writeHead(200, { 'content-type': 'image/jpeg' }); return void res.end(Buffer.from('jpegbytes')); }
+        if (method === 'GET') { res.writeHead(200, { 'content-type': 'image/png' }); return void res.end(opts.storageBytes ?? Buffer.from('jpegbytes')); }
+        api.uploads[decodeURIComponent(u.pathname.replace('/storage/v1/object/', ''))] = Buffer.concat(chunks);
         return json(200, { Key: u.pathname });
       }
       // ───────── PostgREST
@@ -103,6 +109,7 @@ export async function startFakeApi(opts: FakeApiOptions = {}): Promise<FakeApi> 
           }
           return send(found);
         }
+        if (method !== 'GET' && (await opts.writeTable?.(method, table, u.searchParams, body))) { res.writeHead(204); return void res.end(); }
         if (method === 'POST') {
           const items: Record<string, unknown>[] = Array.isArray(body) ? body : [body];
           const keys = opts.unique?.[table] ?? [];

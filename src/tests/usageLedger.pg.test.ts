@@ -94,13 +94,27 @@ describe.skipIf(!pgAvailable())('usage ledger on real PostgreSQL', () => {
       const b = await newBiz('starter_5k', 'video_credits=0');
       expect(await pg.sql(`SELECT consume_video_credit_op('vz', 'sz', ${q(b)})`)).toBe('f'); expect(await state('vz')).toBe('none');
     });
-    it('the stale-charge safety net gives back only OPEN charges older than the age', async () => {
+    it('settle_scope_keep: settles what the finishing run used and GIVES BACK what an earlier attempt charged for something the finishing run did not need', async () => {
       const b = await newBiz();
-      await pg.sql(consume('old-open', 'sOld', b)); await pg.sql(consume('old-settled', 'sOld2', b)); await pg.sql(`SELECT settle_scope('sOld2')`); await pg.sql(consume('fresh-open', 'sNew', b));
-      await pg.sql(`UPDATE usage_ops SET created_at = NOW() - INTERVAL '7 hours' WHERE op_key IN ('old-open', 'old-settled')`);
-      expect(await pg.sql(`SELECT refund_stale_ops(INTERVAL '6 hours')`)).toBe('1');
-      expect(await state('old-open')).toBe('refunded'); expect(await state('old-settled')).toBe('settled'); expect(await state('fresh-open')).toBe('charged');
-      expect(await counter(b)).toBe(2);
+      await pg.sql(consume('k:ocr:1', 'msgK', b, 'ocr_scans_used_this_month')); await pg.sql(consume('k:pdf:1', 'msgK', b, 'pdf_receipts_used_this_month')); await pg.sql(consume('k:tx:1', 'msgK', b, 'tx_logged_this_month'));
+      expect(await pg.sql(`SELECT settle_scope_keep('msgK', ARRAY['k:pdf:1'])`)).toBe('1');
+      expect(await state('k:pdf:1')).toBe('settled'); expect(await state('k:ocr:1')).toBe('refunded'); expect(await state('k:tx:1')).toBe('refunded');
+      expect(await counter(b, 'pdf_receipts_used_this_month')).toBe(1); expect(await counter(b)).toBe(0); expect(await counter(b, 'tx_logged_this_month')).toBe(0);
+      expect(await pg.sql(`SELECT settle_scope_keep('msgK', ARRAY['k:pdf:1'])`)).toBe('0');          // idempotent: a second call changes nothing
+    });
+    it('settle_scope_keep with NULL settles everything open; with an empty list it gives everything back; settled charges are never touched', async () => {
+      const b = await newBiz(); await pg.sql(consume('n1', 'sN', b)); await pg.sql(consume('n2', 'sN', b));
+      expect(await pg.sql(`SELECT settle_scope_keep('sN', NULL)`)).toBe('2'); expect(await counter(b)).toBe(2);
+      const b2 = await newBiz(); await pg.sql(consume('e1', 'sE', b2)); await pg.sql(consume('e2', 'sE', b2)); await pg.sql(`SELECT settle_scope('sE')`);
+      await pg.sql(consume('e3', 'sE', b2));
+      expect(await pg.sql(`SELECT settle_scope_keep('sE', ARRAY[]::TEXT[])`)).toBe('0');
+      expect(await state('e1')).toBe('settled'); expect(await state('e3')).toBe('refunded'); expect(await counter(b2)).toBe(2);
+    });
+    it('THERE IS NO AUTOMATIC REFUND BY AGE: an open charge stays charged however old it is, and no function can be asked to refund by age', async () => {
+      const b = await newBiz(); await pg.sql(consume('ancient', 'sA', b));
+      await pg.sql(`UPDATE usage_ops SET created_at = NOW() - INTERVAL '400 days' WHERE op_key = 'ancient'`);
+      expect(await pg.sql(`SELECT count(*) FROM pg_proc WHERE proname = 'refund_stale_ops'`)).toBe('0');
+      expect(await state('ancient')).toBe('charged'); expect(await counter(b)).toBe(1);
     });
   });
 
@@ -130,7 +144,7 @@ describe.skipIf(!pgAvailable())('usage ledger on real PostgreSQL', () => {
     it('RECONCILIATION after a storm: 60 concurrent charges, retries, settles and refunds across 6 scopes', async () => {
       const b = await newBiz(); const calls: string[] = [];
       for (let s = 0; s < 6; s++) for (let i = 0; i < 6; i++) calls.push(consume(`st${s}-${i}`, `storm${s}`, b), consume(`st${s}-${i}`, `storm${s}`, b));   // every op is charged twice (a retry)
-      for (let s = 0; s < 6; s++) calls.push(s % 3 === 0 ? `SELECT settle_scope('storm${s}')` : s % 3 === 1 ? `SELECT refund_scope('storm${s}')` : `SELECT refund_stale_ops(INTERVAL '1 year')`);
+      for (let s = 0; s < 6; s++) calls.push(s % 3 === 0 ? `SELECT settle_scope('storm${s}')` : s % 3 === 1 ? `SELECT refund_scope('storm${s}')` : `SELECT settle_scope_keep('storm${s}', ARRAY['st${s}-0','st${s}-1'])`);
       await pg.parallel(calls);
       const rec = await reconcile(b, 'ocr_scans_used_this_month');
       expect(rec.ok).toBe(true);
@@ -140,7 +154,7 @@ describe.skipIf(!pgAvailable())('usage ledger on real PostgreSQL', () => {
 
   describe('privileges and migration hygiene', () => {
     it('no new function and not the table is reachable by the public API roles; the service role can call them', async () => {
-      const fns = ['usage_op_begin(text,text,uuid,text,text,integer)', 'consume_quota_op(text,text,uuid,text,integer,integer)', 'consume_video_credit_op(text,text,uuid)', 'consume_flyer_op(text,text,uuid,integer,text)', 'refund_op(text,boolean)', 'refund_scope(text)', 'settle_scope(text)', 'refund_stale_ops(interval)'];
+      const fns = ['usage_op_begin(text,text,uuid,text,text,integer)', 'consume_quota_op(text,text,uuid,text,integer,integer)', 'consume_video_credit_op(text,text,uuid)', 'consume_flyer_op(text,text,uuid,integer,text)', 'refund_op(text,boolean)', 'refund_scope(text)', 'settle_scope(text)', 'settle_scope_keep(text,text[])'];
       for (const f of fns) {
         for (const role of ['anon', 'authenticated']) expect(await pg.sql(`SELECT has_function_privilege('${role}', '${f}', 'EXECUTE')`), `${role} ${f}`).toBe('f');
         expect(await pg.sql(`SELECT has_function_privilege('service_role', '${f}', 'EXECUTE')`)).toBe('t');
@@ -166,7 +180,7 @@ describe.skipIf(!pgAvailable())('usage ledger on real PostgreSQL', () => {
     });
     it('ROLLBACK: dropping the ledger leaves the older functions working, and the migration can be re-applied', async () => {
       const b = await newBiz();
-      await pg.sql(`DROP FUNCTION refund_stale_ops(INTERVAL), settle_scope(TEXT), refund_scope(TEXT), refund_op(TEXT, BOOLEAN), consume_flyer_op(TEXT,TEXT,UUID,INT,TEXT), consume_video_credit_op(TEXT,TEXT,UUID), consume_quota_op(TEXT,TEXT,UUID,TEXT,INT,INT), usage_op_begin(TEXT,TEXT,UUID,TEXT,TEXT,INT); DROP TABLE usage_ops`);
+      await pg.sql(`DROP FUNCTION settle_scope_keep(TEXT, TEXT[]), settle_scope(TEXT), refund_scope(TEXT), refund_op(TEXT, BOOLEAN), consume_flyer_op(TEXT,TEXT,UUID,INT,TEXT), consume_video_credit_op(TEXT,TEXT,UUID), consume_quota_op(TEXT,TEXT,UUID,TEXT,INT,INT), usage_op_begin(TEXT,TEXT,UUID,TEXT,TEXT,INT); DROP TABLE usage_ops`);
       expect(await pg.sql(`SELECT consume_quota(${q(b)}, 'ocr_scans_used_this_month', 10, 1)`)).toBe('t'); expect(await counter(b)).toBe(1);
       await pg.sql(migrationSql('025_usage_ledger.sql'));
       expect(await pg.sql(consume('after-rb', 'sRB', b))).toBe('t');

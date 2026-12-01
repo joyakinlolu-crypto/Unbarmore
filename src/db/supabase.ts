@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { chargedViaLedger, markLedgered, nextOpRef, type OpRef } from '../lib/opScope.js';
+import { chargedViaLedger, markLedgered, nextOpRef, touchOp, type OpRef } from '../lib/opScope.js';
 import { env } from '../config/env.js';
 import { PLANS, TRIAL_DAYS, type Metric, type Tier } from '../config/plans.js';
 import { randomCode } from '../lib/money.js';
@@ -318,7 +318,7 @@ export async function consumeQuota(b: Business, metric: Metric, amount = 1, expl
   const ref = ledger === false ? null : opRef(`q:${metric}`, explicit);
   if (ref) {
     const { data, error } = await db.rpc('consume_quota_op', { p_op: ref.op, p_scope: ref.scope, p_business: b.id, p_metric: metric, p_cap: cap, p_amount: amount });
-    if (!error) { ledger = true; markLedgered(); return data === true; }
+    if (!error) { ledger = true; markLedgered(); if (data === true) touchOp(ref.op); return data === true; }
     if (!missingFunction(error)) throw new Error(`[db:consumeQuota] ${error.message}`);
     ledger = false; console.warn('[ledger] migration 025 is not applied: charges use the older counters');
   }
@@ -336,7 +336,7 @@ export async function consumeVideoCredit(businessId: string, explicit?: OpRef | 
   const ref = ledger === false ? null : opRef('vc', explicit);
   if (ref) {
     const { data, error } = await db.rpc('consume_video_credit_op', { p_op: ref.op, p_scope: ref.scope, p_business: businessId });
-    if (!error) { ledger = true; markLedgered(); return data === true; }
+    if (!error) { ledger = true; markLedgered(); if (data === true) touchOp(ref.op); return data === true; }
     if (!missingFunction(error)) throw new Error(`[db:consumeVideoCredit] ${error.message}`);
     ledger = false;
   }
@@ -352,7 +352,7 @@ export async function consumeFlyer(b: Pick<Business, 'id' | 'subscription_tier'>
   const ref = ledger === false ? null : opRef('flyer', explicit);
   if (ref) {
     const { data, error } = await db.rpc('consume_flyer_op', { p_op: ref.op, p_scope: ref.scope, p_business: b.id, p_cap: cap, p_period: month });
-    if (!error) { ledger = true; markLedgered(); return data === true; }
+    if (!error) { ledger = true; markLedgered(); if (data === true) touchOp(ref.op); return data === true; }
     if (!missingFunction(error)) throw new Error(`[db:consumeFlyer] ${error.message}`);
     ledger = false;
   }
@@ -369,10 +369,11 @@ export async function refundVideoCredit(businessId: string): Promise<void> {
   await db.rpc('refund_video_credit', { p_business_id: businessId });
 }
 
-/** The work finished: its open charges become final. A failure here is thrown, so the job retries (settling twice is harmless). */
-export async function settleScope(scope: string): Promise<number> {
+/** The work finished: its open charges become final. With `keep`, only those operations are settled and any other open charge of the scope (made by an
+ *  earlier attempt for something the finishing run did not need) is given back. Idempotent: running it twice changes nothing. */
+export async function settleScope(scope: string, keep?: string[] | null): Promise<number> {
   if (ledger === false) return 0;
-  const { data, error } = await db.rpc('settle_scope', { p_scope: scope });
+  const { data, error } = keep ? await db.rpc('settle_scope_keep', { p_scope: scope, p_keep: keep }) : await db.rpc('settle_scope', { p_scope: scope });
   if (error) { if (missingFunction(error)) { ledger = false; return 0; } throw new Error(`[db:settleScope] ${error.message}`); }
   return Number(data ?? 0);
 }
@@ -389,12 +390,15 @@ export async function refundOp(op: string, fromSettled = false): Promise<boolean
   if (error) { if (missingFunction(error)) { ledger = false; return false; } throw new Error(`[db:refundOp] ${error.message}`); }
   return data === true;
 }
-/** The safety net: charges still open after `age` belong to work that neither finished nor failed. */
-export async function refundStaleOps(age = '6 hours'): Promise<number> {
-  if (ledger === false) return 0;
-  const { data, error } = await db.rpc('refund_stale_ops', { p_age: age });
-  if (error) { if (missingFunction(error)) { ledger = false; return 0; } throw new Error(`[db:refundStaleOps] ${error.message}`); }
-  return Number(data ?? 0);
+/** Charges still open (not settled, not refunded) that are older than `ageMs`. They are UNRESOLVED, not failed: nothing here refunds them. */
+export async function openCharges(ageMs: number, limit = 500): Promise<{ op_key: string; scope: string; business_id: string; kind: string; amount: number; created_at: string; review_at: string | null }[]> {
+  const { data, error } = await db.from('usage_ops').select('op_key, scope, business_id, kind, amount, created_at, review_at').eq('state', 'charged').lt('created_at', new Date(Date.now() - ageMs).toISOString()).order('created_at').limit(limit);
+  if (error) { if (missingFunction(error) || /usage_ops/.test(error.message ?? '')) return []; throw new Error(`[db:openCharges] ${error.message}`); }
+  return (data ?? []) as never;
+}
+/** Marks the open charges of a scope as handed to an administrator (so the alert is not repeated for them every run). Money is not touched. */
+export async function flagScopeForReview(scope: string, note: string): Promise<void> {
+  await db.from('usage_ops').update({ review_at: new Date().toISOString(), review_note: note.slice(0, 300) }).eq('scope', scope).eq('state', 'charged').is('review_at', null);
 }
 /** Did this operation (or anything in this scope) get charged through the ledger? Used to tell new-style charges from ones made before the ledger. */
 export async function opCharged(op: string): Promise<boolean> {
@@ -612,6 +616,11 @@ export async function claimOutbound(businessId: string, kind: string, periodKey:
   if (!error) return true;
   if (error.code === '23505') return false;
   throw new Error(`[db:claimOutbound] ${error.message}`);
+}
+
+/** Takes back a send claim whose send did not happen, so that the same period can be sent later (a manual re-run, a retry) instead of being lost. */
+export async function releaseOutbound(businessId: string, kind: string, periodKey: string): Promise<void> {
+  await db.from('outbound_log').delete().eq('business_id', businessId).eq('kind', kind).eq('period_key', periodKey);
 }
 
 // ───────────── Storage ─────────────

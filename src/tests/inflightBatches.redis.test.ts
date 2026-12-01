@@ -25,9 +25,11 @@ import { DelayedError, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { defaultOwner, startFakeApi, type FakeApi } from './helpers/fakeApi.js';
 import { ackImageBatch, adoptOrphanBatch, claimImageBatch, imgBufferKey, imgInflightKey, imgInflightMetaKey, inflightInfo, ORPHAN_MAX_AGE_MS } from '../lib/imageBuffer.js';
-import { flushImageBatch, onImageBatchFailed, onInboundFailed, processImageJob, startMessageWorkers } from '../workers/messageWorker.js';
+import { flushImageBatch, flushJobAlive, onImageBatchFailed, onInboundFailed, processImageJob, startMessageWorkers } from '../workers/messageWorker.js';
 import { imageBatchQueue, videoQueue } from '../lib/queues.js';
 import { __resetLedgerProbe } from '../db/supabase.js';
+import { PENDING_KEY } from '../lib/ledgerActions.js';
+import { reconcileOpenCharges } from '../jobs/ledgerReconcile.js';
 
 const port = (globalThis as { __PORT?: number }).__PORT!;
 const redis = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null });
@@ -42,7 +44,7 @@ const cleanup: (() => Promise<unknown>)[] = [];
 let api: FakeApi; const failRpc = new Map<string, number>();
 beforeAll(async () => { // Every phone is its own shop, so one test's videos never use up another test's daily allowance.
   api = await startFakeApi({ port, unique: { video_jobs: ['op_key'] }, defaults: { video_jobs: { status: 'queued' } },
-    rpc: (name, args) => { const k = name === 'settle_scope' && String(args.p_scope).startsWith('batch:') ? 'settle_scope:batch' : name; const left = failRpc.get(k) ?? 0; if (left > 0) { failRpc.set(k, left - 1); return { __httpError: { status: 500, body: { code: 'XX000', message: `injected failure of ${name}` } } }; } return name.startsWith('consume') ? true : null; },
+    rpc: (name, args) => { const k = (name === 'settle_scope' || name === 'settle_scope_keep') && String(args.p_scope).startsWith('batch:') ? `${name}:batch` : name; const left = failRpc.get(k) ?? 0; if (left > 0) { failRpc.set(k, left - 1); return { __httpError: { status: 500, body: { code: 'XX000', message: `injected failure of ${name}` } } }; } return name.startsWith('consume') ? true : null; },
     owner: (p) => { const o = defaultOwner(p); return { ...o, business_id: `b-${p}`, businesses: { ...(o.businesses as object), id: `b-${p}` } }; } }); });
 afterAll(async () => { await api.close(); await redis.quit(); await imageBatchQueue.close(); await videoQueue.close(); });
 beforeEach(() => { failRpc.clear(); __resetLedgerProbe(); api.sent.length = 0; api.rpcCalls.length = 0; api.calls.length = 0; api.tables.video_jobs = []; vi.spyOn(console, 'error').mockImplementation(() => undefined); vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
@@ -210,15 +212,19 @@ describe('B. flushImageBatch (production code, real Redis)', () => {
     expect(await slotFree()).toBe(true);
   });
 
-  it('6b. failing to SETTLE the charges (database error) keeps the batch: the retry adopts it, settles, and only then releases it (so finished work is never left charged-but-open)', async () => {
+  it('6b. the database cannot SETTLE the charges (an outage): the finished work is NOT re-run and NOT refunded; the settlement is queued, the batch released, and the reconciler applies it later', async () => {
     await seed(entry('a', 'Ankara gown 15k'), entry('b'));
-    failRpc.set('settle_scope:batch', 3);                                                       // the first three settle calls fail (the in-job retries use them up)
-    await expect(flushImageBatch(phone, ctx('job-1'))).rejects.toThrow();
-    expect(await inflightInfo(redis, phone)).toMatchObject({ owner: 'job-1' });           // NOT released: the work is done but not yet settled
-    const settledBefore = api.rpcCalls.filter((c) => c.name === 'settle_scope' && String(c.args.p_scope).startsWith('batch:')).length;
-    await flushImageBatch(phone, ctx('job-1'));                                           // the retry
-    expect(api.rpcCalls.filter((c) => c.name === 'settle_scope' && String(c.args.p_scope).startsWith('batch:')).length).toBeGreaterThan(settledBefore);
-    expect(await slotFree()).toBe(true); expect(videoPhotos()).toEqual([2]); expect(sends().length).toBe(1);
+    failRpc.set('settle_scope_keep:batch', 99); failRpc.set('settle_scope:batch', 99);
+    await flushImageBatch(phone, ctx('job-1'));                                            // does NOT throw: the work is delivered
+    expect(videoPhotos()).toEqual([2]); expect(sends().length).toBe(1); expect(await slotFree()).toBe(true);
+    const pending = await redis.hgetall(PENDING_KEY); const scope = Object.keys(pending).find((k) => k.startsWith('batch:'))!;
+    expect(scope).toBeTruthy(); expect(JSON.parse(pending[scope]!).action).toBe('settle');
+    expect(api.rpcCalls.filter((c) => /^refund/.test(c.name)).length).toBe(0);
+    failRpc.clear();                                                                       // the database is back
+    await reconcileOpenCharges();
+    expect(await redis.hexists(PENDING_KEY, scope)).toBe(0);
+    expect(api.rpcCalls.some((c) => c.name === 'settle_scope_keep' && c.args.p_scope === scope)).toBe(true);
+    expect(videoPhotos()).toEqual([2]); expect(sends().length).toBe(1);                    // nothing was done twice
   });
 
   it('7. failing to TAKE the batch (Redis error on the claim) leaves every photo where it was', async () => {
@@ -236,14 +242,50 @@ describe('B. flushImageBatch (production code, real Redis)', () => {
     expect(r).toEqual({}); expect(videoPhotos()).toEqual([2]); expect(await slotFree()).toBe(true);
   });
 
-  it('9. …but a batch abandoned for longer than the age limit is NOT processed hours later: it is discarded, its charges returned, the sender told to resend', async () => {
+  it('9. …but a batch abandoned for longer than the age limit is NOT processed hours later: it is discarded, its charges are NOT refunded (nobody can tell if it was finished), flagged for reconciliation, and the sender is asked to resend', async () => {
     await seed(entry('a', 'Ankara gown 15k'), entry('b'));
     const oldId = `batch-old-${rnd()}`;
     await claimImageBatch(redis, phone, 'dead-job', oldId, Date.now() - ORPHAN_MAX_AGE_MS - 60_000);
     const r = await flushImageBatch(phone, ctx('job-2', { ownerAlive: async () => false }));
     expect(r.rerunInMs).toBe(0); expect(videoPhotos()).toEqual([]);                      // nothing was processed
-    expect(await slotFree()).toBe(true); expect(api.rpcCalls.some((c) => c.name === 'refund_scope' && c.args.p_scope === `batch:${oldId}`)).toBe(true);
-    await waitFor(() => sends().some((s) => /send them again/.test(JSON.stringify(s.body))));
+    expect(await slotFree()).toBe(true);
+    expect(api.rpcCalls.some((c) => c.name === 'refund_scope')).toBe(false);             // NOT refunded
+    expect(api.calls.some((c) => c.method === 'PATCH' && c.path === '/rest/v1/usage_ops' && JSON.stringify(c.body).includes(`"review_at"`))).toBe(true);   // marked for review
+    await waitFor(() => sends().some((s) => /could not confirm/.test(JSON.stringify(s.body))));
+  });
+
+  describe('9b. an owner that is merely DELAYED, WAITING or TEMPORARILY UNREACHABLE never loses its batch', () => {
+    const ownerJob = async (jobId: string, opts: { delay?: number }) => { await imageBatchQueue.add('flush', { phone }, { jobId, ...opts }); cleanup.push(async () => { await (await imageBatchQueue.getJob(jobId))?.remove().catch(() => undefined); }); };
+    const oldSlot = async (owner: string) => { await seed(entry('a', 'Ankara gown 15k'), entry('b')); await claimImageBatch(redis, phone, owner, `batch-${rnd()}`, Date.now() - 3 * 3600_000); };   // 3 hours old
+    it('the owner job is DELAYED (retry backoff / our own wait): the batch stays, however old', async () => {
+      const owner = `own-delayed-${rnd()}`; await ownerJob(owner, { delay: 3_600_000 }); await oldSlot(owner);
+      const r = await flushImageBatch(phone, ctx('job-2', { ownerAlive: flushJobAlive }));
+      expect(r.rerunInMs).toBeGreaterThan(0); expect((await inflightInfo(redis, phone))?.owner).toBe(owner); expect(videoPhotos()).toEqual([]);
+      expect(api.rpcCalls.some((c) => c.name === 'refund_scope')).toBe(false);
+    });
+    it('the owner job is WAITING (no worker is running right now, e.g. during a deploy): the batch stays', async () => {
+      const owner = `own-waiting-${rnd()}`; await ownerJob(owner, {}); await oldSlot(owner);
+      expect((await imageBatchQueue.getJob(owner))!.opts.delay ?? 0).toBe(0);
+      const r = await flushImageBatch(phone, ctx('job-2', { ownerAlive: flushJobAlive }));
+      expect(r.rerunInMs).toBeGreaterThan(0); expect((await inflightInfo(redis, phone))?.owner).toBe(owner); expect(videoPhotos()).toEqual([]);
+    });
+    it('the queue cannot be asked right now (Redis/BullMQ briefly unreachable): the flush FAILS and retries; nothing is adopted, discarded or lost', async () => {
+      await oldSlot('own-x');
+      vi.spyOn(imageBatchQueue, 'getJob').mockRejectedValue(new Error('redis: connection reset'));
+      await expect(flushImageBatch(phone, ctx('job-2', { ownerAlive: flushJobAlive }))).rejects.toThrow('connection reset');
+      expect((await inflightInfo(redis, phone))?.owner).toBe('own-x'); expect(await redis.llen(imgInflightKey(phone))).toBe(2); expect(videoPhotos()).toEqual([]);
+      expect(api.rpcCalls.length).toBe(0); expect(sends().length).toBe(0);
+    });
+    it('the owner looked gone once but is back on the second look (a transient glitch): the batch is NOT discarded', async () => {
+      await oldSlot('own-glitch'); let looks = 0;
+      const r = await flushImageBatch(phone, ctx('job-2', { ownerAlive: async () => ++looks > 1 }));
+      expect(r.rerunInMs).toBeGreaterThan(0); expect((await inflightInfo(redis, phone))?.owner).toBe('own-glitch'); expect(videoPhotos()).toEqual([]);
+    });
+    it('a RECENT batch whose owner really is gone is adopted and processed, not discarded', async () => {
+      await seed(entry('a', 'Ankara gown 15k'), entry('b')); await claimImageBatch(redis, phone, 'gone', `batch-${rnd()}`, Date.now() - 60_000);
+      await flushImageBatch(phone, ctx('job-2', { ownerAlive: async () => false }));
+      expect(videoPhotos()).toEqual([2]);
+    });
   });
 
   it('10. the owner\'s NEXT photos are not blocked by a failed batch (the slot is freed on the last attempt)', async () => {
@@ -321,14 +363,15 @@ describe('C. the production image worker as a REAL PROCESS, killed (SIGKILL) mid
     expect(await slotFree()).toBe(true); expect(await redis.llen(imgBufferKey(phone))).toBe(0);
   }, 90_000);
 
-  it('the worker dies and BullMQ GIVES UP on the job (so no retry will come): the production failure handler gives the charges back, frees the slot, tells the sender ONCE, and leaves the newer photos alone', async () => {
+  it('the worker dies and BullMQ GIVES UP on the job (so no retry will come): the production failure handler frees the slot, tells the sender ONCE (neutrally), and leaves the newer photos alone; the charge is NOT refunded (it may have been delivered) and is marked for review', async () => {
     const id = await killAt('rpc:consume_quota_op');
     await redis.rpush(imgBufferKey(phone), entry('later'));
     recovery({ maxStalledCount: 0, failed: true });
-    await waitFor(() => sends().some((s) => /send them again/.test(JSON.stringify(s.body))), 40000);
+    await waitFor(() => sends().some((s) => /could not confirm/.test(JSON.stringify(s.body))), 40000);
     await waitFor(() => slotFree());
-    expect(sends().filter((s) => /send them again/.test(JSON.stringify(s.body))).length).toBe(1);
-    expect(api.rpcCalls.some((c) => c.name === 'refund_scope' && String(c.args.p_scope).startsWith('batch:'))).toBe(true);
+    expect(sends().filter((s) => /could not confirm/.test(JSON.stringify(s.body))).length).toBe(1);
+    expect(api.rpcCalls.some((c) => c.name === 'refund_scope' && String(c.args.p_scope).startsWith('batch:'))).toBe(false);
+    expect(api.calls.some((c) => c.method === 'PATCH' && c.path === '/rest/v1/usage_ops' && JSON.stringify(c.body).includes('review_at'))).toBe(true);
     expect(mediaOf(await redis.lrange(imgBufferKey(phone), 0, -1))).toEqual(['later']);
     expect((await imageBatchQueue.getJob(id))!.failedReason).toMatch(/stalled/);
     void DelayedError;
