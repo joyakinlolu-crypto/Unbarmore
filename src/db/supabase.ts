@@ -240,6 +240,33 @@ export async function isInServiceWindow(phone: string): Promise<boolean> {
   return Date.now() - new Date(data.last_inbound_at as string).getTime() < 23 * 3600_000;
 }
 
+/** Result of claiming an inbound message id. 'taken' = a row exists whose owner is unknown (made before migration 024, or the column is missing). */
+export type MessageClaim = 'claimed' | 'mine' | 'duplicate' | 'taken';
+let ownerColumn: boolean | null = null;   // null = not tried yet, false = migration 024 not applied: use the older claim without an owner
+export const __resetOwnerColumnProbe = (): void => { ownerColumn = null; };
+const missingOwnerColumn = (e: { code?: string; message?: string }): boolean => e.code === '42703' || e.code === 'PGRST204' || /claimed_by/.test(e.message ?? '');
+
+/**
+ * Claims a message id for ONE delivery job. The token (created when the delivery was queued, stable across retries and crash recovery) is stored with
+ * the row, so a retry of the job that made the claim can prove it ('mine'), and a genuine duplicate delivery, which has a different token, is
+ * recognised ('duplicate') even if it crashes half way. No timestamps are involved.
+ */
+export async function claimMessage(waMessageId: string, token?: string): Promise<MessageClaim> {
+  if (token && ownerColumn !== false) {
+    const { error } = await db.from('processed_messages').insert({ wa_message_id: waMessageId, claimed_by: token });
+    if (!error) { ownerColumn = true; return 'claimed'; }
+    if (error.code === '23505') {
+      const { data, error: readError } = await db.from('processed_messages').select('claimed_by').eq('wa_message_id', waMessageId).maybeSingle();
+      if (readError) throw new Error(`[db:claimMessage] ${readError.message}`);
+      const owner = (data as { claimed_by: string | null } | null)?.claimed_by ?? null;
+      return owner === token ? 'mine' : owner === null ? 'taken' : 'duplicate';
+    }
+    if (!missingOwnerColumn(error)) throw new Error(`[db:claimMessage] ${error.message}`);
+    ownerColumn = false;                       // migration 024 is not applied yet: fall through to the older claim
+  }
+  return (await claimMessageId(waMessageId)) ? 'claimed' : 'taken';
+}
+
 /** Returns false if Meta already delivered this message id (webhook retries). */
 export async function claimMessageId(waMessageId: string): Promise<boolean> {
   const { error } = await db.from('processed_messages').insert({ wa_message_id: waMessageId });

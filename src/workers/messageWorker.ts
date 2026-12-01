@@ -14,7 +14,7 @@ import { env } from '../config/env.js';
 import { foundingPrice } from '../lib/pricing.js';
 import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import {
-  addStaff, claimMessageId, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
+  addStaff, claimMessage, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
   resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, createBusiness, debtors,
   type Actor, type Session,
 } from '../db/supabase.js';
@@ -125,7 +125,7 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
     // (this silently lost the 2nd/3rd photo when several arrived at once, and any message sent while another was processing).
     // The claim carries a recovery marker (see lib/inboundClaim.ts): a genuine duplicate is dropped, but a retry of the job that made the
     // claim before it crashed is processed. Without the marker, a crash between the database insert and saving `claimed` lost the message.
-    if ((await claimInbound(job, msg.id, claimMessageId)) === 'duplicate') return;
+    if ((await claimInbound(job, msg.id, claimMessage)) === 'duplicate') return;
     void markReadWithTyping(msg.id);
     // If the AI is slow (>12s), tell the user we are on it — once. Silence on WhatsApp reads as "broken".
     const r = await withInterimNotice(() => handle(msg, profileName), env.INTERIM_NOTICE_MS, async () => { await reply(phone).text('⏳ Processing your entry...').send(); });

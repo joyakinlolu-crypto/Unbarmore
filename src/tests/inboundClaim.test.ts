@@ -25,26 +25,35 @@ const h = vi.hoisted(() => {
   };
   const state = {
     claimed: new Set<string>(),            // rows of processed_messages
+    owners: new Map<string, string | null>(), // claimed_by of each row (null = made before migration 024)
+    columnMissing: false,                  // simulate "migration 024 not applied"
+    ownerInserts: 0,                       // how many inserts carried a token
     claimInserts: 0,                       // how many inserts were ATTEMPTED
     sent: [] as { to: string; body: string }[],
     redis: new Map<string, unknown>(),
   };
-  const chain = (table: string, op = 'select', payload?: Record<string, unknown>): any => new Proxy({}, {
+  const chain = (table: string, op = 'select', payload?: Record<string, unknown>, eq: Record<string, unknown> = {}): any => new Proxy({}, {
     get(_t, prop: string) {
       if (prop === 'then') {
         return (res: any, rej: any) => {
           if (table === 'processed_messages' && op === 'insert') {
             state.claimInserts += 1;
             const id = String(payload?.wa_message_id);
+            if (payload && 'claimed_by' in payload) {
+              if (state.columnMissing) return Promise.resolve({ data: null, error: { code: 'PGRST204', message: "Could not find the 'claimed_by' column of 'processed_messages'" } }).then(res, rej);
+              state.ownerInserts += 1;
+            }
             if (state.claimed.has(id)) return Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate key' } }).then(res, rej);
-            state.claimed.add(id);
+            state.claimed.add(id); state.owners.set(id, (payload?.claimed_by as string | undefined) ?? null);
           }
           return Promise.resolve({ data: [], error: null }).then(res, rej);
         };
       }
-      if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve({ data: table === 'business_users' ? OWNER_ROW : null, error: null });
-      if (['insert', 'update', 'upsert', 'delete'].includes(prop)) return (a: Record<string, unknown>) => chain(table, prop, a);
-      return () => chain(table, op, payload);
+      if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve({
+        data: table === 'business_users' ? OWNER_ROW : table === 'processed_messages' && state.owners.has(String(eq.wa_message_id)) ? { claimed_by: state.owners.get(String(eq.wa_message_id)) } : null, error: null });
+      if (prop === 'eq') return (c: string, v: unknown) => chain(table, op, payload, { ...eq, [c]: v });
+      if (['insert', 'update', 'upsert', 'delete'].includes(prop)) return (a: Record<string, unknown>) => chain(table, prop, a, eq);
+      return () => chain(table, op, payload, eq);
     },
   });
   const client = { from: (t: string) => chain(t), rpc: () => Promise.resolve({ data: null, error: null }), storage: { from: () => ({}) } };
@@ -71,6 +80,7 @@ vi.mock('bullmq', () => ({
 }));
 
 import { DelayedError } from 'bullmq';
+import { __resetOwnerColumnProbe } from '../db/supabase.js';
 import { processInbound, type InboundJobData } from '../workers/messageWorker.js';
 
 const PHONE = '2348011112222';
@@ -95,7 +105,7 @@ const fresh = (id: string): { current: InboundJobData } => ({ current: { msg: MS
 const messagesSent = () => h.state.sent.filter((s) => !s.body.includes('"status":"read"'));
 
 beforeEach(() => {
-  h.state.claimed.clear(); h.state.claimInserts = 0; h.state.sent.length = 0; h.state.redis.clear();
+  h.state.claimed.clear(); h.state.owners.clear(); h.state.columnMissing = false; h.state.ownerInserts = 0; __resetOwnerColumnProbe(); h.state.claimInserts = 0; h.state.sent.length = 0; h.state.redis.clear();
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: { body?: string }) => {
     const body = String(init?.body ?? '');
     h.state.sent.push({ to: (JSON.parse(body || '{}') as { to?: string }).to ?? '', body });
@@ -222,5 +232,72 @@ describe('S1: inbound claim recovery', () => {
     expect(h.state.claimInserts).toBe(0);
     expect(stored.current.claiming).toBeUndefined();
     expect(h.state.redis.get(`lock:msg:${PHONE}`)).toBe('other-job');        // the other job's lock is not ours to release
+  });
+});
+
+// ═════════════════════════ migration 024: the database row names its owner ═════════════════════════
+describe('S1 ownership (claimed_by, migration 024)', () => {
+  const tok = (id: string, token: string): { current: InboundJobData } => ({ current: { msg: MSG(id), profileName: null, claimToken: token } });
+  const replies = () => messagesSent().length;
+
+  it('the first delivery stores its own token with the row', async () => {
+    await processInbound(makeJob(tok('wamid.O1', 'T1')));
+    expect(h.state.owners.get('wamid.O1')).toBe('T1'); expect(replies()).toBe(1);
+  });
+  it('a genuine duplicate (different token) is dropped', async () => {
+    await processInbound(makeJob(tok('wamid.O2', 'T1')));
+    await processInbound(makeJob(tok('wamid.O2', 'T2')));
+    expect(replies()).toBe(1);
+  });
+  it('a duplicate that crashed after saving its marker is STILL dropped on retry (the residual hole of the marker design)', async () => {
+    await processInbound(makeJob(tok('wamid.O3', 'T1')));                    // the original delivery
+    const dup = tok('wamid.O3', 'T2');
+    // The duplicate saves `claiming`, then dies before it learns the claim result: its stored data has the marker but no `claimed`.
+    dup.current = { ...dup.current, claiming: true };
+    await processInbound(makeJob(dup));                                      // its retry
+    expect(replies()).toBe(1);                                               // the marker alone no longer lets it through: its token is not the row's owner
+  });
+  it('a retry whose OWN token owns the row continues even if its marker was never saved', async () => {
+    h.state.claimed.add('wamid.O4'); h.state.owners.set('wamid.O4', 'T1');
+    await processInbound(makeJob(tok('wamid.O4', 'T1')));
+    expect(replies()).toBe(1);
+  });
+  it('a row from before the migration (no owner): the marker still decides, exactly as before', async () => {
+    h.state.claimed.add('wamid.O5'); h.state.owners.set('wamid.O5', null);
+    await processInbound(makeJob(tok('wamid.O5', 'T1')));                    // no marker → duplicate
+    expect(replies()).toBe(0);
+    const own = { current: { msg: MSG('wamid.O6'), profileName: null, claimToken: 'T1', claiming: true } as InboundJobData };
+    h.state.claimed.add('wamid.O6'); h.state.owners.set('wamid.O6', null);
+    await processInbound(makeJob(own));                                      // marker saved by an earlier run → ours
+    expect(replies()).toBe(1);
+  });
+  it('migration not applied yet: falls back to the older claim and remembers it (no repeated failing inserts)', async () => {
+    h.state.columnMissing = true;
+    await processInbound(makeJob(tok('wamid.O7', 'T1')));
+    expect(replies()).toBe(1); expect(h.state.claimed.has('wamid.O7')).toBe(true);
+    const before = h.state.claimInserts;
+    await processInbound(makeJob(tok('wamid.O8', 'T1')));
+    expect(h.state.claimInserts - before).toBe(1);                           // one insert, not a failed token insert plus a retry
+    expect(h.state.ownerInserts).toBe(0);
+  });
+  it('a job queued before the deploy (no token) behaves exactly like the older version', async () => {
+    await processInbound(makeJob(fresh('wamid.O9'))); await processInbound(makeJob(fresh('wamid.O9')));
+    expect(replies()).toBe(1);
+  });
+  it('the marker is still saved BEFORE the database claim', async () => {
+    const order: string[] = []; const stored = tok('wamid.O10', 'T1');
+    const origFrom = h.client.from;
+    h.client.from = ((t: string) => { if (t === 'processed_messages') order.push('db:claim'); return origFrom(t); }) as never;
+    try { await processInbound(makeJob(stored, undefined, order)); } finally { h.client.from = origFrom; }
+    expect(order.filter((o) => o === 'save:claiming' || o === 'db:claim' || o === 'save:claimed')).toEqual(['save:claiming', 'db:claim', 'save:claimed']);
+  });
+});
+
+describe('delivery identity', () => {
+  it('every delivery gets its own claim token, and carries the message untouched', async () => {
+    const { deliveryJob } = await import('../lib/delivery.js');
+    const a = deliveryJob(MSG('wamid.D'), 'Ada'), b = deliveryJob(MSG('wamid.D'), 'Ada');
+    expect(a.claimToken).toMatch(/^[0-9a-f-]{36}$/); expect(a.claimToken).not.toBe(b.claimToken);
+    expect(a.msg.id).toBe('wamid.D'); expect(a.profileName).toBe('Ada');
   });
 });

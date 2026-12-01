@@ -3,6 +3,7 @@ import rateLimit from '@fastify/rate-limit';
 import { env } from './config/env.js';
 import { db, isInServiceWindow, touchInbound } from './db/supabase.js';
 import { inboundQueue } from './lib/queues.js';
+import { deliveryJob } from './lib/delivery.js';
 import { extractMessages, verifyMetaSignature, reply, type WaWebhookBody } from './services/whatsapp.js';
 import { handlePaystackEvent, paymentsLive, verifyPaystackSignature, type BoostOutcome, type CreditOutcome, type PaymentOutcome } from './services/paystack.js';
 import { ngn } from './lib/money.js';
@@ -91,7 +92,7 @@ app.post('/webhooks/whatsapp', { config: { rateLimit: { max: 600, timeWindow: '1
   try {
     for (const { msg, profileName } of extractMessages(body)) {
       await touchInbound(msg.from); // last_inbound_at = NOW() → free 24h window
-      await inboundQueue.add('msg', { msg, profileName }, {
+      await inboundQueue.add('msg', deliveryJob(msg, profileName), {   // carries this delivery's claim token (migration 024)
         jobId: `wa-${msg.id}`, // BullMQ-level dedupe of Meta retries (BullMQ forbids ":" in custom job ids)
         // Images may land out of order by ms; everything else is serialised per user in the worker.
       });
