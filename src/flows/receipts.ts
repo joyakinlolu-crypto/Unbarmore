@@ -8,18 +8,19 @@ import { receiptPdf } from '../services/pdfGenerator.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { loadLogo, logoPrompt } from './branding.js';
 import { canTouchBatch, quotaReply } from './ledger.js';
+import { can } from '../lib/permissions.js';
 
 export interface ReceiptLine { description: string; quantity: number; unitPrice: number | null; amount: number }
 
 /** The text that travels with the PDF when the owner forwards it — readable even if the customer never opens the file. */
-export function receiptCaption(o: { businessName: string; receiptNumber: string; customer: string | null; lines: ReceiptLine[]; amountPaid: number; method: string; remaining: number; date: string }): string {
+export function receiptCaption(o: { businessName: string; receiptNumber: string; customer: string | null; lines: ReceiptLine[]; amountPaid: number; method: string; remaining: number; date: string; /** 'total' (owner: the customer's whole balance), 'entry' (staff: this sale's unpaid part), 'hidden' (staff payment receipt). */ balanceScope?: 'total' | 'entry' | 'hidden' }): string {
   return [
     `🧾 *Receipt #${o.receiptNumber}*`,
     `*${o.businessName}*`,
     `Customer: ${o.customer ?? 'Walk-in customer'}`,
     ...o.lines.map((l) => `• ${l.description} — ${ngn(l.amount)}`),
     `Paid: ${ngn(o.amountPaid)}${o.method ? ` (${o.method})` : ''}`,
-    o.remaining > 0 ? `*Balance remaining: ${ngn(o.remaining)}*` : '*Balance remaining: ₦0 — fully paid ✅*',
+    ...(o.balanceScope === 'hidden' ? [] : [o.remaining > 0 ? `*${o.balanceScope === 'entry' ? 'Balance on this sale' : 'Balance remaining'}: ${ngn(o.remaining)}*` : `*${o.balanceScope === 'entry' ? 'Balance on this sale' : 'Balance remaining'}: ₦0 — fully paid ✅*`]),
     `Date: ${o.date}`,
     'Thank you for your patronage 🙏',
   ].join('\n');
@@ -100,10 +101,14 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   const customerId = rows.find((t) => t.customer_id)?.customer_id ?? null;
   const customer = rows.find((t) => t.customers?.name)?.customers?.name ?? null;
   let remaining = rows.reduce((a, t) => a + Math.max(0, Number(t.total_amount_ngn) - Number(t.amount_paid_ngn)), 0); // unnamed customer: this sale's unpaid part
-  if (customerId) {
+  // The owner's receipt shows the customer's TOTAL balance. A staff member's must not: logging a ₦1 sale and asking for the receipt would otherwise
+  // reveal what a customer owes overall, which staff are only allowed to learn as a yes/no. Staff get this entry's own unpaid part, and a payment
+  // receipt (no sale on it) shows no balance at all.
+  if (customerId && can(actor, 'customer_balance')) {
     const { data } = await db.from('customers').select('outstanding_debt_ngn').eq('id', customerId).maybeSingle();
     if (data) remaining = Number(data.outstanding_debt_ngn);
   }
+  const balanceScope: 'total' | 'entry' | 'hidden' = can(actor, 'customer_balance') ? 'total' : rows.some((t) => t.tx_type === 'sale') ? 'entry' : 'hidden';
   const lines: ReceiptLine[] = rows.map((t) => t.tx_type === 'debt_repayment'
     ? { description: 'Payment towards your balance', quantity: 1, unitPrice: null, amount: Number(t.amount_paid_ngn) }
     : { description: t.description, quantity: Number(t.quantity), unitPrice: t.unit_price_ngn ? Number(t.unit_price_ngn) : null, amount: Number(t.total_amount_ngn) });
@@ -116,7 +121,7 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   const pdf = await receiptPdf({
     businessName: actor.business.name, rcNumber: actor.business.rc_number, receiptNumber, dateWat: date, customerName: customer,
     customerPhone: displayPhone(rows.find((t) => t.customers?.phone_number)?.customers?.phone_number ?? null), businessContact: businessContact(actor.business),
-    lines, amountPaid, paymentMethod: method || '—', remainingBalance: remaining, balanceAsAt: fmtDate(new Date().toISOString()),
+    lines, amountPaid, paymentMethod: method || '—', remainingBalance: remaining, balanceAsAt: fmtDate(new Date().toISOString()), balanceScope,
     logo: await loadLogo(actor.business),
     promo: PLANS[actor.business.subscription_tier].watermark === 'none' ? null : { botNumber: env.WHATSAPP_DISPLAY_NUMBER, referralCode: actor.business.referral_code, businessName: actor.business.name },
   });
@@ -124,5 +129,5 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   await setReceiptUrl(batchId, path);
   return reply(actor.phone)
     .document(await signedUrl('pdf-receipts', path), `Receipt-${receiptNumber}.pdf`)
-    .text(receiptCaption({ businessName: actor.business.name, receiptNumber, customer, lines, amountPaid, method, remaining, date }));
+    .text(receiptCaption({ businessName: actor.business.name, receiptNumber, customer, lines, amountPaid, method, remaining, date, balanceScope }));
 }

@@ -76,11 +76,12 @@ function quoteMessage(actor: Actor, q: QuoteRow, doc: { url: string; filename: s
     ...(q.payment_plan ?? []).map((p) => `   ${planLine(p, issuedOn(q))}`),
     q.valid_until ? `⏳ Valid until *${dateLabel(q.valid_until)}*` : '',
     '',
-    'Forward the PDF to your customer. When they pay, tap *Mark paid* and I record the sale.',
+    actor.isStaff ? 'Forward the PDF to your customer. The owner records it when they pay.' : 'Forward the PDF to your customer. When they pay, tap *Mark paid* and I record the sale.',
     q.payment_plan?.length ? `Part-payment? Say _${quoteLabel(q.quote_no)} PAID ${shortMoney(q.payment_plan[0]!.amount)}_ and I record it and track what they still owe.` : '',
-    actor.business.pay_details ? '' : 'Tip: add your bank details so customers can pay straight from the invoice: _MY ACCOUNT GTBank 0123456789 Ada Fabrics_',
+    actor.business.pay_details || actor.isStaff ? '' : 'Tip: add your bank details so customers can pay straight from the invoice: _MY ACCOUNT GTBank 0123456789 Ada Fabrics_',
     !canExtend ? '_Starter adds a validity period and expiry reminders._' : '',
   );
+  if (actor.isStaff) return r;      // staff create invoices; marking paid, extending and cancelling are the owner's (they are not offered the buttons)
   r.button(`QPAID:${q.id}`, '✅ Mark paid');
   if (canExtend) r.button(`QEXT:${q.id}`, `⏳ Extend ${DEFAULT_VALID_DAYS} days`);
   r.button(`QCAN:${q.id}`, '✖ Cancel invoice');
@@ -102,8 +103,9 @@ export async function createQuote(actor: Actor, req: QuoteRequest): Promise<Repl
   const customer = req.customer_name?.trim().slice(0, 60) || null;
 
   // The customer's number: what the owner said, else what we already hold for that customer.
+  // Staff only get a number they typed themselves: the stored one is customer data (and would be printed on the PDF they receive).
   let phone = normalisePhone(req.customer_phone ?? '');
-  if (!phone && customer) {
+  if (!phone && customer && !actor.isStaff) {
     const known = await db.from('customers').select('phone_number').eq('business_id', actor.business.id).eq('name_key', customer.toLowerCase().replace(/\s+/g, ' ')).maybeSingle();
     phone = normalisePhone(String(known.data?.phone_number ?? ''));
   }
@@ -124,7 +126,7 @@ export async function createQuote(actor: Actor, req: QuoteRequest): Promise<Repl
   if (!row) return reply(actor.phone).text(NOT_READY);
 
   // Remember the customer's number, so reminders and later invoices open their chat. Never blocks the invoice.
-  if (customer && phone) {
+  if (customer && phone && !actor.isStaff) {       // staff never create or change a customer's record this way
     try { const id = await upsertCustomer(actor.business.id, customer); await db.from('customers').update({ phone_number: phone }).eq('id', id).is('phone_number', null); } catch { /* optional */ }
   }
   const skipped = req.payment_plan?.instalments?.length && !paymentPlan ? 'I could not make sense of the payment plan, so this invoice has none. Tell me again, like: _half now, half in 2 weeks_.' : '';

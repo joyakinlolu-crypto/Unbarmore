@@ -144,6 +144,18 @@ export interface CommandRoute<C extends { actor: Actor }, M = any> {
 }
 export const defineRoute = <C extends { actor: Actor }, M>(route: CommandRoute<C, M>): CommandRoute<C, M> => route;
 
+/**
+ * Did `match` match? A Promise is truthy, so an `async` match function would claim EVERY message (and would already have started its work before
+ * any permission check). A thenable is therefore never a match: it is ignored and reported, and the route table test fails for it.
+ */
+const matched = (route: { id: string }, m: unknown): boolean => {
+  if (m && typeof (m as { then?: unknown }).then === 'function') {
+    console.error(`[routes] match() of "${route.id}" returned a Promise. A route's match must be synchronous and only read the text; the route was ignored.`);
+    return false;
+  }
+  return !!m;
+};
+
 const capabilityOf = <C extends { actor: Actor }>(route: CommandRoute<C>, m: unknown, ctx: C): string => {
   try {
     const cap = typeof route.capability === 'function' ? route.capability(m as never, ctx) : route.capability;
@@ -155,7 +167,7 @@ const capabilityOf = <C extends { actor: Actor }>(route: CommandRoute<C>, m: unk
 export function classifyCommand<C extends { actor: Actor }>(routes: readonly CommandRoute<C>[], ctx: C): { id: string; capability: string } | null {
   for (const r of routes) {
     const m = r.match(ctx);
-    if (m) return { id: r.id, capability: capabilityOf(r, m, ctx) };
+    if (matched(r, m)) return { id: r.id, capability: capabilityOf(r, m, ctx) };
   }
   return null;
 }
@@ -164,7 +176,7 @@ export function classifyCommand<C extends { actor: Actor }>(routes: readonly Com
 export async function dispatchCommand<C extends { actor: Actor }>(routes: readonly CommandRoute<C>[], ctx: C): Promise<Reply | null> {
   for (const r of routes) {
     const m = r.match(ctx);
-    if (!m) continue;
+    if (!matched(r, m)) continue;
     const capability = capabilityOf(r, m, ctx);
     if (!can(ctx.actor, capability)) return ownerOnlyReply(ctx.actor, capability);   // '' (unclassified) is never in STAFF_ALLOWED
     const out = await r.run(ctx, m as never);

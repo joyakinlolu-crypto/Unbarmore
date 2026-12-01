@@ -51,7 +51,7 @@ import { withInterimNotice } from '../lib/interim.js';
 import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
-import { extractBusinessName, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
+import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
 import { instantWinLines, parseArrival } from '../lib/arrival.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
 import { startCreditPurchase, videoLimitReply } from '../flows/videoCredits.js';
@@ -488,6 +488,10 @@ async function dashboardReply(actor: Actor): Promise<Reply> {
  * Rules for a new command: give it an `id`, a `match` that only reads the text, a `capability` from ALL_CAPABILITIES (add one in permissions.ts,
  * and list it in STAFF_ALLOWED only if staff should have it), and put ALL its work (reads and writes) inside `run`.
  * Then add an example to ROUTE_EXAMPLES in src/tests/staffPermissions.test.ts, which fails for any route without one.
+ *
+ * `match` runs BEFORE the permission check, so it may only read the text: no await, no database, no network, no state. The test "every route's match
+ * function only reads the message text" fails if a match calls anything but a reviewed pure parser (PURE_HELPERS in that test), and a Promise returned from
+ * `match` is never treated as a match. Put every read and write inside `run`.
  */
 interface CommandContext { actor: Actor; t: string; upper: string; session: Session }
 
@@ -520,7 +524,13 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     run: (c) => deleteDataRequest(c.actor.phone, { business: c.actor.business.name, role: c.actor.isStaff ? 'staff' : 'owner' }) }),
   defineRoute({ id: 'rename-business',
     // staff: only a clear rename command is a command; "my shop is closed" from staff is just a sentence for the AI
-    match: (c) => { const m = c.t.match(/^(?:rename (?:my )?(?:business|shop)|(?:my )?(?:business|shop) name(?: is)?|(?:my )?(?:business|shop) is|change (?:my )?(?:business|shop) name(?: to)?)\s+(.{2,80})$/i); return m && (!c.actor.isStaff || /^(rename|change)/i.test(c.t)) ? m : null; },
+    // "my business is X" is only a rename while the shop still has no name (the first-day flow). Once it has one, "my shop is closed today" is just a sentence.
+    match: (c) => {
+      const explicit = c.t.match(/^(?:rename (?:my )?(?:business|shop)|(?:my )?(?:business|shop) name(?: is)?|change (?:my )?(?:business|shop) name(?: to)?)\s+(.{2,80})$/i);
+      const loose = !explicit && isUnnamed(c.actor.business.name) ? c.t.match(/^(?:my )?(?:business|shop) is\s+(.{2,80})$/i) : null;
+      const m = explicit ?? loose;
+      return m && (!c.actor.isStaff || /^(rename|change)/i.test(c.t)) ? m : null;   // staff: only a clear rename command is a command
+    },
     capability: 'business_settings', run: async (c, m) => {
       const newName = extractBusinessName(m[1]!) ?? '';
       if (!looksLikeBusinessName(newName)) return reply(c.actor.phone).text('That doesn\'t look like a business name. Try: _RENAME BUSINESS Ada Fabrics_');
@@ -579,8 +589,10 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'i-have-paid', match: (c) => c.upper === 'I HAVE PAID', capability: 'view_subscription',
     run: (c) => reply(c.actor.phone).text(`Thanks! Your plan: *${c.actor.business.subscription_tier}*. If you just paid, it updates within a minute.`) }),
   defineRoute({ id: 'withdraw', match: (c) => ['WITHDRAW', 'CASH OUT', 'CASHOUT', 'PAYOUT'].includes(c.upper), capability: 'view_wallet', run: (c) => withdrawStart(c.actor) }),
-  defineRoute({ id: 'use-credit', match: (c) => ['USE CREDIT', 'USE MY CREDIT', 'CREDIT'].includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, true) }),
-  defineRoute({ id: 'keep-cash', match: (c) => ['KEEP CASH', 'CASH', 'KEEP MY CASH'].includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, false) }),
+  // The bare words CASH and CREDIT are also how a person answers "how did they pay?". For staff only the explicit commands are commands, so an ordinary
+  // reply from a staff member goes to the AI instead of being refused as a wallet command.
+  defineRoute({ id: 'use-credit', match: (c) => (c.actor.isStaff ? ['USE CREDIT', 'USE MY CREDIT'] : ['USE CREDIT', 'USE MY CREDIT', 'CREDIT']).includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, true) }),
+  defineRoute({ id: 'keep-cash', match: (c) => (c.actor.isStaff ? ['KEEP CASH', 'KEEP MY CASH'] : ['KEEP CASH', 'CASH', 'KEEP MY CASH']).includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, false) }),
   defineRoute({ id: 'refer-wallet', match: (c) => ['REFER', 'WALLET', 'REFERRAL'].includes(c.upper), capability: 'view_wallet', run: async (c) => {
     const { actor } = c; const b = actor.business;
     const link = `https://wa.me/${env.WHATSAPP_DISPLAY_NUMBER}?text=${encodeURIComponent(`Hi Unbarmore, I was referred by ${b.name} (${b.referral_code})`)}`;
@@ -655,7 +667,7 @@ function paymentsSoonReply(to: string): Reply {
 function helpMenu(actor: Actor): Reply {
   const b = actor.business;
   return reply(actor.phone).text(
-    `*${b.name}* · plan: ${b.subscription_tier}`,
+    `*${b.name}*${actor.isStaff ? '' : ` · plan: ${b.subscription_tier}`}`,     // the plan is subscription information: owner only
     '',
     '🎙️ Voice/text a sale, expense or restock',
     '📸 3–5 product photos → sales video',
@@ -675,8 +687,9 @@ function helpMenu(actor: Actor): Reply {
 
 /** The reply to "hi" and to "what can you do": short, the same for everyone, free to produce. */
 function welcomeReply(actor: Actor): Reply {
-  return reply(actor.phone).text(...welcomeLines(actor.business.name))
-    .button('LOGHOW', '📝 Log a sale').button('BTN_CHASE_DEBT', '💬 Chase debts').button('HELP:more', '🆘 Help');
+  const r = reply(actor.phone).text(...welcomeLines(actor.business.name)).button('LOGHOW', '📝 Log a sale');
+  if (can(actor, 'chase_debtors')) r.button('BTN_CHASE_DEBT', '💬 Chase debts');       // staff are not offered a button they cannot use
+  return r.button('HELP:more', '🆘 Help');
 }
 
 function plansMenu(actor: Actor): Reply {

@@ -104,6 +104,8 @@ export interface ReceiptInput {
   remainingBalance?: number;
   /** Date the remaining balance is as at, e.g. "20 Nov 2026". */
   balanceAsAt?: string;
+  /** 'total' (default): the customer's whole balance. 'entry': only this sale's unpaid part. 'hidden': draw no balance box (a payment receipt made by staff). */
+  balanceScope?: 'total' | 'entry' | 'hidden';
   /** Set unless the plan has no watermark. */
   promo?: Promo | null;
   /** Owner's logo (PNG/JPEG bytes). Omitted → the business name is drawn as the logo. */
@@ -153,17 +155,20 @@ export function receiptPdf(r: ReceiptInput): Promise<Buffer> {
     kv(`Amount paid (${r.paymentMethod})`, ngn(r.amountPaid));
     const remaining = r.remainingBalance ?? balance;
 
-    // Remaining debt balance — always shown, so the customer sees exactly where they stand.
+    // Remaining debt balance — shown so the customer sees where they stand (staff receipts: this sale only, or nothing: see receipts.ts).
+    const hideBalance = r.balanceScope === 'hidden';
     doc.moveDown(0.6);
     const boxY = doc.y;
+    if (!hideBalance) {
     doc.roundedRect(x + w * 0.35, boxY, w * 0.65, 34, 6).fillColor(remaining > 0 ? '#FEF3F2' : '#ECFDF3').fill();
     doc.font('bold').fontSize(9).fillColor(remaining > 0 ? BRAND.red : BRAND.stamp)
-      .text(`REMAINING BALANCE${r.balanceAsAt ? ` (as at ${r.balanceAsAt})` : ''}`, x + w * 0.35 + 8, boxY + 6, { width: w * 0.65 - 16 });
+      .text(`${r.balanceScope === 'entry' ? 'BALANCE ON THIS SALE' : 'REMAINING BALANCE'}${r.balanceAsAt ? ` (as at ${r.balanceAsAt})` : ''}`, x + w * 0.35 + 8, boxY + 6, { width: w * 0.65 - 16 });
     doc.font('bold').fontSize(13).text(remaining > 0 ? ngn(remaining) : 'NIL — fully paid', x + w * 0.35 + 8, boxY + 17, { width: w * 0.65 - 16 });
     doc.y = boxY + 44; doc.x = x;
+    }
 
     // PAID stamp — only when the customer owes nothing.
-    if (remaining === 0) {
+    if (!hideBalance && remaining === 0) {
       const cx = x + w * 0.2;
       const cy = boxY + 20;
       doc.save().rotate(-14, { origin: [cx, cy] });

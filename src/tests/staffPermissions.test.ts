@@ -25,6 +25,7 @@ const h = vi.hoisted(() => {
     redis: new Map<string, unknown>(),
     brain: null as unknown,
     routeCalls: [] as { business: { owing?: string[] } }[],
+    pdfs: [] as Record<string, unknown>[],
   };
   function chain(table: string) {
     const eq: Record<string, unknown> = {};
@@ -79,6 +80,10 @@ vi.mock('bullmq', () => ({
   DelayedError: class DelayedError extends Error {},
 }));
 vi.mock('../services/googleSheets.js', () => ({ appendLedgerRows: async () => undefined, connectSheet: async () => true, extractSheetId: (t: string) => (/docs\.google\.com/.test(t) ? 'sheet1' : null), SHEETS_SERVICE_EMAIL: 'sheets@example.com' }));
+vi.mock('../services/pdfGenerator.js', async (orig) => {
+  const real = await orig<typeof import('../services/pdfGenerator.js')>();
+  return { ...real, receiptPdf: vi.fn(async (a: Record<string, unknown>) => { h.state.pdfs.push(a); return Buffer.from('%PDF'); }) };
+});
 vi.mock('../services/geminiBrain.js', async (orig) => {
   const real = await orig<typeof import('../services/geminiBrain.js')>();
   return { ...real, routeMessage: vi.fn(async (input: { business: { owing?: string[] } }) => { h.state.routeCalls.push(input); return h.state.brain; }) };
@@ -142,7 +147,7 @@ const CUSTOMERS = [{ id: 'c1', business_id: BID, name: 'Mama Tunde', phone_numbe
 const PRODUCTS = [{ id: 'p1', business_id: BID, name: 'Lace', name_key: 'lace', sku_code: 'UNB-7K2', stock_qty: 10, cost_price_ngn: 15000, selling_price_ngn: 20000, last_sold_at: '2026-01-01T00:00:00Z' }];
 
 beforeEach(() => {
-  h.state.tables = {}; h.state.rpcs = {}; h.state.log = []; h.state.fetches = []; h.state.redis.clear(); h.state.brain = null; h.state.routeCalls = [];
+  h.state.tables = {}; h.state.rpcs = {}; h.state.log = []; h.state.fetches = []; h.state.redis.clear(); h.state.brain = null; h.state.routeCalls = []; h.state.pdfs = [];
   h.state.rpcs = { consume_quota: true, confirm_batch: 1, undo_batch: true, refund_quota: null, ledger_summary: [{ revenue_ngn: '987654', cash_in_ngn: '500000', expenses_ngn: '100000', restock_ngn: '0', debt_collected_ngn: '40000', net_profit_ngn: '777777', tx_count: '3', cogs_ngn: '10', true_gross_ngn: '1', unpriced_revenue_ngn: '0' }] };
   session();
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
@@ -627,7 +632,7 @@ const ROUTE_EXAMPLES: Record<string, string> = {
   'withdraw': 'WITHDRAW', 'use-credit': 'USE CREDIT', 'keep-cash': 'KEEP CASH', 'refer-wallet': 'REFER', 'theme': 'THEME', 'rc-number': 'RC 123456',
   'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
 };
-const ctxFor = (staff: boolean, t: string) => ({ actor: { isStaff: staff, phone: staff ? STAFF : OWNER, user: { id: 'u' }, business: business() } as never, t, upper: t.toUpperCase(), session: {} as never });
+const ctxFor = (staff: boolean, raw: string) => { const t = raw.trim(); return { actor: { isStaff: staff, phone: staff ? STAFF : OWNER, user: { id: 'u' }, business: business() } as never, t, upper: t.toUpperCase(), session: {} as never }; };
 const STAFF_ROUTE_IDS = ['undo', 'support', 'receipt', 'calendar', 'flyer-help', 'promo', 'balance', 'greeting', 'help-text', 'menu', 'product-card'];
 
 describe('typed commands: every route is classified', () => {
@@ -735,5 +740,329 @@ describe('typed commands: the real routing for staff and owners', () => {
     const before = h.state.routeCalls.length;
     await say(as('owner'), 'Femi will pay Friday');
     expect(h.state.routeCalls.length).toBe(before + 1);
+  });
+});
+
+// ═════════════════ 12. match functions are side-effect free ═════════════════
+describe('every route\'s match function only reads the message text', () => {
+  const CORPUS = [
+    ...Object.values(ROUTE_EXAMPLES),
+    'sold 2 lace 50k cash', 'hello there, how are you', 'my shop is closed today', 'cash', 'credit', 'invoice for Mama Tunde: 2 lace 50k', '', '   ', '?', '#fb', 'INV-014 PAID 50k cash',
+    'a'.repeat(5000), 'Femi will pay tomorrow', 'statement for Mama Tunde', 'make a flyer for me', '😀😀😀', 'balance 5000 from Ada',
+  ];
+  /** The parsing helpers a match may call. Each is pure: text in, value out, reads nothing else. Anything else is a reviewed addition to this list. */
+  const PURE_HELPERS = new Set(['parseQuoteCommand', 'parseAddressCommand', 'parsePayDetailsCommand', 'parseCalendarCommand', 'wantsFlyerHelp', 'parseCount', 'parseSplitCommand',
+    'parseChaseCommand', 'parsePromise', 'watDateKey', 'parseBalanceCommand', 'isGreeting', 'parseHelpCommand', 'isUnnamed']);
+  const STRING_METHODS = new Set(['match', 'test', 'includes', 'toUpperCase', 'toLowerCase', 'trim']);
+  /** The code of a match without its string and regex literals (a pattern like /^close( the)?$/ is text, not a call to close()). */
+  const codeOnly = (src: string) => src
+    .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g, "''")
+    .replace(/\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])+\/[a-z]*/g, '/re/');
+  const calledNames = (src: string) => [...codeOnly(src).matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]!).filter((n) => n !== 'function' && n !== 'return' && n !== 'if');
+
+  it('the source of each match calls nothing but text parsers, with no await, async, database, network or storage', () => {
+    for (const r of COMMAND_ROUTES) {
+      const src = codeOnly(r.match.toString());
+      expect(src, `match of "${r.id}" must be synchronous and touch no service`).not.toMatch(/\bawait\b|\basync\b|\bdb\b|redis|fetch|supabase|\.rpc\b|\.insert\b|\.update\b|\.upsert\b|\.delete\b|setSession|updateBusiness|writeFile|readFile/);
+      for (const name of calledNames(src)) expect(PURE_HELPERS.has(name) || STRING_METHODS.has(name), `match of "${r.id}" calls ${name}() which is not a reviewed pure helper`).toBe(true);
+    }
+  });
+  it('running every match over a wide corpus, as staff and as owner, reads no data, writes nothing, calls nothing, and returns a plain value', () => {
+    const touchedActor: string[] = [];
+    const watch = (isStaff: boolean) => new Proxy({ isStaff, business: Object.freeze({ name: 'Bareeju Farms' }) }, { get: (t, p) => { if (p !== 'isStaff' && p !== 'business') touchedActor.push(String(p)); return (t as never)[p]; } });
+    const sessionProxy = new Proxy({}, { get: (_t, p) => { touchedActor.push(`session.${String(p)}`); return undefined; } });
+    const redisBefore = JSON.stringify([...h.state.redis]);
+    const fetchBefore = (fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
+    for (const route of COMMAND_ROUTES) for (const text of CORPUS) for (const staff of [true, false]) {
+      const t = text.trim();
+      const ctx = Object.freeze({ actor: watch(staff), t, upper: t.toUpperCase(), session: sessionProxy }) as never;
+      const first = route.match(ctx);
+      expect(first && typeof (first as { then?: unknown }).then === 'function', `match of "${route.id}" returned a promise`).toBeFalsy();
+      expect(JSON.stringify(route.match(ctx)), `match of "${route.id}" gave two answers for "${text.slice(0, 40)}"`).toBe(JSON.stringify(first));
+    }
+    expect(h.state.log, 'no database read, RPC or write').toEqual([]);
+    expect(JSON.stringify([...h.state.redis]), 'no cache change').toBe(redisBefore);
+    expect((fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length, 'no network call').toBe(fetchBefore);
+    expect(touchedActor, 'a match read something other than isStaff and the business name').toEqual([]);
+  });
+  it('a Promise returned from match never counts as a match (it would claim every message)', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const handler = vi.fn(() => null);
+    (COMMAND_ROUTES as unknown[]).unshift({ id: 'async-match', match: async () => true, capability: 'use_help', run: handler });
+    try {
+      brain({ intent: 'ACKNOWLEDGE' });
+      const before = h.state.routeCalls.length;
+      await say(as('staff'), 'sold 2 lace 50k cash');
+      expect(handler).not.toHaveBeenCalled();
+      expect(h.state.routeCalls.length).toBe(before + 1);        // ordinary conversation still reaches the AI
+      expect(spy).toHaveBeenCalled();
+    } finally { COMMAND_ROUTES.shift(); spy.mockRestore(); }
+  });
+});
+
+// ═════════════════ 13. route overlaps and ambiguous messages ═════════════════
+describe('route shadowing: no earlier route captures a message meant for a later one', () => {
+  const matching = (staff: boolean, t: string) => COMMAND_ROUTES.filter((r) => { try { return !!r.match(ctxFor(staff, t) as never); } catch { return false; } }).map((r) => r.id);
+
+  it.each(Object.entries(ROUTE_EXAMPLES))('the example for "%s" matches that route and no other, for staff and for owners', (id, example) => {
+    for (const staff of [true, false]) expect(matching(staff, example), `${staff ? 'staff' : 'owner'}: "${example}"`).toEqual([id]);
+  });
+
+  // Variants people really type: case, spacing, punctuation, a polite word. The first route that matches must still be the intended one.
+  const VARIANTS: [string, string][] = [
+    ['statement', 'STATEMENT'], ['statement', 'statement'], ['statement', '  Statement  '],
+    ['chase', 'chase'], ['chase', 'CHASE PIDGIN'], ['chase', '  Chase  '], ['who-owes', 'who dey owe me'], ['who-owes', 'WHO DEY OWE ME?'],
+    ['my-clients', 'my customers'], ['win-back', 'win-back'], ['balance', 'balance of Mama Tunde'], ['balance', 'statement for Mama Tunde'], ['balance', 'BALANCE mama'],
+    ['invoices', 'invoice'], ['invoices', 'my quotes'], ['invoice-action', 'inv 14 paid'], ['invoice-action', 'INV-014 cancel'], ['invoice-action', 'quote 5 extend 3'],
+    ['help-text', 'help me'], ['help-text', 'HELP: my video did not come'], ['help-text', 'help statement'], ['help-text', 'help chase'], ['help-text', 'need help'],
+    ['greeting', 'Hello!'], ['greeting', 'good morning'], ['flyer-help', 'make a flyer'], ['flyer-help', 'can you make a flyer for me'], ['flyer-help', 'I need a poster'],
+    ['make-logo', 'make me a logo'], ['make-logo', 'MAKE LOGO'], ['receipt', 'receipt'], ['receipt', 'RECEIPT for Mama'], ['calendar', 'marketing calendar next month'],
+    ['promo', 'promo'], ['undo', 'undo'], ['menu', '?'], ['product-card', 'unb-a1b'], ['theme', 'theme'], ['withdraw', 'cash out'], ['refer-wallet', 'wallet'],
+  ];
+  it.each(VARIANTS)('"%s" route: "%s" still reaches it first, for staff and owners', (id, text) => {
+    for (const staff of [true, false]) expect(classifyCommand(COMMAND_ROUTES, ctxFor(staff, text))?.id, `${staff ? 'staff' : 'owner'}: "${text}"`).toBe(id);
+  });
+
+  it('an earlier STAFF-allowed route never swallows an owner-only command: for every staff route, each owner-only example matches only its own route', () => {
+    const staffIds = new Set(STAFF_ROUTE_IDS);
+    for (const [id, example] of Object.entries(ROUTE_EXAMPLES)) {
+      if (staffIds.has(id)) continue;
+      for (const staff of [true, false]) {
+        const hits = matching(staff, example);
+        expect(hits.filter((h) => staffIds.has(h)), `owner-only "${example}" is also matched by a staff-allowed route`).toEqual([]);
+      }
+    }
+  });
+
+  // The one real overlap found: "STATEMENT <word>" is matched by BALANCE (a customer lookup).
+  it('"STATEMENT" alone is the weekly statement; "STATEMENT <filler>" is not a customer lookup', () => {
+    for (const staff of [true, false]) {
+      expect(classifyCommand(COMMAND_ROUTES, ctxFor(staff, 'STATEMENT'))?.id).toBe('statement');
+      for (const filler of ['STATEMENT please', 'statement now', 'STATEMENT PDF', 'statement thanks', 'statement this week']) {
+        expect(matching(staff, filler), `"${filler}" must not become a customer lookup`).not.toContain('balance');
+      }
+      expect(classifyCommand(COMMAND_ROUTES, ctxFor(staff, 'STATEMENT FOR Mama Tunde'))?.id).toBe('balance');
+    }
+  });
+  it('"STATEMENT FOR <customer>" as staff is only a yes/no: no statement, no report, no amount, no money data read', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    const r = await say(as('staff'), 'STATEMENT FOR Mama Tunde');
+    expect(r).toContain('outstanding balance'); expect(r).not.toMatch(/₦|25,?000|wa\.me|Balance to pay/);
+    for (const rpc of ['ledger_summary', 'expenses_by_category', 'top_products']) expect(rpcCalled(rpc)).toBe(false);
+    expect(touched('transactions')).toBe(false);
+  });
+
+  // Ordinary staff talk that sits next to owner-only commands.
+  it('a staff member\'s "cash" or "credit" (how a customer paid) is conversation, not a wallet command; the owner\'s commands are unchanged', async () => {
+    brain({ intent: 'ACKNOWLEDGE' });
+    const staff = as('staff');
+    for (const word of ['cash', 'Credit', 'CASH']) {
+      const before = h.state.routeCalls.length;
+      expect(await say(staff, word), word).not.toContain(OWNER_ONLY_TEXT);
+      expect(h.state.routeCalls.length, word).toBe(before + 1);
+    }
+    for (const explicit of ['KEEP CASH', 'USE CREDIT']) expect(await say(staff, explicit)).toContain(OWNER_ONLY_TEXT);
+    expect(classifyCommand(COMMAND_ROUTES, ctxFor(false, 'cash'))?.id).toBe('keep-cash');
+    expect(classifyCommand(COMMAND_ROUTES, ctxFor(false, 'credit'))?.id).toBe('use-credit');
+  });
+  it('creating an invoice by talking is not the INVOICES list command: staff reach the AI, which allows creating', async () => {
+    brain({ intent: 'ACKNOWLEDGE' });
+    for (const words of ['invoice for Mama Tunde: 2 lace 50k each', 'make a quote for Ada, 3 bags of rice 45k', 'send Femi an invoice']) {
+      expect(classifyCommand(COMMAND_ROUTES, ctxFor(true, words)), words).toBeNull();
+      const before = h.state.routeCalls.length;
+      await say(as('staff'), words);
+      expect(h.state.routeCalls.length, words).toBe(before + 1);
+    }
+  });
+  it('"my shop is closed today" does not rename a named shop; an unnamed shop can still say "my business is X"', async () => {
+    brain({ intent: 'ACKNOWLEDGE' });
+    const before = h.state.routeCalls.length;
+    await say(as('owner'), 'my shop is closed today');
+    expect(h.state.routeCalls.length).toBe(before + 1);
+    expect(writes('businesses')).toEqual([]);
+    expect(await say(as('owner', { name: 'My Business' }), 'my business is Ada Fabrics')).toContain('Ada Fabrics');
+    expect(writes('businesses')[0]!.args).toMatchObject({ name: 'Ada Fabrics' });
+    expect(await say(as('owner'), 'RENAME BUSINESS Ada Stores')).toContain('Ada Stores');
+  });
+  it('help about an owner-only topic is just help, for staff: "help statement" returns help text and reads no money data', async () => {
+    const r = await say(as('staff'), 'help statement');
+    expect(r).not.toContain(OWNER_ONLY_TEXT);
+    expect(rpcCalled('ledger_summary')).toBe(false);
+  });
+});
+
+// ═════════════════ 14. handlers that staff reach enforce the policy themselves ═════════════════
+describe('staff-accessible handlers: BALANCE', () => {
+  it('several customers match: staff get no names and no debt flags, just a request for the full name', async () => {
+    h.state.tables.customers = [CUSTOMERS[0], { ...CUSTOMERS[0], id: 'c2', name: 'Baba Tunde', name_key: 'baba tunde', outstanding_debt_ngn: 0 }];
+    const r = await say(as('staff'), 'BALANCE Tunde');
+    expect(r).toContain('full name');
+    expect(r).not.toMatch(/Mama|Baba|outstanding|owes|₦/);
+  });
+  it('one match: only yes or no; never an amount, a date, a history, a link or a phone', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    h.state.tables.transactions = batchRows([{ customer_id: 'c1' }]);
+    for (const q of ['BALANCE Mama Tunde', 'balance of mama', 'STATEMENT FOR Mama']) {
+      const r = await say(as('staff'), q);
+      expect(r, q).toContain('outstanding balance');
+      expect(r, q).not.toMatch(/₦|\d{2,}|wa\.me|statement|Lace/i);
+    }
+    expect(touched('transactions')).toBe(false);          // no purchase history was even read
+  });
+  it('the owner still gets the full statement with the amount and a send link', async () => {
+    h.state.tables.customers = CUSTOMERS; h.state.tables.transactions = batchRows([{ customer_id: 'c1' }], 'u-owner');
+    const r = await say(as('owner'), 'BALANCE Mama Tunde');
+    expect(r).toContain('₦25,000'); expect(r).toContain('wa.me');
+  });
+});
+
+describe('staff-accessible handlers: receipts', () => {
+  const credit = (over: Record<string, unknown> = {}) => batchRows([{ status: 'confirmed', customer_id: 'c1', total_amount_ngn: 50000, amount_paid_ngn: 20000, balance_due_ngn: 30000, customers: { name: 'Mama Tunde', phone_number: '2348031234567' }, ...over }]);
+  it('a staff receipt shows only THIS sale\'s unpaid part, never the customer\'s total debt, and the customer record is not read for it', async () => {
+    h.state.tables.customers = [{ ...CUSTOMERS[0], outstanding_debt_ngn: 99000 }]; h.state.tables.transactions = credit();
+    const r = await press(as('staff'), 'RCPT:batch1');
+    expect(r).toContain('Balance on this sale'); expect(r).toContain('30,000'); expect(r).not.toMatch(/99,?000|Balance remaining/);
+    expect(touched('customers')).toBe(false);
+    expect(h.state.pdfs).toHaveLength(1);
+    expect(h.state.pdfs[0]).toMatchObject({ remainingBalance: 30000, balanceScope: 'entry' });
+  });
+  it('a staff PAYMENT receipt shows no balance at all', async () => {
+    h.state.tables.customers = [{ ...CUSTOMERS[0], outstanding_debt_ngn: 99000 }];
+    h.state.tables.transactions = credit({ tx_type: 'debt_repayment', description: 'Payment', total_amount_ngn: 20000, amount_paid_ngn: 20000, balance_due_ngn: 0 });
+    const r = await press(as('staff'), 'RCPT:batch1');
+    expect(r).not.toMatch(/Balance|99,?000/); expect(h.state.pdfs[0]).toMatchObject({ balanceScope: 'hidden' });
+    expect(touched('customers')).toBe(false);
+  });
+  it('the owner\'s receipt keeps the customer\'s total balance', async () => {
+    h.state.tables.customers = [{ ...CUSTOMERS[0], outstanding_debt_ngn: 99000 }]; h.state.tables.transactions = credit({}).map((t) => ({ ...t, logged_by_user_id: 'u-owner' }));
+    const r = await press(as('owner'), 'RCPT:batch1');
+    expect(r).toContain('Balance remaining'); expect(r).toContain('99,000');
+    expect(h.state.pdfs[0]).toMatchObject({ remainingBalance: 99000, balanceScope: 'total' });
+  });
+  it('RECEIPT (typed) for staff picks only an entry THEY logged, even when somebody else\'s is newer', async () => {
+    h.state.tables.transactions = [...credit({ batch_id: 'bOther', logged_by_user_id: 'u-someone-else', description: 'Other person sale' }), ...credit({ batch_id: 'bMine', description: 'My sale' })];
+    const r = await say(as('staff'), 'RECEIPT');
+    expect(r).toContain('My sale'); expect(r).not.toContain('Other person sale');
+    h.state.pdfs = [];
+    expect(await say(as('owner'), 'RECEIPT')).toContain('Other person sale');   // the owner's "latest" is simply the latest
+  });
+});
+
+describe('staff-accessible handlers: undo', () => {
+  it('UNDO reverses the staff member\'s OWN latest entry, not a newer one by somebody else, and the owner is told', async () => {
+    h.state.tables.transactions = [...batchRows([{ status: 'confirmed', batch_id: 'bOther', confirmed_at: NOW() }], 'u-someone-else'), ...batchRows([{ status: 'confirmed', batch_id: 'bMine', confirmed_at: NOW(), description: 'My lace' }])];
+    const r = await say(as('staff'), 'UNDO');
+    expect(r).toContain('Reversed'); expect(r).not.toMatch(SECRETS);
+    const undo = h.state.log.filter((e) => e.k === 'rpc' && e.name === 'undo_batch');
+    expect(undo).toHaveLength(1); expect(undo[0]!.args).toMatchObject({ p_batch_id: 'bMine' });
+    expect(sentTo(OWNER)).toContain('UNDID'); expect(sentTo(OWNER)).toContain('My lace');
+  });
+  it('with nothing of their own to undo, staff cannot touch other people\'s entries', async () => {
+    h.state.tables.transactions = batchRows([{ status: 'confirmed', confirmed_at: NOW() }], 'u-someone-else');
+    expect(await say(as('staff'), 'UNDO')).toContain('Nothing to undo');
+    expect(rpcCalled('undo_batch')).toBe(false); expect(sentTo(OWNER)).toBe('');
+  });
+});
+
+describe('staff-accessible handlers: product information', () => {
+  it('the product card, the stock question and the dead-stock list show selling price and stock, never cost or margin', async () => {
+    h.state.tables.products = [{ ...PRODUCTS[0], cost_price_ngn: 15000, previous_cost_price_ngn: 14000 }];
+    const staff = as('staff');
+    const card = await say(staff, 'UNB-7K2');
+    brain({ intent: 'QUERY_BUSINESS', query: { kind: 'stock_level' } }); const stock = await say(staff, 'how much lace is left');
+    brain({ intent: 'QUERY_BUSINESS', query: { kind: 'dead_stock' } }); const dead = await say(staff, 'what is not selling');
+    for (const r of [card, stock, dead]) expect(r).not.toMatch(/15,?000|14,?000|cost|margin|profit/i);
+    expect(card).toContain('20,000');
+  });
+});
+
+describe('staff-accessible handlers: invoices', () => {
+  const quote = { intent: 'CREATE_QUOTE', quote: { customer_name: 'Mama Tunde', lines: [{ item_name: 'Lace', quantity: 2, unit_price_ngn: 50000 }] } };
+  const savedRow = { id: 'q1', business_id: BID, quote_no: 1, customer_name: 'Mama Tunde', customer_phone: null, lines: [{ item: 'Lace', qty: 2, unit: 50000 }], delivery_fee_ngn: 0, total_ngn: 100000, status: 'open', valid_until: null, note: null, payment_plan: null };
+  it('staff can create an invoice, but get no stored phone number, no owner buttons, and no change to the customer record', async () => {
+    h.state.tables.customers = CUSTOMERS; h.state.tables.quotes = [savedRow]; brain(quote);
+    const r = await say(as('staff'), 'invoice for Mama Tunde 2 lace 50k each');
+    expect(r).toContain('INV-'); expect(writes('quotes')).toHaveLength(1);
+    expect(r).not.toMatch(/803 123 4567|8031234567/); expect(r).not.toMatch(/QPAID|QEXT|QCAN|Mark paid|Cancel invoice/);
+    expect(writes('customers')).toEqual([]);
+  });
+  it('the owner\'s invoice still carries the stored phone and the owner buttons', async () => {
+    h.state.tables.customers = CUSTOMERS; h.state.tables.quotes = [savedRow]; brain(quote);
+    const r = await say(as('owner'), 'invoice for Mama Tunde 2 lace 50k each');
+    expect(r).toMatch(/803 123 4567|8031234567/); expect(r).toContain('QPAID');
+  });
+  it('staff cannot list, mark paid, extend or cancel, by typing, by button, or by calling the functions', async () => {
+    h.state.tables.quotes = [savedRow];
+    const staff = as('staff');
+    for (const t of ['INVOICES', 'INV-001 PAID', 'INV-001 EXTEND 3', 'INV-001 CANCEL']) expect(await say(staff, t), t).toMatch(/owner/i);
+    for (const b of ['QPAID:q1', 'QPM:q1:cash:100', 'QEXT:q1', 'QCAN:q1']) expect(await press(staff, b), b).toMatch(/owner/i);
+    expect(writes('quotes')).toEqual([]); expect(writes('transactions')).toEqual([]);
+  });
+});
+
+describe('staff-accessible handlers: transfer screenshot checks', () => {
+  const alert = { is_bank_alert: true, is_supplier_receipt: false, sender_name: 'Ada Obi', bank_name: 'GTBank', amount_ngn: 5000, session_id: '1'.repeat(30), timestamp_iso: new Date().toISOString(), anomalies: [] };
+  const staffActor = () => { as('staff'); return { phone: STAFF, isStaff: true, user: { id: 'u-staff', full_name: 'Ngozi' }, business: business() } as never; };
+  it('shows only what is on the screenshot and logs a pending sale; no business totals, customers or debts are read', async () => {
+    const { bankAlertReply } = await import('../flows/ledger.js');
+    h.state.tables.customers = [{ id: 'c9', business_id: BID, name: 'Ada Obi', name_key: 'ada obi', outstanding_debt_ngn: 12345, total_spent_ngn: 88888 }];   // the sender is already a customer who owes money
+    const r = out(await bankAlertReply(staffActor(), alert as never, null));
+    expect(r).toContain('Ada Obi'); expect(r).toContain('5,000'); expect(r).not.toMatch(SECRETS); expect(r).not.toMatch(/12,?345|88,?888/);
+    for (const rpc of ['ledger_summary', 'expenses_by_category', 'top_products']) expect(rpcCalled(rpc)).toBe(false);
+    expect(writes('transactions')).toHaveLength(1);
+  });
+  it('a repeated screenshot reveals only that it was seen before and when, not the earlier amount or customer', async () => {
+    const { bankAlertReply } = await import('../flows/ledger.js');
+    h.state.tables.customers = [{ id: 'c9', business_id: BID, name: 'Ada Obi', name_key: 'ada obi', outstanding_debt_ngn: 12345 }];
+    h.state.tables.transactions = [{ business_id: BID, transaction_date: '2026-11-01T10:00:00Z', bank_session_id: alert.session_id, total_amount_ngn: 777777, description: 'Secret earlier sale', status: 'confirmed' }];
+    const r = out(await bankAlertReply(staffActor(), alert as never, null));
+    expect(r).toContain('already logged'); expect(r).not.toMatch(/777,?777|Secret earlier sale/);
+  });
+});
+
+describe('staff-accessible handlers: the menu and welcome do not offer owner things', () => {
+  it('the help menu hides the plan from staff and the welcome has no "Chase debts" button; the owner keeps both', async () => {
+    const staff = as('staff');
+    expect(await say(staff, 'MENU')).not.toMatch(/plan: /);
+    const hello = await say(staff, 'hi');
+    expect(hello).not.toContain('BTN_CHASE_DEBT'); expect(hello).toContain('HELP:more');
+    expect(await say(as('owner'), 'MENU')).toMatch(/plan: /);
+    expect(await say(as('owner'), 'hi')).toContain('BTN_CHASE_DEBT');
+  });
+});
+
+// ═════════════════ 15. the exact approved staff routes ═════════════════
+const APPROVED_STAFF_ROUTES = ['balance', 'calendar', 'flyer-help', 'greeting', 'help-text', 'menu', 'product-card', 'promo', 'receipt', 'support', 'undo'];
+/** Which routes can a staff member actually use? Decided by the route's own classification applied to its own example, not by a capability name list. */
+const staffRouteIds = () => COMMAND_ROUTES.filter((r) => {
+  const examples = r.id === 'invoice-action' ? ['INV-014 PAID', 'INV-014 EXTEND 3', 'INV-014 CANCEL'] : [ROUTE_EXAMPLES[r.id]!];
+  return examples.some((e) => { const hit = classifyCommand(COMMAND_ROUTES, ctxFor(true, e)); return !!hit && hit.id === r.id && can({ isStaff: true, business: business() as never }, hit.capability); });
+}).map((r) => r.id).sort();
+
+describe('the staff route allowlist is enforced by exact route id', () => {
+  it('exactly these 11 routes are usable by staff (including the invoice routes, whose permission depends on the text)', () => {
+    expect(APPROVED_STAFF_ROUTES).toHaveLength(11);
+    expect(staffRouteIds()).toEqual([...APPROVED_STAFF_ROUTES].sort());
+    expect([...STAFF_ROUTE_IDS].sort()).toEqual([...APPROVED_STAFF_ROUTES].sort());
+  });
+  it('a new route that reuses a capability staff already have is NOT silently staff-accessible: the exact-id test fails until the approved list is changed on purpose', () => {
+    (COMMAND_ROUTES as unknown[]).push({ id: 'sneaky-new-route', match: (c: { upper: string }) => c.upper === 'SNEAKY', capability: 'use_help', run: () => null });
+    ROUTE_EXAMPLES['sneaky-new-route'] = 'SNEAKY';
+    try {
+      expect(staffRouteIds()).toContain('sneaky-new-route');                       // it IS staff-accessible (it reused use_help)...
+      expect(staffRouteIds()).not.toEqual([...APPROVED_STAFF_ROUTES].sort());     // ...so the exact-id comparison above would fail
+    } finally { COMMAND_ROUTES.pop(); delete ROUTE_EXAMPLES['sneaky-new-route']; }
+  });
+  it('a new route with a capability FUNCTION that resolves to a staff capability is caught too', () => {
+    (COMMAND_ROUTES as unknown[]).push({ id: 'sneaky-fn-route', match: (c: { upper: string }) => c.upper === 'SNEAKY2', capability: () => 'record_sale', run: () => null });
+    ROUTE_EXAMPLES['sneaky-fn-route'] = 'SNEAKY2';
+    try { expect(staffRouteIds()).toContain('sneaky-fn-route'); } finally { COMMAND_ROUTES.pop(); delete ROUTE_EXAMPLES['sneaky-fn-route']; }
+  });
+  it('every route NOT in the approved list is refused to staff through the real router', async () => {
+    for (const id of COMMAND_ROUTES.map((r) => r.id).filter((id) => !APPROVED_STAFF_ROUTES.includes(id))) {
+      h.state.log = [];
+      expect(await say(as('staff'), ROUTE_EXAMPLES[id]!), id).toMatch(/owner/i);
+      expect(dataTouches(), id).toEqual([]);
+    }
   });
 });

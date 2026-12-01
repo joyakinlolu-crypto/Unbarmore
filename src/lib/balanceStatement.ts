@@ -27,9 +27,13 @@ export function statementMessage(o: { customer: string; business: string; owes: 
   ].join('\n');
 }
 
+const FILLER = /^(?:please|pls|plz|now|today|again|thanks?|thank you|ok|okay|abeg|weekly|week|this week|last week|report|pdf|me|my|our)[\s.!?]*$/i;
+
 /** "BALANCE Mama Tunde", "balance of mama tunde", "statement for Mama Tunde". null = not this command. */
 export function parseBalanceCommand(text: string): { name: string } | null {
   const m = text.trim().match(/^(?:balance|statement)\s+(?:of\s+|for\s+)?(.{2,60})$/i);
   // Names only: a digit means it is a sentence about money ("balance 5000 from Ada"), which belongs to the normal router.
-  return m && !/\d|₦/.test(m[1]!) ? { name: m[1]!.trim() } : null;
+  // Filler is not a name either: "STATEMENT please" / "statement now" is someone asking for the weekly statement, not for a customer called "please".
+  if (!m || /\d|₦/.test(m[1]!) || FILLER.test(m[1]!.trim())) return null;
+  return { name: m[1]!.trim() };
 }
