@@ -1,0 +1,2 @@
+# SQL files are pasted into the Supabase editor: keep Unix line endings so function bodies are byte-identical everywhere.
+*.sql text eol=lf
