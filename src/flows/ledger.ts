@@ -1,6 +1,6 @@
 import { BOOST_PACKS, PLANS, PRICES_NGN } from '../config/plans.js';
 import {
-  confirmBatch, consumeQuota, createPendingBatch, db, findBankSessionReuse, getBatchRows, getProduct, isInServiceWindow,
+  confirmBatch, consumeQuota, createPendingBatch, db, findBankSessionReuse, getBatchRows, getProduct,
   refundQuota, undoBatch, updateBusiness,
   type Actor, type PayMethod, type SourceChannel, type TxnDraft, type TxnRow,
 } from '../db/supabase.js';
@@ -12,6 +12,8 @@ import { cleanDetail } from '../lib/quote.js';
 import { todayLine } from './insights.js';
 import { moneyBack, moneyBackLine } from './moneyBack.js';
 import { creditWarning } from './creditWarning.js';
+import { can, ownerOnlyReply, txCapability } from '../lib/permissions.js';
+import { notifyOwner } from './staffNotices.js';
 import { watDayLabel } from '../lib/money.js';
 
 export const BTN = {
@@ -73,19 +75,31 @@ export const countsTowardTxQuota = (source: SourceChannel): boolean =>
 export const MAX_LINES_PER_MESSAGE = 25;
 
 /** Step 1 of HITL: parse → pending batch → one reply with summary + [Confirm] [Edit]. */
+/**
+ * May this person act on this batch of entries? It must belong to their business, and a staff member may only touch entries THEY logged
+ * (the owner may touch any entry of their own business). Used by confirm, undo, discard, edit and receipts.
+ */
+export function canTouchBatch(actor: Pick<Actor, 'business' | 'user' | 'isStaff'>, rows: { business_id: string; logged_by_user_id?: string | null }[]): boolean {
+  if (!rows.length || rows.some((r) => r.business_id !== actor.business.id)) return false;
+  return !actor.isStaff || rows.every((r) => r.logged_by_user_id === actor.user.id);
+}
+
 export async function proposeBatch(
   actor: Actor, source: SourceChannel, drafts: TxnDraft[], opts: { clarification?: string; prefix?: string; occurredAt?: string } = {},
 ): Promise<Reply> {
   const r = reply(actor.phone);
   // Pre-check only (no charge yet): don't walk a user through Confirm just to block them at the end.
   // The atomic charge happens at confirmation, in confirmAndRespond.
+  // Staff may record sales and customer payments. Expenses and restock need the owner's switch (checked here too, in case a new route reaches this function).
+  const refused = drafts.map((d) => txCapability(d.tx_type)).find((c) => !can(actor, c));
+  if (refused) return ownerOnlyReply(actor, refused);
   const cap = PLANS[actor.business.subscription_tier].tx_logged_this_month;
   if (countsTowardTxQuota(source) && cap >= 0 && actor.business.tx_logged_this_month >= cap) return quotaReply(actor, 'tx_logged_this_month');
 
   const { batchId } = await createPendingBatch(actor, source, drafts, opts.occurredAt);
   r.text(opts.prefix, drafts.length > 1 ? `I got ${drafts.length} entries:` : 'I got:', ...drafts.map(draftLine));
   if (opts.occurredAt) r.text(`🕒 Dated *${watDayLabel(opts.occurredAt)}*, when you sent it.`);
-  const credit = await creditWarning(actor.business.id, drafts).catch(() => null);
+  const credit = await creditWarning(actor.business.id, drafts, { amounts: can(actor, 'view_debtors') }).catch(() => null);
   if (credit) r.text('', credit);
   if (opts.clarification) r.text('', `⚠️ ${opts.clarification} Tap Edit to fix.`);
   r.text('', '_Reply UNDO within 5 min to reverse._')
@@ -132,13 +146,17 @@ export const hasUnnamedSale = (rows: { tx_type: string; customer_id: string | nu
 
 export async function confirmAndRespond(actor: Actor, batchId: string, askCostOnce?: (productId: string) => Promise<boolean>, nameTipOnce?: () => Promise<boolean>): Promise<Reply> {
   const before = await getBatchRows(batchId);
-  if (!before.length || before[0]!.business_id !== actor.business.id) return reply(actor.phone).text('That entry has expired. Send it again.');
+  if (!canTouchBatch(actor, before)) return reply(actor.phone).text('That entry has expired. Send it again.');
+  // A pending entry made while the owner's switch was on must not be confirmed after it was switched off.
+  const notAllowed = before.map((t) => txCapability(t.tx_type)).find((c) => !can(actor, c));
+  if (notAllowed) { await undoBatch(batchId); return ownerOnlyReply(actor, notAllowed); }
   if (before.every((t) => t.status !== 'pending_confirm')) {
     return reply(actor.phone).text(before[0]!.status === 'confirmed' ? 'Already saved ✅' : 'That entry was cancelled.');
   }
 
   // Inflation Shield: capture old prices BEFORE confirm_batch overwrites cost_price_ngn.
-  const shield = await marginShieldCandidate(actor, before);
+  // Cost prices and margins are owner-only: staff are never shown the Inflation Shield, so it is not even computed for them.
+  const shield = can(actor, 'view_cost_prices') ? await marginShieldCandidate(actor, before) : null;
   const stockBefore = await stockSnapshot(before); // for the low-stock warning
 
   // Charge exactly 1 unit per confirmed message (atomic cap check in SQL). Over the cap → discard the pending entry.
@@ -161,7 +179,9 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   const rows = await getBatchRows(batchId);
   const r = reply(actor.phone);
 
-  r.text(`✅ Saved ${rows.length > 1 ? `${rows.length} entries` : ''}`.trim(), await todayLine(actor.business.id));
+  // The owner sees the day's totals after every entry. Staff get only a confirmation of THEIR entry: no sales, spending or profit of the business.
+  if (can(actor, 'view_business_totals')) r.text(`✅ Saved ${rows.length > 1 ? `${rows.length} entries` : ''}`.trim(), await todayLine(actor.business.id));
+  else r.text(`✅ Saved ${rows.length > 1 ? `${rows.length} entries` : ''}`.trim(), ...rows.map((t) => `• ${t.description}: ${ngn(Number(t.total_amount_ngn))}`));
 
   // Very first entry ever: celebrate and point at the next step (keeps new owners from stalling after one try).
   if (actor.business.tx_logged_this_month === 0 && metered && !actor.isStaff && Date.now() - new Date(actor.business.created_at ?? Date.now()).getTime() < 3 * 86_400_000) {
@@ -170,7 +190,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
 
   // The moment that sells the app: money owed to them just came in.
   const collected = rows.filter((t) => t.tx_type === 'debt_repayment').reduce((a, t) => a + Number(t.amount_paid_ngn), 0);
-  if (collected > 0) {
+  if (collected > 0 && can(actor, 'view_business_totals')) {      // owner only: "money Unbarmore got back" is an all-time business total
     const mbLine = await moneyBack(actor.business).then(moneyBackLine).catch(() => null);
     r.text('', `🎉 ${ngn(collected)} collected from your customers.`, ...(mbLine ? [mbLine] : []));
   }
@@ -181,7 +201,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   if (lows.length) r.text('', ...lows);
 
   // Profit needs the cost price. Ask (rarely) for items sold without one.
-  if (askCostOnce) {
+  if (askCostOnce && can(actor, 'view_cost_prices')) {      // staff are never asked for, or told about, cost prices
     const unknown: string[] = [];
     for (const [id, p] of stockAfter) if (p.cost <= 0 && (await askCostOnce(id).catch(() => false))) unknown.push(p.name);
     if (unknown.length) {
@@ -214,7 +234,9 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   }
 
   // Fire-and-forget side effects (never block or duplicate the user's reply).
-  void afterConfirm(actor, rows).catch(() => undefined);
+  // For staff the owner notice is awaited (it is the audit trail); for owners it stays fire-and-forget.
+  if (actor.isStaff) await afterConfirm(actor, rows).catch(() => undefined);
+  else void afterConfirm(actor, rows).catch(() => undefined);
   return r;
 }
 
@@ -222,16 +244,8 @@ async function afterConfirm(actor: Actor, rows: (TxnRow & { customers: { name: s
   if (actor.business.google_sheet_id && PLANS[actor.business.subscription_tier].sheetsSync) {
     await appendLedgerRows(actor.business.google_sheet_id, rows, actor.user.full_name).catch(() => undefined);
   }
-  // Growth staff audit: free only if the owner is inside their 24h window; otherwise it lands in the 9 PM EOD audit.
-  if (actor.isStaff && (await isInServiceWindow(actor.business.owner_phone))) {
-    const sales = rows.filter((t) => t.tx_type === 'sale' || t.tx_type === 'debt_repayment');
-    if (sales.length) {
-      await reply(actor.business.owner_phone)
-        .text(`👤 ${actor.user.full_name} logged:`, ...sales.map((s) => `• ${s.description} — ${ngn(s.total_amount_ngn)} (paid ${ngn(s.amount_paid_ngn)} ${s.payment_method ?? ''})`))
-        .send()
-        .catch(() => undefined);
-    }
-  }
+  // Staff audit: tell the owner who recorded what, how much, and when. Held for the owner's next message if the free window is closed.
+  if (actor.isStaff && rows.length) await notifyOwner(actor, 'recorded', rows);
 }
 
 interface ShieldInfo { productId: string; name: string; oldCost: number; newCost: number; oldSell: number; suggested: number; pct: number; lossPerUnit: number }
@@ -257,12 +271,20 @@ async function marginShieldCandidate(actor: Actor, rows: TxnRow[]): Promise<Shie
   return best;
 }
 
+/**
+ * Owner taps "Update to ₦X" on an Inflation Shield message. OWNER ONLY (it changes a selling price), and the product is looked up AND updated
+ * only inside the actor's own business, so a button id naming another shop's product does nothing.
+ */
 export async function acceptMarginShield(actor: Actor, productId: string, newPrice: number): Promise<Reply> {
-  const p = await getProduct(productId);
+  if (!can(actor, 'accept_margin_shield')) return ownerOnlyReply(actor, 'accept_margin_shield');
+  const expired = () => reply(actor.phone).text('That price suggestion has expired.');
+  if (!Number.isFinite(newPrice) || newPrice <= 0 || newPrice > 1_000_000_000) return expired();
+  const { data: p } = await db.from('products').select('id, name, selling_price_ngn, stock_qty').eq('id', productId).eq('business_id', actor.business.id).maybeSingle();
+  if (!p) return expired();
   const oldSell = Number(p.selling_price_ngn);
   const stock = Math.max(0, Number(p.stock_qty));
   const recovered = Math.max(0, (newPrice - oldSell) * stock);
-  await db.from('products').update({ selling_price_ngn: newPrice, updated_at: new Date().toISOString() }).eq('id', productId);
+  await db.from('products').update({ selling_price_ngn: newPrice, updated_at: new Date().toISOString() }).eq('id', productId).eq('business_id', actor.business.id);
   const total = Number(actor.business.total_value_recovered_ngn) + recovered;
   await updateBusiness(actor.business.id, { total_value_recovered_ngn: total });
   return reply(actor.phone).text(
@@ -276,18 +298,23 @@ export async function undoAndRespond(actor: Actor, batchId: string | null): Prom
   const none = r.text('Nothing to undo — UNDO works within 5 minutes of saving.');
   if (!batchId) return none;
   const rows = await getBatchRows(batchId);
-  if (!rows.length || rows[0]!.business_id !== actor.business.id) return none;
+  if (!canTouchBatch(actor, rows)) return none;        // another shop's entry, or (for staff) an entry somebody else logged
   const wasConfirmed = rows.some((t) => t.status === 'confirmed');
   if (!(await undoBatch(batchId))) return none;
   // An undone message is no longer a confirmed message → give the unit back.
   if (wasConfirmed && countsTowardTxQuota(rows[0]!.source_channel)) await refundQuota(actor.business.id, 'tx_logged_this_month', 1);
-  return r.text('↩️ Reversed. Nothing from that entry is counted.', await todayLine(actor.business.id));
+  // Every staff undo is reported to the owner (otherwise "log it, let the alert go out, undo it" would hide a sale). Awaited: it is the audit trail.
+  if (actor.isStaff) await notifyOwner(actor, 'UNDID an entry', rows);
+  // Business-wide totals are for the owner; staff just hear that their entry was reversed.
+  return can(actor, 'view_business_totals')
+    ? r.text('↩️ Reversed. Nothing from that entry is counted.', await todayLine(actor.business.id))
+    : r.text('↩️ Reversed. Nothing from that entry is counted. The owner has been told.');
 }
 
 /** "Ignore" on a pending entry (e.g. a flagged bank alert). Ownership-checked; nothing was charged yet. */
 export async function discardPending(actor: Actor, batchId: string): Promise<Reply> {
   const rows = await getBatchRows(batchId);
-  if (rows.length && rows[0]!.business_id === actor.business.id) await undoBatch(batchId);
+  if (canTouchBatch(actor, rows)) await undoBatch(batchId);
   return reply(actor.phone).text('❌ Ignored. Nothing was recorded.');
 }
 

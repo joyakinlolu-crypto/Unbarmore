@@ -2,6 +2,7 @@ import { db, type Actor } from '../db/supabase.js';
 import { ngn } from '../lib/money.js';
 import { promiseLabel } from '../lib/debtReminders.js';
 import { reply, type Reply } from '../services/whatsapp.js';
+import { can, ownerOnlyReply } from '../lib/permissions.js';
 
 const likeSafe = (s: string) => s.replace(/[%_\\,()]/g, ' ').trim();
 
@@ -11,6 +12,7 @@ const likeSafe = (s: string) => s.replace(/[%_\\,()]/g, ' ').trim();
  * so ordinary sentences ("the gele guy pays tomorrow") fall through to the normal router instead of being swallowed.
  */
 export async function recordPromise(actor: Actor, nameRaw: string, dateYmd: string): Promise<Reply | null> {
+  if (!can(actor, 'set_promise_date')) return ownerOnlyReply(actor, 'set_promise_date');   // it changes a debtor's record and echoes their debt
   const name = likeSafe(nameRaw);
   if (name.length < 2) return null;
   const { data } = await db.from('customers').select('id, name, outstanding_debt_ngn')

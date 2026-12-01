@@ -3,11 +3,28 @@ import { ngn } from '../lib/money.js';
 import { waLink } from '../lib/waLink.js';
 import { statementMessage, type StatementLine } from '../lib/balanceStatement.js';
 import { reply, type Reply } from '../services/whatsapp.js';
+import { can } from '../lib/permissions.js';
 
 const likeSafe = (s: string) => s.replace(/[%_\\,()]/g, ' ').trim();
 
-/** BALANCE Mama Tunde → what she owes + a tap-to-send statement for her own chat. */
+/**
+ * The ONLY customer-debt answer staff may get: yes or no for one named customer. Never the amount, how long, a history, a list or a statement.
+ * (It reads the balance to decide yes/no but nothing numeric leaves this function.)
+ */
+export async function customerHasBalanceText(businessId: string, nameRaw: string): Promise<string> {
+  const name = likeSafe(nameRaw);
+  if (name.length < 2) return 'Tell me the customer\'s name, like: _does Mama Tunde owe?_';
+  const { data } = await db.from('customers').select('name, outstanding_debt_ngn').eq('business_id', businessId).ilike('name', `%${name}%`).limit(5);
+  const rows = (data ?? []) as { name: string; outstanding_debt_ngn: number }[];
+  if (!rows.length) return `I have no customer called "${nameRaw.slice(0, 40)}" yet.`;
+  const owes = (r: { outstanding_debt_ngn: number }) => Number(r.outstanding_debt_ngn) > 0;
+  if (rows.length === 1) return owes(rows[0]!) ? `Yes, ${rows[0]!.name} has an outstanding balance. Please confirm with the owner before proceeding.` : `No outstanding balance is recorded for ${rows[0]!.name}.`;
+  return ['Which one? I found:', ...rows.map((r) => `• ${r.name}: ${owes(r) ? 'has an outstanding balance' : 'no outstanding balance'}`), 'Please confirm with the owner before proceeding.'].join('\n');
+}
+
+/** BALANCE Mama Tunde → what she owes + a tap-to-send statement for her own chat. Staff get only the yes/no. */
 export async function balanceReply(actor: Actor, nameRaw: string): Promise<Reply> {
+  if (!can(actor, 'customer_balance')) return reply(actor.phone).text(await customerHasBalanceText(actor.business.id, nameRaw));
   const name = likeSafe(nameRaw);
   const { data } = await db.from('customers').select('id, name, phone_number, outstanding_debt_ngn')
     .eq('business_id', actor.business.id).ilike('name', `%${name}%`).limit(5);

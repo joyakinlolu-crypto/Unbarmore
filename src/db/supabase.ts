@@ -51,6 +51,8 @@ export interface Business {
   pay_details?: string | null;
   /** End of a paid Boost pass (free plan only). Needs migration 019. */
   boost_until?: string | null;
+  /** The OWNER's switch: staff may record expenses and restock. Needs migration 022. Anything but exactly `true` means no. */
+  staff_can_record_expenses_and_restock?: boolean | null;
   /** The channel the shop came from, from a tagged link (Hi #fb). Needs migration 017. */
   signup_source?: string | null;
   /** Locked Growth price for a founding shop, until founding_until. Needs migration 014. */

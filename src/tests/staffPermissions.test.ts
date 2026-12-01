@@ -1,0 +1,615 @@
+/**
+ * STAFF PERMISSIONS: proven through the REAL router (`handle`) and the REAL flows, with a recording fake of the database.
+ * Nothing here checks "does can() return X"; each test sends a WhatsApp message or button tap as a staff member or an owner and checks
+ *   1. what came back,
+ *   2. that no data was read or changed when staff were refused (the fake database records every table, RPC and write),
+ *   3. what the owner was told.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  Object.assign(process.env, {
+    SUPABASE_URL: 'http://x.co', SUPABASE_SERVICE_ROLE_KEY: 'x', WHATSAPP_ACCESS_TOKEN: 'x', WHATSAPP_PHONE_NUMBER_ID: 'x',
+    WHATSAPP_DISPLAY_NUMBER: '2348000000000', WHATSAPP_APP_SECRET: 's', WHATSAPP_VERIFY_TOKEN: 'verify-token-123', GEMINI_API_KEY: 'x',
+    REDIS_URL: 'redis://localhost:6379',
+  });
+});
+
+type Entry = { k: 'from' | 'rpc' | 'write'; name: string; op?: string; args?: unknown; eq?: Record<string, unknown> };
+const h = vi.hoisted(() => {
+  const state = {
+    tables: {} as Record<string, Record<string, unknown>[]>,
+    rpcs: {} as Record<string, unknown>,
+    log: [] as Entry[],
+    fetches: [] as { to: string; body: string }[],
+    redis: new Map<string, unknown>(),
+    brain: null as unknown,
+    routeCalls: [] as { business: { owing?: string[] } }[],
+  };
+  function chain(table: string) {
+    const eq: Record<string, unknown> = {};
+    let op = 'select'; let payload: unknown;
+    const run = (single: boolean) => {
+      if (op !== 'select') state.log.push({ k: 'write', name: table, op, args: payload, eq: { ...eq } });
+      const rows = (state.tables[table] ?? []).filter((r) => Object.entries(eq).every(([c, v]) => !(c in r) || r[c] === v));
+      return { data: single ? (rows[0] ?? null) : rows, error: null, count: rows.length };
+    };
+    const p: any = new Proxy({}, {
+      get(_t, prop: string) {
+        if (prop === 'then') return (res: any, rej: any) => Promise.resolve(run(false)).then(res, rej);
+        if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve(run(true));
+        if (prop === 'eq') return (c: string, v: unknown) => { eq[c] = v; return p; };
+        if (['update', 'insert', 'upsert', 'delete'].includes(prop)) return (a: unknown) => { op = prop; payload = a; return p; };
+        return () => p;
+      },
+    });
+    return p;
+  }
+  const storage = { from: () => ({
+    upload: async () => ({ error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.example/x' }, error: null }),
+    download: async () => ({ data: new Blob([new Uint8Array([1])]), error: null }), list: async () => ({ data: [], error: null }), remove: async () => ({ error: null }),
+  }) };
+  const client = {
+    from: (t: string) => { state.log.push({ k: 'from', name: t }); return chain(t); },
+    rpc: (name: string, args: unknown) => { state.log.push({ k: 'rpc', name, args }); return Promise.resolve({ data: state.rpcs[name] ?? null, error: null }); },
+    storage,
+  };
+  class FakeRedis {
+    on() { return this; }
+    async get(k: string) { return (state.redis.get(k) as string | undefined) ?? null; }
+    async set(k: string, v: unknown, ...a: unknown[]) { if (a.includes('NX') && state.redis.has(k)) return null; state.redis.set(k, String(v)); return 'OK'; }
+    async getdel(k: string) { const v = state.redis.get(k) ?? null; state.redis.delete(k); return v; }
+    async del(...ks: string[]) { ks.forEach((k) => state.redis.delete(k)); return ks.length; }
+    async incr(k: string) { const n = Number(state.redis.get(k) ?? 0) + 1; state.redis.set(k, n); return n; }
+    async expire() { return 1; } async pexpire() { return 1; }
+    async lpush(k: string, ...v: string[]) { const l = (state.redis.get(k) as string[] | undefined) ?? []; l.unshift(...v); state.redis.set(k, l); return l.length; }
+    async rpush(k: string, ...v: string[]) { const l = (state.redis.get(k) as string[] | undefined) ?? []; l.push(...v); state.redis.set(k, l); return l.length; }
+    async ltrim() { return 'OK'; }
+    async lrange(k: string) { return [...((state.redis.get(k) as string[] | undefined) ?? [])]; }
+    multi() { const m: any = { rpush: () => m, pexpire: () => m, lrange: () => m, del: () => m, exec: async () => [] }; return m; }
+  }
+  return { state, client, FakeRedis };
+});
+
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => h.client }));
+vi.mock('ioredis', () => ({ Redis: h.FakeRedis }));
+vi.mock('bullmq', () => ({
+  Queue: class { add = vi.fn(async () => undefined); getJobCounts = vi.fn(async () => ({ waiting: 0, active: 0 })); getJob = vi.fn(async () => undefined); upsertJobScheduler = vi.fn(); },
+  Worker: class { on() { return this; } close() { return Promise.resolve(); } },
+  DelayedError: class DelayedError extends Error {},
+}));
+vi.mock('../services/googleSheets.js', () => ({ appendLedgerRows: async () => undefined, connectSheet: async () => true, extractSheetId: (t: string) => (/docs\.google\.com/.test(t) ? 'sheet1' : null), SHEETS_SERVICE_EMAIL: 'sheets@example.com' }));
+vi.mock('../services/geminiBrain.js', async (orig) => {
+  const real = await orig<typeof import('../services/geminiBrain.js')>();
+  return { ...real, routeMessage: vi.fn(async (input: { business: { owing?: string[] } }) => { h.state.routeCalls.push(input); return h.state.brain; }) };
+});
+
+import { handle } from '../workers/messageWorker.js';
+import { can, STAFF_ALLOWED, OWNER_ONLY_TEXT } from '../lib/permissions.js';
+import { acceptMarginShield, canTouchBatch, confirmAndRespond, undoAndRespond } from '../flows/ledger.js';
+import { answerQuery } from '../flows/insights.js';
+import { chaseDebtsReply, statementReply } from '../flows/reports.js';
+import { customerMessagesReply, lapsedReply, myClientsReply } from '../flows/clients.js';
+import { balanceReply } from '../flows/balance.js';
+import { quoteCancel, quoteExtend, quotePaid, quotesListReply } from '../flows/quotes.js';
+import { recordPromise } from '../flows/promises.js';
+import { confirmAction, proposeClients, proposeDebts, proposeProducts, saveCustomerPhone } from '../flows/records.js';
+import { withdrawStart } from '../flows/payouts.js';
+import { QUERY_KINDS } from '../services/geminiBrain.js';
+import { STAFF_CREDIT_WARNING } from '../flows/creditWarning.js';
+import { takeHeldNotices } from '../flows/staffNotices.js';
+
+// ───────────── helpers ─────────────
+const OWNER = '2348000000001', STAFF = '2348000000002', BID = 'b1';
+const NOW = () => new Date().toISOString();
+
+const business = (over: Record<string, unknown> = {}) => ({
+  id: BID, name: 'Bareeju Farms', owner_phone: OWNER, subscription_tier: 'growth_15k', tx_logged_this_month: 0, rc_number: null, logo_url: 'none',
+  total_value_recovered_ngn: 0, google_sheet_id: null, referral_wallet_ngn: 7777, referral_code: 'UNBAR-TEST', studio_theme: 'clean_minimalist',
+  videos_used_this_month: 0, video_credits: 0, created_at: NOW(), trial_ends_at: NOW(), subscription_expires_at: NOW(), pay_details: null, staff_can_record_expenses_and_restock: false,
+  ...over,
+});
+function as(role: 'owner' | 'staff', biz: Record<string, unknown> = {}) {
+  const b = business(biz);
+  const phone = role === 'owner' ? OWNER : STAFF;
+  h.state.tables.business_users = [{ id: role === 'owner' ? 'u-owner' : 'u-staff', business_id: b.id, phone_number: phone, full_name: role === 'owner' ? 'Bareeju' : 'Ngozi', role, is_active: true, businesses: b }];
+  return phone;
+}
+const sessionRow = (phone: string, state = 'IDLE', payload: Record<string, unknown> = {}, lastInbound = NOW()) => ({ phone_number: phone, business_id: BID, current_state: state, pending_payload: payload, last_inbound_at: lastInbound });
+/** Put one person mid-conversation. Both people always have a session row (the owner's decides whether the free 24h window is open). */
+const session = (state = 'IDLE', payload: Record<string, unknown> = {}, phone = STAFF, ownerLastInbound = NOW()) => {
+  const rows = [sessionRow(OWNER, 'IDLE', {}, ownerLastInbound), sessionRow(STAFF)].filter((r) => r.phone_number !== phone);
+  h.state.tables.whatsapp_sessions = [...rows, sessionRow(phone, state, payload, phone === OWNER ? ownerLastInbound : NOW())];
+};
+let seq = 0;
+const text = (from: string, body: string) => ({ from, id: `m${++seq}`, type: 'text', timestamp: String(Math.floor(Date.now() / 1000)), text: { body } }) as never;
+const tap = (from: string, id: string) => ({ from, id: `m${++seq}`, type: 'interactive', timestamp: String(Math.floor(Date.now() / 1000)), interactive: { type: 'button_reply', button_reply: { id, title: 'x' } } }) as never;
+const out = (r: { toPayload(): Record<string, unknown> } | null) => (r ? JSON.stringify(r.toPayload()) : '');
+const say = async (from: string, body: string) => out(await handle(text(from, body), null));
+const press = async (from: string, id: string) => out(await handle(tap(from, id), null));
+
+/** What the database was asked to do. Identity lookups (who is this, what state are they in) are not "data". */
+const IDENTITY = new Set(['business_users', 'whatsapp_sessions']);
+const dataTouches = () => h.state.log.filter((e) => (e.k === 'from' && !IDENTITY.has(e.name)) || e.k === 'rpc' || (e.k === 'write' && !IDENTITY.has(e.name)));
+const touched = (table: string) => h.state.log.some((e) => e.k === 'from' && e.name === table);
+const rpcCalled = (name: string) => h.state.log.some((e) => e.k === 'rpc' && e.name === name);
+const writes = (table?: string) => h.state.log.filter((e) => e.k === 'write' && (!table || e.name === table));
+const sentTo = (to: string) => h.state.fetches.filter((f) => f.to === to).map((f) => f.body).join('\n');
+const brain = (b: Record<string, unknown>) => { h.state.brain = { language: 'english', ...b }; };
+
+const CUSTOMERS = [{ id: 'c1', business_id: BID, name: 'Mama Tunde', phone_number: '2348031234567', outstanding_debt_ngn: 25000, total_spent_ngn: 90000, debt_since: '2026-10-01T00:00:00Z', name_key: 'mama tunde' }];
+const PRODUCTS = [{ id: 'p1', business_id: BID, name: 'Lace', name_key: 'lace', sku_code: 'UNB-7K2', stock_qty: 10, cost_price_ngn: 15000, selling_price_ngn: 20000, last_sold_at: '2026-01-01T00:00:00Z' }];
+
+beforeEach(() => {
+  h.state.tables = {}; h.state.rpcs = {}; h.state.log = []; h.state.fetches = []; h.state.redis.clear(); h.state.brain = null; h.state.routeCalls = [];
+  h.state.rpcs = { consume_quota: true, confirm_batch: 1, undo_batch: true, refund_quota: null, ledger_summary: [{ revenue_ngn: '987654', cash_in_ngn: '500000', expenses_ngn: '100000', restock_ngn: '0', debt_collected_ngn: '40000', net_profit_ngn: '777777', tx_count: '3', cogs_ngn: '10', true_gross_ngn: '1', unpriced_revenue_ngn: '0' }] };
+  session();
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+    const b = JSON.parse(init.body); h.state.fetches.push({ to: b.to, body: init.body });
+    return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'wamid.1' }] }) };
+  }));
+});
+
+// ═════════════════ 1. capabilities (the table itself) ═════════════════
+describe('the staff allowlist', () => {
+  const staff = (flag?: unknown) => ({ isStaff: true, business: { staff_can_record_expenses_and_restock: flag as never } });
+  const owner = { isStaff: false, business: {} };
+  it('every approved staff capability is allowed', () => {
+    for (const c of ['record_sale', 'record_payment', 'create_invoice', 'make_receipt', 'make_flyer', 'make_video', 'draft_sales_reply', 'view_product_price_stock', 'view_dead_stock', 'check_transfer_screenshot', 'undo_own_entry', 'use_help', 'check_customer_has_balance']) expect(can(staff(), c), c).toBe(true);
+    expect(STAFF_ALLOWED.size).toBe(14);
+  });
+  it('unknown, misspelt or future capabilities are refused to staff', () => {
+    for (const c of ['view_profit', 'view_statement', 'something_new', 'RECORD_SALE', '', 'invoice_mark_paid']) expect(can(staff(), c), c).toBe(false);
+  });
+  it('owners keep access', () => { for (const c of ['view_profit', 'view_statement', 'invoice_mark_paid', 'record_expense', 'manage_staff']) expect(can(owner, c)).toBe(true); });
+  it('expenses and restock: refused by default, allowed only on exactly true', () => {
+    for (const flag of [undefined, null, false, 'true', 1, 'yes']) { expect(can(staff(flag), 'record_expense'), String(flag)).toBe(false); expect(can(staff(flag), 'record_restock'), String(flag)).toBe(false); }
+    expect(can(staff(true), 'record_expense')).toBe(true); expect(can(staff(true), 'record_restock')).toBe(true);
+    expect(can({ isStaff: true }, 'record_expense')).toBe(false);   // business missing entirely: deny
+  });
+});
+
+// ═════════════════ 2. typed commands ═════════════════
+const OWNER_ONLY_COMMANDS = [
+  'STATEMENT', 'statement', 'CHASE', 'CHASE PIDGIN', 'chase yoruba', 'WHO DEY OWE ME', 'who dey owe me?', 'MY CLIENTS', 'MY CUSTOMERS', 'CLIENTS', 'WIN BACK', 'WINBACK', 'THANK', 'VIP',
+  'INVOICES', 'QUOTES', 'INV-014 PAID', 'INV-014 PAID CASH', 'INV-014 EXTEND 3', 'INV-014 CANCEL', 'REFER', 'WALLET', 'REFERRAL', 'WITHDRAW', 'CASH OUT', 'USE CREDIT', 'KEEP CASH',
+  'THEME', 'RC 123456', 'ADD STAFF 08031234567 Ngozi', 'SHEET', 'RENAME BUSINESS Ada Fabrics', 'LOGO', 'MAKE LOGO', 'MY NUMBER 08031234567', 'BUY VIDEOS', 'REMINDERS OFF', 'STOP',
+  'PLANS', 'UPGRADE', 'STARTER', 'BOOST', 'I HAVE PAID', 'DASHBOARD', 'LOGIN', 'CLOSE', 'COUNT 85000', 'SET ASIDE 40 20 40', 'Femi will pay Friday', 'START', 'DELETE MY DATA',
+  'STAFF EXPENSES ON', 'STAFF EXPENSES OFF', 'STAFF EXPENSES', 'MY ACCOUNT GTBank 0123456789 Ada Fabrics',
+];
+describe('typed commands: staff are refused BEFORE any data is read or changed', () => {
+  it.each(OWNER_ONLY_COMMANDS)('%s', async (cmd) => {
+    const reply = await say(as('staff'), cmd);
+    expect(reply).toMatch(/owner/i);
+    expect(dataTouches(), JSON.stringify(dataTouches())).toEqual([]);
+    expect(writes().filter((w) => !IDENTITY.has(w.name))).toEqual([]);
+  });
+});
+
+describe('typed commands: owners keep them (the same words reach the real data path)', () => {
+  it.each(['WHO DEY OWE ME', 'MY CLIENTS', 'WIN BACK', 'INVOICES', 'CHASE', 'BALANCE Mama Tunde', 'REFER'])('%s', async (cmd) => {
+    h.state.tables.customers = CUSTOMERS;
+    const phone = as('owner');
+    const r = await handle(text(phone, cmd), null).then((x) => out(x), (e) => `threw:${String(e).slice(0, 80)}`);
+    expect(r).not.toContain(OWNER_ONLY_TEXT);
+    expect(dataTouches().length).toBeGreaterThan(0);
+  });
+  it('the owner can read the staff-expenses switch and change it, and only their own business row is written', async () => {
+    const phone = as('owner');
+    expect(await say(phone, 'STAFF EXPENSES')).toContain('can NOT');
+    expect(await say(phone, 'STAFF EXPENSES ON')).toContain('can now record');
+    const w = writes('businesses');
+    expect(w).toHaveLength(1);
+    expect(w[0]!.args).toMatchObject({ staff_can_record_expenses_and_restock: true });
+    expect(w[0]!.eq).toMatchObject({ id: BID });
+  });
+});
+
+describe('what staff CAN still do by typing', () => {
+  it('see a product card (price and stock, never cost)', async () => {
+    h.state.tables.products = PRODUCTS;
+    const r = await say(as('staff'), 'UNB-7K2');
+    expect(r).toContain('Lace'); expect(r).toContain('20,000'); expect(r).not.toContain('15,000');
+  });
+  it('help, menu and flyer guidance', async () => {
+    const staff = as('staff');
+    for (const c of ['MENU', 'FLYER', 'SUPPORT']) expect(await say(staff, c), c).not.toContain(OWNER_ONLY_TEXT);
+  });
+  it('BALANCE gives staff a plain yes/no, never the amount or a statement link', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    const r = await say(as('staff'), 'BALANCE Mama Tunde');
+    expect(r).toContain('outstanding balance'); expect(r).not.toMatch(/25,?000|₦|wa\.me|statement/i);
+  });
+});
+
+// ═════════════════ 3. buttons ═════════════════
+const OWNER_ONLY_BUTTONS = [
+  'BTN_EXPORT_PDF', 'BTN_CHASE_DEBT', 'WINBACK', 'QPAID:q1', 'QPM:q1:cash:100', 'QEXT:q1', 'QCAN:q1', 'MSA:p1:99999', 'PAY:starter_5k:monthly', 'PLANS', 'BOOST1', 'BOOST2', 'BUYV1', 'BUYV3',
+  'WITHDRAW', 'PAYOUT', 'THEME:luxury_boutique', 'ACTOK:tk1', 'ACTNO:tk1', 'ACTUNDO:tk1', 'DASHLINK', 'LOGO:ask', 'LOGOC:1', 'PAIN_OWE', 'PAIN_PROFIT', 'ONB_SKIP', 'REFY:b2', 'SOMETHING_NEW:1',
+];
+describe('buttons: every callback is checked like its command', () => {
+  it.each(OWNER_ONLY_BUTTONS)('%s is refused to staff and touches nothing', async (id) => {
+    const r = await press(as('staff'), id);
+    expect(r).toMatch(/owner/i);
+    expect(dataTouches()).toEqual([]);
+    expect(writes().filter((w) => !IDENTITY.has(w.name))).toEqual([]);
+  });
+  it('an unknown button is refused to staff (default-deny) but handled normally for the owner', async () => {
+    expect(await press(as('staff'), 'MYSTERY:1')).toContain(OWNER_ONLY_TEXT);
+    expect(await press(as('owner'), 'MYSTERY:1')).toContain('expired');
+  });
+  it('help buttons still work for staff', async () => { expect(await press(as('staff'), 'HELP:more')).not.toContain(OWNER_ONLY_TEXT); });
+});
+
+// ═════════════════ 4. AI intents ═════════════════
+const bizOf = (r: string) => r;
+describe('AI intents: the model proposes, the code decides', () => {
+  const REFUSED: [string, Record<string, unknown>][] = [
+    ['RECORD_DEBTS', { intent: 'RECORD_DEBTS', debts: [{ name: 'Femi', amount_ngn: 14000 }] }],
+    ['SET_PRODUCTS', { intent: 'SET_PRODUCTS', products: [{ name: 'Lace', cost_price_ngn: 1, selling_price_ngn: 2 }] }],
+    ['UPDATE_CUSTOMER', { intent: 'UPDATE_CUSTOMER', customer_update: { name: 'Mama Tunde', phone: '08031234567' } }],
+    ['RECORD_CLIENTS', { intent: 'RECORD_CLIENTS', clients: [{ name: 'Femi', phone: '08031234567' }] }],
+    ['CUSTOMER_OUTREACH winback', { intent: 'CUSTOMER_OUTREACH', outreach: 'winback' }],
+    ['CUSTOMER_OUTREACH thank', { intent: 'CUSTOMER_OUTREACH', outreach: 'thank_top' }],
+    ['CHASE_DEBTS', { intent: 'CHASE_DEBTS' }],
+    ['SAVE_LOGO', { intent: 'SAVE_LOGO' }],
+    ['a brand-new intent the table does not know', { intent: 'BRAND_NEW_INTENT' }],
+    ...(['profit', 'cash_today', 'debtors', 'top_products', 'top_customers', 'customers', 'lapsed_customers', 'expenses_by_category'] as const)
+      .map((kind): [string, Record<string, unknown>] => [`QUERY_BUSINESS ${kind}`, { intent: 'QUERY_BUSINESS', query: { kind } }]),
+    ['QUERY_BUSINESS with an unknown kind', { intent: 'QUERY_BUSINESS', query: { kind: 'secrets' } }],
+    ['LOG_TRANSACTION expense', { intent: 'LOG_TRANSACTION', transactions: [{ type: 'expense', quantity: 1, amount_ngn: 5000, amount_paid_ngn: 5000, payment_method: 'cash', item_name: null, category: 'Fuel/Diesel' }] }],
+    ['LOG_TRANSACTION restock', { intent: 'LOG_TRANSACTION', transactions: [{ type: 'restock', quantity: 10, amount_ngn: 50000, amount_paid_ngn: 50000, payment_method: 'cash', item_name: 'Lace' }] }],
+    ['LOG_TRANSACTION sale + expense in ONE message', { intent: 'LOG_TRANSACTION', transactions: [
+      { type: 'sale', quantity: 1, amount_ngn: 5000, amount_paid_ngn: 5000, payment_method: 'cash' }, { type: 'expense', quantity: 1, amount_ngn: 2000, amount_paid_ngn: 2000, payment_method: 'cash' }] }],
+  ];
+  it.each(REFUSED)('staff: %s is refused, nothing is read or written', async (_name, result) => {
+    brain(result);
+    const r = await say(as('staff'), 'some words the model will interpret');
+    expect(r).toMatch(/owner/i);
+    expect(touched('customers'), 'customers table').toBe(false);
+    expect(touched('transactions'), 'transactions table').toBe(false);
+    for (const rpc of ['ledger_summary', 'expenses_by_category', 'top_products']) expect(rpcCalled(rpc), rpc).toBe(false);
+    expect(writes().filter((w) => !IDENTITY.has(w.name))).toEqual([]);
+  });
+
+  it('every QUERY_BUSINESS kind is accounted for (a new kind would need a decision)', () => {
+    expect([...QUERY_KINDS].sort()).toEqual(['cash_today', 'customers', 'dead_stock', 'debtors', 'expenses_by_category', 'lapsed_customers', 'profit', 'stock_level', 'top_customers', 'top_products']);
+  });
+
+  it('staff: stock_level and dead_stock are allowed', async () => {
+    h.state.tables.products = PRODUCTS;
+    for (const kind of ['stock_level', 'dead_stock']) {
+      brain({ intent: 'QUERY_BUSINESS', query: { kind } });
+      expect(await say(as('staff'), 'how much lace is left'), kind).not.toContain(OWNER_ONLY_TEXT);
+    }
+  });
+  it('staff asking about ONE customer gets only yes/no, no amount', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    brain({ intent: 'QUERY_BUSINESS', query: { kind: 'debtors', customer_name: 'Mama Tunde' } });
+    const r = await say(as('staff'), 'does Mama Tunde owe');
+    expect(r).toContain('outstanding balance'); expect(r).not.toMatch(/25,?000|₦|days/i);
+  });
+  it('staff: ordinary intents are allowed', async () => {
+    for (const intent of ['DRAFT_SALES_REPLY', 'CREATE_VIDEO_SCRIPT', 'BUSINESS_ADVICE', 'HELP', 'OFF_TOPIC', 'ACKNOWLEDGE', 'CORRECT_LAST', 'NOT_SUPPORTED', 'UNDO_LAST']) {
+      brain({ intent, reply_text: 'ok', sales_reply: { scripts: ['hi'] }, video_request: {} });
+      const staff = as('staff');
+      expect(await say(staff, 'hello there friend'), intent).not.toContain(OWNER_ONLY_TEXT);
+    }
+  });
+  it('owner: the same intents reach their data', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    brain({ intent: 'QUERY_BUSINESS', query: { kind: 'debtors' } });
+    const r = await say(as('owner'), 'who owes me');
+    expect(r).not.toContain(OWNER_ONLY_TEXT); expect(r).toContain('25,000');
+    brain({ intent: 'QUERY_BUSINESS', query: { kind: 'profit' } });
+    await say(as('owner'), 'my profit'); expect(rpcCalled('ledger_summary')).toBe(true);
+  });
+  it('the model is given NO debtor list for staff (and the customers table is never read for them)', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    brain({ intent: 'BUSINESS_ADVICE', reply_text: 'Try a promo.' });
+    await say(as('staff'), 'how can I sell more');
+    expect(h.state.routeCalls.at(-1)!.business.owing).toEqual([]);
+    expect(touched('customers')).toBe(false);
+    h.state.log = [];
+    await say(as('owner'), 'how can I sell more');
+    expect(h.state.routeCalls.at(-1)!.business.owing).toEqual(['Mama Tunde ₦25,000']);
+  });
+  it('advice for staff does not point them at the owner dashboard', async () => {
+    brain({ intent: 'BUSINESS_ADVICE', reply_text: 'Try a promo.' });
+    expect(await say(as('staff'), 'how can I sell more')).not.toContain('advisor');
+  });
+});
+
+// ═════════════════ 5. pending states ═════════════════
+describe('pending conversation states', () => {
+  it.each(['AWAITING_SHEET_LINK', 'AWAITING_PAYOUT_DETAILS', 'ONBOARDING_REFERRAL', 'SOME_FUTURE_STATE'])('staff stuck in %s are refused and the state is cleared', async (state) => {
+    session(state, { at: Date.now() });
+    const r = await say(as('staff'), 'https://docs.google.com/spreadsheets/d/abc/edit');
+    expect(r).toMatch(/owner/i);
+    expect(dataTouches()).toEqual([]);
+    expect(writes('businesses')).toEqual([]);
+    expect(writes('whatsapp_sessions').some((w) => (w.args as { current_state?: string }).current_state === 'IDLE')).toBe(true);
+  });
+  it('the same state still works for the owner', async () => {
+    session('AWAITING_SHEET_LINK', {}, OWNER);
+    expect(await say(as('owner'), 'not a link')).toContain('Paste the full Google Sheet link');
+  });
+  it('a flyer in progress is fine for staff', async () => {
+    session('AWAITING_FLYER_INFO', { path: 'p.jpg' });
+    expect(await say(as('staff'), 'cancel')).toContain('cancelled');
+  });
+});
+
+// ═════════════════ 6. defence in depth: the data functions refuse by themselves ═════════════════
+describe('the sensitive functions enforce permissions themselves (a new route cannot bypass them)', () => {
+  const staffActor = () => { as('staff'); return { phone: STAFF, isStaff: true, user: { id: 'u-staff', full_name: 'Ngozi' }, business: business() } as never; };
+  const kv = { set: vi.fn(), getdel: vi.fn(), get: vi.fn(), del: vi.fn() } as never;
+  const calls: [string, (a: never) => Promise<unknown>][] = [
+    ['statementReply', (a) => statementReply(a)],
+    ['chaseDebtsReply', (a) => chaseDebtsReply(a)],
+    ['customerMessagesReply winback', (a) => customerMessagesReply(a, 'winback')],
+    ['customerMessagesReply thank', (a) => customerMessagesReply(a, 'thank_top')],
+    ['myClientsReply', (a) => myClientsReply(a)],
+    ['lapsedReply', (a) => lapsedReply(a)],
+    ['quotesListReply', (a) => quotesListReply(a)],
+    ['quotePaid', (a) => quotePaid(a, { no: 14 }, 'cash')],
+    ['quoteExtend', (a) => quoteExtend(a, { no: 14 }, 3)],
+    ['quoteCancel', (a) => quoteCancel(a, { no: 14 })],
+    ['recordPromise', (a) => recordPromise(a, 'Femi', '2026-12-20')],
+    ['proposeDebts', (a) => proposeDebts(a, kv, [{ name: 'Femi', amount_ngn: 1000 }] as never)],
+    ['proposeProducts', (a) => proposeProducts(a, kv, [{ name: 'Lace', selling_price_ngn: 9 }] as never)],
+    ['proposeClients', (a) => proposeClients(a, kv, [{ name: 'Femi' }] as never)],
+    ['saveCustomerPhone', (a) => saveCustomerPhone(a, 'Mama Tunde', '08031234567')],
+    ['confirmAction', (a) => confirmAction(a, kv, 'tk')],
+    ['acceptMarginShield', (a) => acceptMarginShield(a, 'p1', 99999)],
+    ['withdrawStart', (a) => withdrawStart(a)],
+  ];
+  it.each(calls)('%s', async (_n, run) => {
+    const r = await run(staffActor());
+    expect(out(r as never)).toMatch(/owner/i);
+    expect(dataTouches()).toEqual([]);
+  });
+  it.each(['profit', 'cash_today', 'debtors', 'top_products', 'top_customers', 'customers', 'lapsed_customers', 'expenses_by_category', 'secrets'])('answerQuery %s', async (kind) => {
+    const r = await answerQuery(staffActor(), { kind });
+    expect(r).toBe(OWNER_ONLY_TEXT);
+    expect(dataTouches()).toEqual([]);
+  });
+  it('answerQuery debtors for ONE customer: yes/no for staff, full answer for the owner', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    expect(await answerQuery(staffActor(), { kind: 'debtors', customer_name: 'Mama' })).not.toMatch(/25,?000|₦/);
+    const owner = { phone: OWNER, isStaff: false, user: { id: 'u-owner' }, business: business() } as never;
+    expect(await answerQuery(owner, { kind: 'debtors', customer_name: 'Mama' })).toContain('₦25,000');
+  });
+  it('balanceReply for staff is only a yes/no', async () => {
+    h.state.tables.customers = CUSTOMERS;
+    const r = out(await balanceReply(staffActor(), 'Mama'));
+    expect(r).toContain('outstanding balance'); expect(r).not.toMatch(/₦|25,?000|wa\.me/);
+  });
+});
+
+// ═════════════════ 7. the automatic leaks in ledger replies ═════════════════
+const batchRows = (over: Record<string, unknown>[], by = 'u-staff') => over.map((o, i) => ({
+  id: `t${i}`, business_id: BID, batch_id: 'batch1', logged_by_user_id: by, customer_id: null, product_id: null, tx_type: 'sale', category: 'Sales', description: 'Lace x2', quantity: 2,
+  unit_price_ngn: 25000, total_amount_ngn: 50000, amount_paid_ngn: 50000, balance_due_ngn: 0, payment_method: 'cash', status: 'pending_confirm', source_channel: 'whatsapp_text',
+  confirmed_at: null, transaction_date: NOW(), customers: null, ...o,
+}));
+const SECRETS = /987,?654|777,?777|Today|Profit|Sales ·|Spent|got back|Inflation|₦15,000|cost you|margin/i;
+
+describe('a staff member\'s confirmation and undo never disclose the business\'s money', () => {
+  it('confirming a sale: only their own entry comes back', async () => {
+    h.state.tables.transactions = batchRows([{}]);
+    const r = await press(as('staff'), 'TXC:batch1');
+    expect(r).toContain('Saved'); expect(r).toContain('Lace x2');
+    expect(r).not.toMatch(SECRETS);
+    expect(rpcCalled('ledger_summary')).toBe(false);
+  });
+  it('confirming a customer payment: no "money got back" total, no business total', async () => {
+    h.state.tables.transactions = batchRows([{ tx_type: 'debt_repayment', description: 'Payment from Mama Tunde', total_amount_ngn: 20000, amount_paid_ngn: 20000 }]);
+    const r = await press(as('staff'), 'TXC:batch1');
+    expect(r).not.toMatch(SECRETS); expect(r).not.toContain('collected');
+    expect(rpcCalled('ledger_summary')).toBe(false);
+  });
+  it('the owner still sees the day\'s totals after confirming', async () => {
+    h.state.tables.transactions = batchRows([{}], 'u-owner');
+    const r = await press(as('owner'), 'TXC:batch1');
+    expect(r).toContain('Today'); expect(rpcCalled('ledger_summary')).toBe(true);
+  });
+  it('no cost-price question for staff, but the owner is still asked', async () => {
+    h.state.tables.products = [{ ...PRODUCTS[0], cost_price_ngn: 0 }];
+    h.state.tables.transactions = batchRows([{ product_id: 'p1' }]);
+    expect(await press(as('staff'), 'TXC:batch1')).not.toMatch(/cost you/i);
+    h.state.tables.transactions = batchRows([{ product_id: 'p1' }], 'u-owner'); h.state.redis.clear();
+    expect(await press(as('owner'), 'TXC:batch1')).toMatch(/cost you/i);
+  });
+  it('restock when allowed: staff never see the Inflation Shield (cost prices) and the product is not even read for it', async () => {
+    h.state.tables.products = [{ ...PRODUCTS[0], cost_price_ngn: 15000 }];
+    h.state.tables.transactions = batchRows([{ tx_type: 'restock', product_id: 'p1', unit_price_ngn: 17000, total_amount_ngn: 170000, amount_paid_ngn: 170000, description: 'Lace restock' }]);
+    const r = await press(as('staff', { staff_can_record_expenses_and_restock: true }), 'TXC:batch1');
+    expect(r).toContain('Saved'); expect(r).not.toMatch(/Inflation|15,000|margin|cost went up/i);
+    expect(touched('products')).toBe(false);
+    h.state.log = []; h.state.tables.transactions = batchRows([{ tx_type: 'restock', product_id: 'p1', unit_price_ngn: 17000, total_amount_ngn: 170000, amount_paid_ngn: 170000, description: 'Lace restock' }], 'u-owner');
+    expect(await press(as('owner'), 'TXC:batch1')).toContain('Inflation Shield');
+  });
+  it('undoing: no totals, and the owner is told', async () => {
+    h.state.tables.transactions = batchRows([{ status: 'confirmed' }]);
+    const r = await press(as('staff'), 'TXU:batch1');
+    expect(r).toContain('Reversed'); expect(r).not.toMatch(SECRETS);
+    expect(rpcCalled('ledger_summary')).toBe(false);
+    const told = sentTo(OWNER);
+    expect(told).toContain('Ngozi'); expect(told).toContain('UNDID'); expect(told).toContain('Lace x2'); expect(told).toContain('50,000'); expect(told).toMatch(/\d{1,2} \w{3}, \d{1,2}:\d{2}/);
+  });
+  it('the owner\'s undo still shows the totals and sends nobody a notice', async () => {
+    h.state.tables.transactions = batchRows([{ status: 'confirmed' }], 'u-owner');
+    expect(await press(as('owner'), 'TXU:batch1')).toContain('Today');
+    expect(sentTo(OWNER)).toBe('');
+  });
+  it('a staff member cannot undo an entry somebody else logged, and nothing is sent', async () => {
+    h.state.tables.transactions = batchRows([{ status: 'confirmed' }], 'u-someone-else');
+    expect(await press(as('staff'), 'TXU:batch1')).toContain('Nothing to undo');
+    expect(rpcCalled('undo_batch')).toBe(false); expect(sentTo(OWNER)).toBe('');
+  });
+  it('when the owner is outside the free window the undo notice is held and handed over on their next message', async () => {
+    session('IDLE', {}, STAFF, '2020-01-01T00:00:00Z');   // the OWNER last wrote to the bot long ago: the free window is closed
+    h.state.tables.transactions = batchRows([{ status: 'confirmed' }]);
+    await press(as('staff'), 'TXU:batch1');
+    expect(sentTo(OWNER)).toBe('');
+    const held = await takeHeldNotices(BID);
+    expect(held.join('\n')).toContain('UNDID'); expect(held.join('\n')).toContain('Ngozi');
+    h.state.redis.set(`staffnotes:${BID}`, held.reverse());      // put it back and let the owner's next message collect it
+    await say(as('owner'), 'MENU');
+    expect(sentTo(OWNER)).toContain('While you were away'); expect(sentTo(OWNER)).toContain('UNDID');
+  });
+});
+
+describe('credit warnings', () => {
+  const sale = { intent: 'LOG_TRANSACTION', transactions: [{ type: 'sale', quantity: 1, amount_ngn: 30000, amount_paid_ngn: 0, payment_method: 'credit', item_name: null, customer_name: 'Mama Tunde' }] };
+  it('staff get a plain warning: no amount, no days', async () => {
+    h.state.tables.customers = CUSTOMERS; brain(sale);
+    const r = await say(as('staff'), 'sold on credit to Mama Tunde');
+    expect(r).toContain('outstanding balance'); expect(r).toContain('confirm with the owner');
+    expect(r).not.toMatch(/25,?000/); expect(r).not.toMatch(/\bdays\b/);
+    expect(STAFF_CREDIT_WARNING).not.toMatch(/\d/);
+  });
+  it('the owner still sees the amount', async () => {
+    h.state.tables.customers = CUSTOMERS; brain(sale);
+    expect(await say(as('owner'), 'sold on credit to Mama Tunde')).toContain('₦25,000');
+  });
+  it('a customer who owes nothing gives staff no warning', async () => {
+    h.state.tables.customers = [{ ...CUSTOMERS[0], outstanding_debt_ngn: 0 }]; brain(sale);
+    expect(await say(as('staff'), 'sold on credit to Mama Tunde')).not.toContain('outstanding balance');
+  });
+});
+
+// ═════════════════ 8. expenses and restock: the owner's switch ═════════════════
+const expense = { intent: 'LOG_TRANSACTION', transactions: [{ type: 'expense', quantity: 1, amount_ngn: 5000, amount_paid_ngn: 5000, payment_method: 'cash', item_name: null, category: 'Fuel/Diesel' }] };
+const restock = { intent: 'LOG_TRANSACTION', transactions: [{ type: 'restock', quantity: 10, amount_ngn: 50000, amount_paid_ngn: 50000, payment_method: 'cash', item_name: null }] };
+describe('staff_can_record_expenses_and_restock', () => {
+  it('default: staff cannot record an expense or a restock, and nothing is saved', async () => {
+    for (const b of [expense, restock]) {
+      h.state.log = []; brain(b);
+      expect(await say(as('staff'), 'bought fuel 5k')).toContain('STAFF EXPENSES ON');
+      expect(writes('transactions')).toEqual([]);
+    }
+  });
+  it.each([undefined, null, false])('a setting of %s means no (absent, null or false)', async (flag) => {
+    brain(expense);
+    expect(await say(as('staff', { staff_can_record_expenses_and_restock: flag }), 'bought fuel')).toContain('STAFF EXPENSES ON');
+    expect(writes('transactions')).toEqual([]);
+  });
+  it('switched on: staff of THAT business can record both', async () => {
+    for (const b of [expense, restock]) {
+      h.state.log = []; brain(b);
+      const r = await say(as('staff', { staff_can_record_expenses_and_restock: true }), 'bought something');
+      expect(r).not.toMatch(/owner/i); expect(r).toContain('Confirm');
+      expect(writes('transactions')).toHaveLength(1);
+    }
+  });
+  it('switched on for business A does not help staff of business B', async () => {
+    brain(expense);
+    await say(as('staff', { id: 'A', staff_can_record_expenses_and_restock: true }), 'bought fuel');
+    expect(writes('transactions')).toHaveLength(1);
+    h.state.log = [];
+    expect(await say(as('staff', { id: 'B', staff_can_record_expenses_and_restock: false }), 'bought fuel')).toContain('STAFF EXPENSES ON');
+    expect(writes('transactions')).toEqual([]);
+  });
+  it('a pending expense is refused at confirmation if the owner switched the setting off meanwhile, and is discarded', async () => {
+    h.state.tables.transactions = batchRows([{ tx_type: 'expense', description: 'Fuel', total_amount_ngn: 5000, amount_paid_ngn: 5000 }]);
+    const r = await press(as('staff', { staff_can_record_expenses_and_restock: false }), 'TXC:batch1');
+    expect(r).toContain('STAFF EXPENSES ON');
+    expect(rpcCalled('confirm_batch')).toBe(false); expect(rpcCalled('undo_batch')).toBe(true);
+  });
+  it('the owner is told about a staff expense once it is saved: who, what, how much, when', async () => {
+    h.state.tables.transactions = batchRows([{ tx_type: 'expense', description: 'Fuel', total_amount_ngn: 5000, amount_paid_ngn: 5000 }]);
+    await press(as('staff', { staff_can_record_expenses_and_restock: true }), 'TXC:batch1');
+    const told = sentTo(OWNER);
+    expect(told).toContain('Ngozi'); expect(told).toContain('recorded'); expect(told).toContain('expense'); expect(told).toContain('Fuel'); expect(told).toContain('5,000'); expect(told).toMatch(/\d{1,2} \w{3}, \d{1,2}:\d{2}/);
+  });
+  it('staff cannot switch it on, by typing or through the AI', async () => {
+    const staff = as('staff');
+    expect(await say(staff, 'STAFF EXPENSES ON')).toMatch(/owner/i);
+    brain({ intent: 'NOT_SUPPORTED', not_supported: 'OTHER' });
+    await say(staff, 'please allow staff to record expenses');
+    expect(writes('businesses')).toEqual([]);
+  });
+  it('the owner turning it OFF writes false to their own business only', async () => {
+    await say(as('owner', { staff_can_record_expenses_and_restock: true }), 'STAFF EXPENSES OFF');
+    expect(writes('businesses')[0]!.args).toMatchObject({ staff_can_record_expenses_and_restock: false });
+    expect(writes('businesses')[0]!.eq).toEqual({ id: BID });
+  });
+});
+
+// ═════════════════ 9. staff can still do their job ═════════════════
+describe('routine work stays open to staff', () => {
+  it('a sale is proposed for confirmation and saved, and the owner is told', async () => {
+    brain({ intent: 'LOG_TRANSACTION', transactions: [{ type: 'sale', quantity: 2, amount_ngn: 50000, amount_paid_ngn: 50000, payment_method: 'cash', item_name: null }] });
+    const r = await say(as('staff'), 'sold 2 lace 50k cash');
+    expect(r).toContain('Confirm'); expect(writes('transactions')).toHaveLength(1);
+    h.state.tables.transactions = batchRows([{}]);
+    await press(as('staff'), 'TXC:batch1');
+    expect(sentTo(OWNER)).toContain('Ngozi'); expect(sentTo(OWNER)).toContain('sale');
+  });
+  it('a customer payment can be recorded', async () => {
+    brain({ intent: 'LOG_TRANSACTION', transactions: [{ type: 'debt_repayment', quantity: 1, amount_ngn: 20000, amount_paid_ngn: 20000, payment_method: 'cash', customer_name: 'Mama Tunde' }] });
+    h.state.tables.customers = CUSTOMERS;
+    expect(await say(as('staff'), 'Mama Tunde paid 20k')).not.toMatch(/owner/i);
+  });
+  it('a staff member can get a receipt for their own entry but not for somebody else\'s', async () => {
+    h.state.tables.transactions = batchRows([{ status: 'confirmed' }], 'u-someone-else');
+    expect(await press(as('staff'), 'RCPT:batch1')).toContain('can\'t find that entry');
+  });
+});
+
+// ═════════════════ 10. ownership of records (TXE, MSA, batches) ═════════════════
+describe('ownership: TXE and MSA cannot touch another business\'s records', () => {
+  it('TXE on another business\'s batch does nothing for the owner', async () => {
+    h.state.tables.transactions = batchRows([{ business_id: 'OTHER' }], 'u-owner');
+    const r = await press(as('owner'), 'TXE:batch1');
+    expect(r).toContain('expired');
+    expect(writes('whatsapp_sessions').filter((w) => (w.args as { current_state?: string }).current_state === 'AWAITING_TX_EDIT')).toEqual([]);
+  });
+  it('TXE on an entry somebody else logged does nothing for staff', async () => {
+    h.state.tables.transactions = batchRows([{}], 'u-someone-else');
+    expect(await press(as('staff'), 'TXE:batch1')).toContain('expired');
+  });
+  it('TXE on your own entry works', async () => {
+    h.state.tables.transactions = batchRows([{}], 'u-owner');
+    expect(await press(as('owner'), 'TXE:batch1')).toContain('Send the correct version');
+  });
+  it('the edit that follows only undoes an entry the person owns', async () => {
+    h.state.tables.transactions = batchRows([{ business_id: 'OTHER' }], 'u-owner');
+    session('AWAITING_TX_EDIT', { batch_id: 'batch1', _at: Date.now() }, OWNER);
+    brain({ intent: 'ACKNOWLEDGE' });
+    await say(as('owner'), 'sold 3 lace 60k');
+    expect(rpcCalled('undo_batch')).toBe(false);
+    h.state.log = []; h.state.tables.transactions = batchRows([{}], 'u-owner'); session('AWAITING_TX_EDIT', { batch_id: 'batch1', _at: Date.now() }, OWNER);
+    await say(as('owner'), 'sold 3 lace 60k');
+    expect(rpcCalled('undo_batch')).toBe(true);
+  });
+  it('MSA: another business\'s product is neither read into a reply nor changed, and the update is scoped to the owner\'s business', async () => {
+    h.state.tables.products = [{ id: 'p-other', business_id: 'OTHER', name: 'Secret Rice', selling_price_ngn: 1000, stock_qty: 5 }];
+    const r = await press(as('owner'), 'MSA:p-other:99999');
+    expect(r).toContain('expired'); expect(r).not.toContain('Secret Rice');
+    expect(writes('products')).toEqual([]); expect(writes('businesses')).toEqual([]);
+  });
+  it('MSA on the owner\'s own product works and is scoped by business', async () => {
+    h.state.tables.products = [{ id: 'p1', business_id: BID, name: 'Lace', selling_price_ngn: 20000, stock_qty: 5 }];
+    expect(await press(as('owner'), 'MSA:p1:25000')).toContain('Lace is now');
+    expect(writes('products')[0]!.eq).toMatchObject({ id: 'p1', business_id: BID });
+  });
+  it('MSA is owner-only: staff cannot change a price this way', async () => {
+    h.state.tables.products = [{ id: 'p1', business_id: BID, name: 'Lace', selling_price_ngn: 20000, stock_qty: 5 }];
+    expect(await press(as('staff'), 'MSA:p1:25000')).toMatch(/owner/i);
+    expect(writes('products')).toEqual([]);
+  });
+  it('canTouchBatch: own business only; staff only their own entries', () => {
+    const owner = { business: { id: 'b1' }, user: { id: 'o' }, isStaff: false } as never;
+    const staff = { business: { id: 'b1' }, user: { id: 's' }, isStaff: true } as never;
+    expect(canTouchBatch(owner, [{ business_id: 'b1', logged_by_user_id: 's' }])).toBe(true);
+    expect(canTouchBatch(owner, [{ business_id: 'b2' }])).toBe(false);
+    expect(canTouchBatch(owner, [])).toBe(false);
+    expect(canTouchBatch(staff, [{ business_id: 'b1', logged_by_user_id: 's' }])).toBe(true);
+    expect(canTouchBatch(staff, [{ business_id: 'b1', logged_by_user_id: 'o' }])).toBe(false);
+  });
+});
+
+void bizOf; void confirmAndRespond; void undoAndRespond; void lapsedReply;

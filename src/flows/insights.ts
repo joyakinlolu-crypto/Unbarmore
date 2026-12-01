@@ -3,10 +3,12 @@
  */
 import { completenessFor } from './completeness.js';
 import {
-  db, debtors, deadStock, expensesByCategory, ledgerSummary, lowStock, topProducts, type Business,
+  db, debtors, deadStock, expensesByCategory, ledgerSummary, lowStock, topProducts, type Actor,
 } from '../db/supabase.js';
 import { ngn, watDayStart } from '../lib/money.js';
 import { dayLine, profitBlock } from '../lib/profit.js';
+import { can, ownerOnlyText, queryCapability } from '../lib/permissions.js';
+import { customerHasBalanceText } from './balance.js';
 
 export type Period = 'today' | 'yesterday' | 'this_week' | 'last_week' | 'this_month' | 'last_month';
 
@@ -43,10 +45,18 @@ export async function todayLine(businessId: string): Promise<string> {
   return dayLine(s);
 }
 
+/**
+ * Answers a business question. The permission is decided HERE, per question type, before any data is read: staff get stock_level and dead_stock,
+ * and a yes/no for ONE named customer's balance. Everything else (profit, cash, debts, customers, expenses, best sellers…) is owner only.
+ */
 export async function answerQuery(
-  b: Business,
+  actor: Actor,
   q: { kind: string; period?: Period; product_name?: string; customer_name?: string },
 ): Promise<string> {
+  const b = actor.business;
+  const need = queryCapability(q);
+  if (!can(actor, need)) return ownerOnlyText(need);
+  if (actor.isStaff && q.kind === 'debtors') return customerHasBalanceText(b.id, q.customer_name ?? '');
   const period = q.period ?? (q.kind === 'cash_today' ? 'today' : 'this_week');
   const { from, to, label } = periodRange(period);
 

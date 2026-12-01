@@ -391,7 +391,7 @@ describe('receipt: logo', () => {
     expect((await customerReceiptReply(actor({ logo_url: 'none' }), 'batch1')).toPayload()).toMatchObject({ type: 'document' });
   });
   it('staff are not asked (only the owner sets branding)', async () => {
-    m.getBatchRows.mockResolvedValueOnce([row({ status: 'confirmed' })]);
+    m.getBatchRows.mockResolvedValueOnce([row({ status: 'confirmed', logged_by_user_id: 'u1' })]);   // a staff member can only make receipts for entries they logged
     const a = { ...(actor({ logo_url: null }) as object), isStaff: true } as never;
     expect((await customerReceiptReply(a, 'batch1')).toPayload()).toMatchObject({ type: 'document' });
   });

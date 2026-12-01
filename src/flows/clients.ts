@@ -4,6 +4,7 @@ import { writeCustomerMessages } from '../services/geminiBrain.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { daysSince } from './insights.js';
 import { waLink } from '../lib/waLink.js';
+import { can, ownerOnlyReply } from '../lib/permissions.js';
 
 /** A customer as the owner sees them: what they've spent, when they last bought, what they owe. */
 export interface ClientStat { id: string; name: string; phone: string | null; spent: number; owes: number; lastBuy: string | null; createdAt: string }
@@ -65,7 +66,20 @@ const firstName = (n: string) => n.trim().split(/\s+/)[0]!;
  * Ready-to-send messages for customers who went quiet ('winback') or best customers ('thank_top'). The owner sends them
  * (free, from their own WhatsApp): we never message customers ourselves, so there is no template cost and no spam risk.
  */
+/** MY CLIENTS / "my customers": owner only. The permission is checked before the customer list is read. */
+export async function myClientsReply(actor: Actor): Promise<Reply> {
+  if (!can(actor, 'view_customers')) return ownerOnlyReply(actor, 'view_customers');
+  return reply(actor.phone).text(myClientsText(await clientStats(actor.business.id)));
+}
+
+/** "Who has stopped buying?": owner only. */
+export async function lapsedReply(actor: Actor): Promise<Reply> {
+  if (!can(actor, 'view_lapsed_customers')) return ownerOnlyReply(actor, 'view_lapsed_customers');
+  return reply(actor.phone).text(lapsedText(await clientStats(actor.business.id)));
+}
+
 export async function customerMessagesReply(actor: Actor, kind: 'winback' | 'thank_top'): Promise<Reply> {
+  if (!can(actor, 'customer_outreach')) return ownerOnlyReply(actor, 'customer_outreach');   // customer lists, spend and phone numbers
   const stats = await clientStats(actor.business.id);
   const pool = kind === 'winback' ? [...lapsed(stats), ...listedNotBought(stats)] : [...stats].filter((c) => c.spent > 0).sort((a, b) => b.spent - a.spent);
   const pick = pool.slice(0, 5);

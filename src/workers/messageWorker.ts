@@ -14,7 +14,7 @@ import { env } from '../config/env.js';
 import { foundingPrice } from '../lib/pricing.js';
 import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import {
-  addStaff, claimMessageId, findProductBySku, getSession, latestUndoableBatch, recentProductNames,
+  addStaff, claimMessageId, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
   resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, createBusiness, debtors,
   type Actor, type Session,
 } from '../db/supabase.js';
@@ -30,7 +30,7 @@ import { REFERRAL } from '../config/plans.js';
 import { downloadMedia, markReadWithTyping, reply, type Reply, type WaInboundMessage } from '../services/whatsapp.js';
 import { answerQuery } from '../flows/insights.js';
 import {
-  acceptMarginShield, bankAlertReply, confirmAndRespond, discardPending, linesToDrafts, MAX_LINES_PER_MESSAGE, proposeBatch, quotaReply, undoAndRespond,
+  acceptMarginShield, bankAlertReply, canTouchBatch, confirmAndRespond, discardPending, linesToDrafts, MAX_LINES_PER_MESSAGE, proposeBatch, quotaReply, undoAndRespond,
 } from '../flows/ledger.js';
 import { balanceReply } from '../flows/balance.js';
 import { parseBalanceCommand } from '../lib/balanceStatement.js';
@@ -61,7 +61,10 @@ import { customerReceiptReply, latestReceiptBatch } from '../flows/receipts.js';
 import {
   ACKNOWLEDGE_REPLY, cancelAction, confirmAction, CORRECT_LAST_REPLY, notSupportedReply, owingContext, proposeClients, proposeDebts, normalisePhone as normaliseNgPhone, proposeProducts, saveCustomerPhone, undoAction,
 } from '../flows/records.js';
-import { clientStats, customerMessagesReply, lapsedText, myClientsText } from '../flows/clients.js';
+import { customerMessagesReply, lapsedReply, myClientsReply } from '../flows/clients.js';
+import { buttonCapability, can, firstDenied, ownerOnlyReply, requiredCapabilities, stateCapability, type Capability } from '../lib/permissions.js';
+import { takeHeldNotices } from '../flows/staffNotices.js';
+import { staffExpenseSettingReply } from '../flows/staffSettings.js';
 import { checklistReply } from '../flows/onboarding.js';
 import { setReminders } from '../flows/reminders.js';
 import { adminStatsReply, isAdmin, supportReply } from '../flows/platform.js';
@@ -137,7 +140,8 @@ async function processInbound(job: Job<InboundJob & { claimed?: boolean }>, toke
   }
 }
 
-async function handle(msg: WaInboundMessage, profileName: string | null): Promise<Reply | null> {
+/** Exported only so the permission tests can drive the real router. */
+export async function handle(msg: WaInboundMessage, profileName: string | null): Promise<Reply | null> {
   const phone = msg.from;
   if (msg.type === 'text' && /^admin$/i.test(msg.text?.body?.trim() ?? '') && isAdmin(phone)) return adminStatsReply(phone);
   if (isAdmin(phone)) { // the owner just messaged: their 24h window is open, so hand over any alerts that were waiting
@@ -155,6 +159,11 @@ async function handle(msg: WaInboundMessage, profileName: string | null): Promis
 
   if (!actor) return onboarding(msg, session, profileName);
   bindUsageToBusiness(actor.business.id); // from here on, AI work is attributed to this shop in the usage log
+  if (!actor.isStaff) {
+    // Staff actions that happened while the owner was outside the free window are handed over now, once.
+    const held = await takeHeldNotices(actor.business.id);
+    if (held.length) await sendReplySafely(reply(phone).text('👤 *While you were away:*', ...held.flatMap((h) => ['', h])), phone);
+  }
 
   // The owner asked to set a logo and is now sending it: this photo is the logo, not a product shot.
   const photoId = msg.type === 'image' ? msg.image?.id : msg.type === 'document' && msg.document?.mime_type?.startsWith('image/') ? msg.document.id : null;
@@ -194,7 +203,9 @@ async function handle(msg: WaInboundMessage, profileName: string | null): Promis
   // must NOT discard the pending entry — the user would lose it for nothing.
   const voiceBlocked = msg.type === 'audio' && !PLANS[actor.business.subscription_tier].voiceNotes;
   if (session.current_state === 'AWAITING_TX_EDIT' && (msg.type === 'text' || msg.type === 'audio') && !voiceBlocked) {
-    await undoBatch(session.pending_payload.batch_id as string);
+    // The batch id was saved from a button: confirm it is this person's own entry (own business; for staff, one they logged) before undoing it.
+    const editing = String(session.pending_payload.batch_id ?? '');
+    if (editing && canTouchBatch(actor, await getBatchRows(editing))) await undoBatch(editing);
     await setSession(phone, 'IDLE', {});
     session = { ...session, current_state: 'IDLE', pending_payload: {} };
   }
@@ -391,6 +402,9 @@ const VideoDetailsSchema = z.object({
 });
 
 async function onState(actor: Actor, text: string, session: Session): Promise<Reply | null> {
+  // A half-finished conversation is checked like a command: what is this person allowed to be in the middle of? (unlisted states are refused to staff)
+  const stateNeeds = stateCapability(session.current_state);
+  if (stateNeeds && !can(actor, stateNeeds)) { await setSession(actor.phone, 'IDLE', {}); return ownerOnlyReply(actor, stateNeeds); }
   const p = session.pending_payload;
   switch (session.current_state) {
     case 'ONBOARDING_REFERRAL': return referralAnswer(actor, text);
@@ -469,11 +483,14 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
   const t = raw.trim();
   const upper = t.toUpperCase();
   const b = actor.business;
+  /** null = allowed. Otherwise the polite refusal. Checked BEFORE the command runs, so nothing is read or changed for a refused request. */
+  const needs = (cap: Capability): Reply | null => (can(actor, cap) ? null : ownerOnlyReply(actor, cap));
 
   if (upper === 'UNDO') return undoAndRespond(actor, await latestUndoableBatch(b.id, actor.user.id));
-  if (['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(upper)) return plansMenu(actor);
-  if (['DASHBOARD', 'WEB', 'CHAT', 'LOGIN'].includes(upper)) return dashboardReply(actor);
+  if (['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(upper)) return needs('view_subscription') ?? plansMenu(actor);
+  if (['DASHBOARD', 'WEB', 'CHAT', 'LOGIN'].includes(upper)) return needs('open_dashboard') ?? dashboardReply(actor);
   if (upper === 'STARTER') {
+    const denied = needs('view_subscription'); if (denied) return denied;
     if (!paymentsLive()) return paymentsSoonReply(actor.phone);
     const link = await createCheckoutLink(b, 'starter_5k', 'monthly').catch((e) => { if (e instanceof PaymentsNotLiveError) return null; throw e; });
     if (!link) return paymentsSoonReply(actor.phone);
@@ -483,76 +500,81 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
     );
   }
   if (upper === 'SUPPORT') return supportReply(actor.phone);
-  if (/^close( the)?( shop)?$|^closing$/i.test(t)) return closeShopReply(actor);
-  if (/^who dey owe me\??$/i.test(t)) return reply(actor.phone).text(await answerQuery(b, { kind: 'debtors' }));
+  if (/^close( the)?( shop)?$|^closing$/i.test(t)) return needs('view_day_summary') ?? closeShopReply(actor);
+  if (/^who dey owe me\??$/i.test(t)) return needs('view_debtors') ?? reply(actor.phone).text(await answerQuery(actor, { kind: 'debtors' }));
   const rcpt = t.match(/^receipt(?:\s+(.{2,40}))?$/i);
   if (rcpt) { const who = rcpt[1]?.trim(); return customerReceiptReply(actor, await latestReceiptBatch(actor, who), who); }
   const remake = t.match(/^(?:(yoruba|pidgin|english) video|video (?:in )?(yoruba|pidgin|english)|make (?:it|that|the video) (?:in )?(yoruba|pidgin|english))$/i);
-  if (remake && !actor.isStaff) return remakeLastVideo(actor, (remake[1] ?? remake[2] ?? remake[3])!.toLowerCase() as Voice);
-  if (/^delete (?:all )?my (?:data|account)$/i.test(t)) return deleteDataRequest(actor.phone, { business: b.name, role: actor.isStaff ? 'staff' : 'owner' });
+  if (remake) return needs('remake_video') ?? remakeLastVideo(actor, (remake[1] ?? remake[2] ?? remake[3])!.toLowerCase() as Voice);
+  if (/^delete (?:all )?my (?:data|account)$/i.test(t)) return needs('request_data_deletion') ?? deleteDataRequest(actor.phone, { business: b.name, role: actor.isStaff ? 'staff' : 'owner' });
   const ren = t.match(/^(?:rename (?:my )?(?:business|shop)|(?:my )?(?:business|shop) name(?: is)?|(?:my )?(?:business|shop) is|change (?:my )?(?:business|shop) name(?: to)?)\s+(.{2,80})$/i);
-  if (ren && !actor.isStaff) {
+  if (ren && (!actor.isStaff || /^(rename|change)/i.test(t))) {   // staff: only a clear rename command is refused; "my shop is closed" is just a sentence
+    const denied = needs('business_settings'); if (denied) return denied;
     const newName = extractBusinessName(ren[1]!) ?? '';
     if (!looksLikeBusinessName(newName)) return reply(actor.phone).text('That doesn\'t look like a business name. Try: _RENAME BUSINESS Ada Fabrics_');
     await updateBusiness(actor.business.id, { name: newName });
     await redis.del(UNNAMED_KEY(actor.phone));
     return reply(actor.phone).text(`✅ Done. Your business is now *${newName}*. It shows on new receipts and in your app.`);
   }
-  if (/^(?:buy|get|more|extra)\s+(?:extra\s+)?videos?$|^video credits?$|^extra videos?$/i.test(t) && !actor.isStaff) return videoLimitReply(actor, 'ask');
+  if (/^(?:buy|get|more|extra)\s+(?:extra\s+)?videos?$|^video credits?$|^extra videos?$/i.test(t)) return needs('buy_credits') ?? videoLimitReply(actor, 'ask');
   const num = t.match(/^(?:my|sales|shop|video) (?:whatsapp )?number(?:\s+(.+))?$/i);
-  if (num && !actor.isStaff) return setSalesNumber(actor, num[1]?.trim());
-  if (upper === 'LOGO' && !actor.isStaff) { await redis.set(AWAIT_LOGO_KEY(actor.phone), '-', 'EX', AWAIT_LOGO_TTL_S); return logoAskReply(actor.phone); }
-  if (['LOGO REMOVE', 'NO LOGO', 'REMOVE LOGO'].includes(upper) && !actor.isStaff) { await useNameAsLogo(actor); return reply(actor.phone).text('✅ Done. Your business name is now your logo on receipts.'); }
-  if (['MY CLIENTS', 'MY CUSTOMERS', 'CLIENTS', 'CUSTOMERS'].includes(upper)) return reply(actor.phone).text(myClientsText(await clientStats(b.id)));
-  if (['WIN BACK', 'WINBACK', 'WIN-BACK'].includes(upper)) return customerMessagesReply(actor, 'winback');
-  if (['THANK', 'THANK CUSTOMERS', 'THANK BEST CUSTOMERS', 'VIP'].includes(upper)) return customerMessagesReply(actor, 'thank_top');
-  if (['START', 'GETTING STARTED', 'GUIDE', 'HOW IT WORKS', 'HOW DOES THIS WORK', 'HOW DOES IT WORK'].includes(upper)) return checklistReply(actor);
-  if (['REMINDERS OFF', 'STOP', 'UNSUBSCRIBE', 'STOP REMINDERS', 'MORNING OFF'].includes(upper) && !actor.isStaff) {
+  if (num) return needs('business_settings') ?? setSalesNumber(actor, num[1]?.trim());
+  if (upper === 'LOGO') { const denied = needs('business_settings'); if (denied) return denied; await redis.set(AWAIT_LOGO_KEY(actor.phone), '-', 'EX', AWAIT_LOGO_TTL_S); return logoAskReply(actor.phone); }
+  if (['LOGO REMOVE', 'NO LOGO', 'REMOVE LOGO'].includes(upper)) { const denied = needs('business_settings'); if (denied) return denied; await useNameAsLogo(actor); return reply(actor.phone).text('✅ Done. Your business name is now your logo on receipts.'); }
+  if (['MY CLIENTS', 'MY CUSTOMERS', 'CLIENTS', 'CUSTOMERS'].includes(upper)) return needs('view_customers') ?? myClientsReply(actor);
+  if (['WIN BACK', 'WINBACK', 'WIN-BACK'].includes(upper)) return needs('customer_outreach') ?? customerMessagesReply(actor, 'winback');
+  if (['THANK', 'THANK CUSTOMERS', 'THANK BEST CUSTOMERS', 'VIP'].includes(upper)) return needs('customer_outreach') ?? customerMessagesReply(actor, 'thank_top');
+  if (['START', 'GETTING STARTED', 'GUIDE', 'HOW IT WORKS', 'HOW DOES THIS WORK', 'HOW DOES IT WORK'].includes(upper)) return needs('view_setup_checklist') ?? checklistReply(actor);
+  if (['REMINDERS OFF', 'STOP', 'UNSUBSCRIBE', 'STOP REMINDERS', 'MORNING OFF'].includes(upper)) {
+    const denied = needs('business_settings'); if (denied) return denied;
     await setReminders(b.id, false);
     return reply(actor.phone).text('✅ Done. I\'ll stop the 7 AM and 9 PM notes. Everything else still works. Type *REMINDERS ON* any time to turn them back on.');
   }
-  if (['REMINDERS ON', 'START REMINDERS', 'MORNING ON'].includes(upper) && !actor.isStaff) {
+  if (['REMINDERS ON', 'START REMINDERS', 'MORNING ON'].includes(upper)) {
+    const denied = needs('business_settings'); if (denied) return denied;
     await setReminders(b.id, true);
     return reply(actor.phone).text('✅ Back on. You\'ll hear from me at 7 AM (who to follow up) and 9 PM (how your day went).');
   }
   const qcmd = parseQuoteCommand(t);
   if (qcmd) {
+    const denied = needs(qcmd.action === 'paid' ? 'invoice_mark_paid' : qcmd.action === 'extend' ? 'invoice_extend' : 'invoice_cancel'); if (denied) return denied;
     if (qcmd.action === 'paid') return quotePaid(actor, { no: qcmd.no }, qcmd.method, qcmd.amount);
     if (qcmd.action === 'extend') return quoteExtend(actor, { no: qcmd.no }, qcmd.days);
     return quoteCancel(actor, { no: qcmd.no });
   }
-  if (['INVOICES', 'MY INVOICES', 'OPEN INVOICES', 'INVOICE', 'QUOTES', 'MY QUOTES', 'OPEN QUOTES'].includes(upper)) return quotesListReply(actor);
+  if (['INVOICES', 'MY INVOICES', 'OPEN INVOICES', 'INVOICE', 'QUOTES', 'MY QUOTES', 'OPEN QUOTES'].includes(upper)) return needs('view_invoices') ?? quotesListReply(actor);
   const addrCmd = parseAddressCommand(t);
-  if (addrCmd) return addressReply(actor, addrCmd);
+  if (addrCmd) return needs('business_settings') ?? addressReply(actor, addrCmd);
   const payCmd = parsePayDetailsCommand(t);
-  if (payCmd) return payDetailsReply(actor, payCmd);
-  if (['BOOST', 'BOOST ME', 'MY BOOST', 'TOP UP', 'TOPUP', 'PAY AS YOU GO'].includes(upper)) return boostMenu(actor);
+  if (payCmd) return needs('business_settings') ?? payDetailsReply(actor, payCmd);
+  if (['BOOST', 'BOOST ME', 'MY BOOST', 'TOP UP', 'TOPUP', 'PAY AS YOU GO'].includes(upper)) return needs('view_subscription') ?? boostMenu(actor);
   const calCmd = parseCalendarCommand(upper);
   if (calCmd) return calendarReply(actor, calCmd);
   if (['FLYER', 'MAKE FLYER', 'FLYERS'].includes(upper) || wantsFlyerHelp(t)) return reply(actor.phone).text(...(flyersOn() ? FLYER_HELP : FLYERS_OFF));
-  if (['MAKE LOGO', 'MAKE ME A LOGO', 'LOGO MAKER', 'NEW LOGO'].includes(upper) && !actor.isStaff) return logoColourPicker(actor.phone, null);
+  if (['MAKE LOGO', 'MAKE ME A LOGO', 'LOGO MAKER', 'NEW LOGO'].includes(upper)) return needs('business_settings') ?? logoColourPicker(actor.phone, null);
   const counted = parseCount(t);
-  if (counted !== null) return cashCountReply(actor, counted);
+  if (counted !== null) return needs('cash_count') ?? cashCountReply(actor, counted);
   const split = await splitCommandReply(actor, t);
   if (split) return split;
   const chase = parseChaseCommand(t);
-  if (chase) return chaseDebtsReply(actor, chase.lang);
+  if (chase) return needs('chase_debtors') ?? chaseDebtsReply(actor, chase.lang);
   const promise = parsePromise(t, watDateKey());
-  if (promise) { const rep = await recordPromise(actor, promise.name, promise.date); if (rep) return rep; }
+  if (promise) { const denied = needs('set_promise_date'); if (denied) return denied; const rep = await recordPromise(actor, promise.name, promise.date); if (rep) return rep; }
   if (upper === 'PROMO') return deadStockPromoReply(actor);
   const bal = parseBalanceCommand(t);
   if (bal) return balanceReply(actor, bal.name);
-  if (upper === 'STATEMENT') return statementReply(actor);
+  if (upper === 'STATEMENT') return needs('view_statement') ?? statementReply(actor);
   if (isGreeting(t)) return welcomeReply(actor);
   const helpCmd = parseHelpCommand(t);
   if (helpCmd) return helpFromText(actor, helpCmd.text);
   if (['MENU', '?'].includes(upper)) return helpMenu(actor);
-  if (upper === 'I HAVE PAID') return reply(actor.phone).text(`Thanks! Your plan: *${b.subscription_tier}*. If you just paid, it updates within a minute.`);
+  if (upper === 'I HAVE PAID') return needs('view_subscription') ?? reply(actor.phone).text(`Thanks! Your plan: *${b.subscription_tier}*. If you just paid, it updates within a minute.`);
 
-  if (['WITHDRAW', 'CASH OUT', 'CASHOUT', 'PAYOUT'].includes(upper)) return withdrawStart(actor);
-  if (['USE CREDIT', 'USE MY CREDIT', 'CREDIT'].includes(upper) && !actor.isStaff) return setRenewalCredit(actor, true);
-  if (['KEEP CASH', 'CASH', 'KEEP MY CASH'].includes(upper) && !actor.isStaff) return setRenewalCredit(actor, false);
+  if (['WITHDRAW', 'CASH OUT', 'CASHOUT', 'PAYOUT'].includes(upper)) return needs('view_wallet') ?? withdrawStart(actor);
+  if (['USE CREDIT', 'USE MY CREDIT', 'CREDIT'].includes(upper)) return needs('view_wallet') ?? setRenewalCredit(actor, true);
+  if (['KEEP CASH', 'CASH', 'KEEP MY CASH'].includes(upper)) return needs('view_wallet') ?? setRenewalCredit(actor, false);
   if (['REFER', 'WALLET', 'REFERRAL'].includes(upper)) {
+    const denied = needs('view_wallet'); if (denied) return denied;
     const link = `https://wa.me/${env.WHATSAPP_DISPLAY_NUMBER}?text=${encodeURIComponent(`Hi Unbarmore, I was referred by ${b.name} (${b.referral_code})`)}`;
     const wallet = Number(b.referral_wallet_ngn);
     const pend = await pendingPayout(b.id);
@@ -570,6 +592,7 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
   }
 
   if (upper === 'THEME') {
+    const denied = needs('business_settings'); if (denied) return denied;
     if (!PLANS[b.subscription_tier].themes) return reply(actor.phone).text('Studio themes are on paid plans.').button('PLANS', '⭐ See plans');
     return reply(actor.phone).text(`Current video studio: *${b.studio_theme.replace('_', ' ')}*. Pick one:`)
       .listMenu('Choose theme', [
@@ -580,13 +603,18 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
   }
 
   const rc = t.match(/^RC\s*[:#]?\s*(\d{4,8})$/i);
-  if (rc && !actor.isStaff) {
+  if (rc) {
+    const denied = needs('business_settings'); if (denied) return denied;
     await updateBusiness(b.id, { rc_number: rc[1]! });
     return reply(actor.phone).text(`✅ RC ${rc[1]} will now appear on your receipts.`);
   }
 
+  const staffSetting = t.match(/^STAFF EXPENSES(?:\s+(ON|OFF))?$/i);
+  if (staffSetting) return needs('staff_expense_setting') ?? staffExpenseSettingReply(actor, staffSetting[1]?.toUpperCase() as 'ON' | 'OFF' | undefined);
+
   const staff = t.match(/^ADD STAFF\s+\+?(\d{10,15})\s+(.{2,60})$/i);
-  if (staff && !actor.isStaff) {
+  if (staff) {
+    const denied = needs('manage_staff'); if (denied) return denied;
     if (!PLANS[b.subscription_tier].maxStaff) return reply(actor.phone).text(`Staff numbers are on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo): up to 10 staff, each sale audited to you.`).button('PLANS', '⭐ See plans');
     const res = await addStaff(b.id, normalisePhone(staff[1]!), staff[2]!.trim());
     return reply(actor.phone).text(
@@ -595,7 +623,8 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
     );
   }
 
-  if (upper === 'SHEET' && !actor.isStaff) {
+  if (upper === 'SHEET') {
+    const denied = needs('business_settings'); if (denied) return denied;
     if (!PLANS[b.subscription_tier].sheetsSync) return reply(actor.phone).text(`Live Google Sheets sync is on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo).`).button('PLANS', '⭐ See plans');
     await setSession(actor.phone, 'AWAITING_SHEET_LINK', {});
     return reply(actor.phone).text('1. Create a Google Sheet', `2. Share it with *${SHEETS_SERVICE_EMAIL ?? '(not configured)'}* as Editor`, '3. Paste the link here');
@@ -638,7 +667,7 @@ function helpMenu(actor: Actor): Reply {
     '📄 Say "invoice for Mama Tunde, 2 lace 50k each" for a branded invoice · INVOICES · INV-014 PAID · MY ACCOUNT (bank details) · MY ADDRESS (shown on receipts and invoices)',
     '🖼️ FLYER — send a photo with "flyer Ankara gown 15k" for a ready poster · MAKE LOGO — a free logo',
     '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me what is in your drawer and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
-    'Commands: UNDO · CHASE · BALANCE Mama Tunde · PROMO · STATEMENT · THEME · REFER · PLANS · RC 1234567',
+    'Commands: UNDO · CHASE · BALANCE Mama Tunde · PROMO · STATEMENT · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · REFER · PLANS · RC 1234567',
   );
 }
 
@@ -676,9 +705,14 @@ function plansMenu(actor: Actor): Reply {
 
 async function onButton(actor: Actor, id: string, session: Session): Promise<Reply | null> {
   const [kind, a, b2, c2] = id.split(':');
+  // Every button is checked like the command it stands for. A button id that is not in the table is refused to staff (default-deny).
+  const buttonNeeds = buttonCapability(id);
+  if (!can(actor, buttonNeeds)) return ownerOnlyReply(actor, buttonNeeds);
   switch (kind) {
     case 'TXC': return confirmAndRespond(actor, a!, async (pid) => (await redis.set(`costask:${pid}`, '1', 'EX', 3 * 86_400, 'NX')) === 'OK', async () => (await redis.set(`nametip:${actor.business.id}`, '1', 'EX', 2 * 86_400, 'NX')) === 'OK');
     case 'TXE':
+      // Editing undoes the old entry, so it must be this person's own entry (own business; a staff member: one they logged).
+      if (!canTouchBatch(actor, await getBatchRows(a ?? ''))) return reply(actor.phone).text('That entry has expired. Send it again.');
       await setSession(actor.phone, 'AWAITING_TX_EDIT', { batch_id: a });
       return reply(actor.phone).text('✏️ Send the correct version (text or voice note) and I\'ll replace it.');
     case 'TXX': return discardPending(actor, a!);
@@ -780,12 +814,18 @@ async function runBrain(
     ...input, text,
     business: {
       name: actor.business.name, recentProducts: await recentProductNames(actor.business.id), todayWat: watDateKey(),
-      owing: owingContext(await debtors(actor.business.id, 30).catch(() => [])),
+      // The debtor list goes to the model for the owner only (it helps match a payment to a debtor). Staff: nothing, so nothing can be echoed back.
+      owing: actor.isStaff ? [] : owingContext(await debtors(actor.business.id, 30).catch(() => [])),
     },
   });
   const source = input.audio ? 'whatsapp_voice' : input.image ? 'whatsapp_image'
     : /\b(credit|cr|acct|amt|ngn)\b.*\d/i.test(text ?? '') ? 'sms_forward' : 'whatsapp_text';
   void session;
+
+  // The model only chose an intent. Whether this person may do it is decided here, in code, per intent and per sub-type
+  // (each ledger line type, each QUERY_BUSINESS kind), BEFORE any data is read or changed. An intent the table does not know is refused to staff.
+  const deniedCap = firstDenied(actor, requiredCapabilities(brain));
+  if (deniedCap) return ownerOnlyReply(actor, deniedCap);
 
   switch (brain.intent) {
     case 'LOG_TRANSACTION': {
@@ -845,9 +885,9 @@ async function runBrain(
     }
     case 'QUERY_BUSINESS': {
       const q = brain.query ?? { kind: 'profit' as const };
-      if (q.kind === 'customers') return reply(actor.phone).text(myClientsText(await clientStats(actor.business.id)));
-      if (q.kind === 'lapsed_customers') return reply(actor.phone).text(lapsedText(await clientStats(actor.business.id)));
-      return reply(actor.phone).text(await answerQuery(actor.business, q));
+      if (q.kind === 'customers') return myClientsReply(actor);
+      if (q.kind === 'lapsed_customers') return lapsedReply(actor);
+      return reply(actor.phone).text(await answerQuery(actor, q));
     }
     case 'BUSINESS_ADVICE': {
       const advisor = `${env.WEB_APP_URL.replace(/\/$/, '')}/advisor`;
@@ -855,7 +895,7 @@ async function runBrain(
       if (!ok) return reply(actor.phone).text(`💬 That's my ${ADVICE_PER_DAY} chat answers for today on WhatsApp. For deeper help any time, open your advisor: ${advisor}`);
       const r = reply(actor.phone).text(brain.reply_text ?? 'Tell me a little more about your business and what you want to improve.');
       // The link on the first answer of the day and every 5th: useful, never nagging.
-      if (n === 1 || n % 5 === 0) r.text('', `📲 Charts + a deeper advisor that knows your numbers: ${advisor}`);
+      if (!actor.isStaff && (n === 1 || n % 5 === 0)) r.text('', `📲 Charts + a deeper advisor that knows your numbers: ${advisor}`);
       return r;
     }
     case 'HELP':

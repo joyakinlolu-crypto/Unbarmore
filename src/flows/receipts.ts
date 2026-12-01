@@ -7,7 +7,7 @@ import { displayPhone } from '../lib/phone.js';
 import { receiptPdf } from '../services/pdfGenerator.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { loadLogo, logoPrompt } from './branding.js';
-import { quotaReply } from './ledger.js';
+import { canTouchBatch, quotaReply } from './ledger.js';
 
 export interface ReceiptLine { description: string; quantity: number; unitPrice: number | null; amount: number }
 
@@ -31,6 +31,7 @@ const fmtDate = (iso: string) => new Date(new Date(iso).getTime() + 3600_000).to
 export async function latestReceiptBatch(actor: Actor, customerName?: string): Promise<string | null> {
   let q = db.from('transactions').select('batch_id').eq('business_id', actor.business.id).eq('status', 'confirmed')
     .in('tx_type', ['sale', 'debt_repayment']).order('confirmed_at', { ascending: false, nullsFirst: false }).limit(1);
+  if (actor.isStaff) q = q.eq('logged_by_user_id', actor.user.id);   // staff: only receipts for what they logged themselves
   const name = (customerName ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim();
   if (name) {
     const { data: cs } = await db.from('customers').select('id').eq('business_id', actor.business.id).ilike('name', `%${name}%`).limit(20);
@@ -58,7 +59,8 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
     return reply(actor.phone).text(forName ? `I can't find a recent sale or payment for "${forName}".` : 'No receipt yet — log a sale first (e.g. "sold 2 lace 50k cash"), then tap 🧾 Customer Receipt.');
   }
   const all = await getBatchRows(batchId);
-  if (!all.length || all[0]!.business_id !== actor.business.id) return reply(actor.phone).text('I can\'t find that entry any more.');
+  // Own business only, and a staff member only for entries THEY logged: a receipt carries the customer's remaining balance, so it is not a way to look up other people's sales.
+  if (!canTouchBatch(actor, all)) return reply(actor.phone).text('I can\'t find that entry any more.');
   let rows = all.filter((t) => t.status === 'confirmed' && (t.tx_type === 'sale' || t.tx_type === 'debt_repayment'));
   if (!rows.length) return reply(actor.phone).text('That entry isn\'t confirmed yet — tap ✅ Confirm first.');
 

@@ -1,3 +1,4 @@
+import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { PLANS } from '../config/plans.js';
 import { completenessFor } from './completeness.js';
 import {
@@ -106,6 +107,7 @@ export function reportTemplateParams(b: Business, r: WeeklyReport): string[] {
  */
 const CHASE_BUDGET = 3300; // characters; WhatsApp's text limit is 4096
 export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'english'): Promise<Reply> {
+  if (!can(actor, 'chase_debtors')) return ownerOnlyReply(actor, 'chase_debtors');   // every debtor, amount and phone number: owner only
   const everyone = (await debtors(actor.business.id, 12)).filter((d) => d.outstanding_debt_ngn > 0).sort((a, b) => b.outstanding_debt_ngn - a.outstanding_debt_ngn);
   if (!everyone.length) return reply(actor.phone).text('🎉 Nobody owes you money right now.');
   // The free plan gets ready reminders for the 3 BIGGEST debts: enough to feel it work, and the full list is the reason to upgrade.
@@ -147,6 +149,7 @@ export async function deadStockPromoReply(actor: Actor): Promise<Reply> {
 }
 
 export async function statementReply(actor: Actor): Promise<Reply> {
+  if (!can(actor, 'view_statement')) return ownerOnlyReply(actor, 'view_statement');   // revenue, expenses, profit, debtors: owner only
   if (!(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) {
     return reply(actor.phone).text('You\'ve used your free PDFs this month.').button('PLANS', '⭐ See plans');
   }

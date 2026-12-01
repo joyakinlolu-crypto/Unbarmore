@@ -1,3 +1,4 @@
+import { can, ownerOnlyReply } from '../lib/permissions.js';
 import crypto from 'node:crypto';
 import { normalisePhone } from '../lib/waLink.js';
 import { db, upsertCustomer, upsertProduct, type Actor } from '../db/supabase.js';
@@ -52,6 +53,7 @@ export function cleanDebts(raw: { customer_name: string; amount_ngn: number; due
 }
 
 export async function proposeDebts(actor: Actor, kv: KV, raw: Parameters<typeof cleanDebts>[0]): Promise<Reply> {
+  if (!can(actor, 'record_debts')) return ownerOnlyReply(actor, 'record_debts');   // owner only: checked before anything is read or written
   const items = cleanDebts(raw);
   if (!items.length) return reply(actor.phone).text('I couldn\'t read the names and amounts. Send them like: _Femi owes me 14k, Kalu 28k_');
   if (items.length > MAX_RECORD_LINES) return reply(actor.phone).text(`That's ${items.length} people. Please send ${MAX_RECORD_LINES} or fewer at a time.`);
@@ -94,6 +96,7 @@ export function cleanProducts(raw: { name: string; quantity?: number; cost_price
 }
 
 export async function proposeProducts(actor: Actor, kv: KV, raw: Parameters<typeof cleanProducts>[0]): Promise<Reply> {
+  if (!can(actor, 'set_products')) return ownerOnlyReply(actor, 'set_products');   // owner only: checked before anything is read or written
   const items = cleanProducts(raw);
   if (!items.length) return reply(actor.phone).text('Tell me the item with a stock count or a price, e.g. _I have 50 lace, cost 15k, I sell 20k_');
   if (items.length > MAX_RECORD_LINES) return reply(actor.phone).text(`That's ${items.length} items. Please send ${MAX_RECORD_LINES} or fewer at a time.`);
@@ -146,6 +149,7 @@ export function cleanClients(raw: { name: string; phone?: string }[] | undefined
 }
 
 export async function proposeClients(actor: Actor, kv: KV, raw: Parameters<typeof cleanClients>[0]): Promise<Reply> {
+  if (!can(actor, 'record_clients')) return ownerOnlyReply(actor, 'record_clients');   // owner only: checked before anything is read or written
   const items = cleanClients(raw);
   if (!items.length) return reply(actor.phone).text('Send me the names, with phone numbers if you have them, like: _add my customers: Femi 08031234567, Kalu 08051234567_');
   if (items.length > MAX_RECORD_LINES * 2) return reply(actor.phone).text(`That's ${items.length} people. Please send ${MAX_RECORD_LINES * 2} or fewer at a time.`);
@@ -173,6 +177,7 @@ type Undo =
   | { kind: 'clients'; rows: { id: string; created: boolean; prevPhone: string | null }[] };
 
 export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<Reply> {
+  if (!can(actor, 'confirm_record_action')) return ownerOnlyReply(actor, 'confirm_record_action');   // owner only: checked before anything is read or written
   const raw = await kv.getdel(key(actor.phone, tk)); // atomic: a double-tap can only apply once
   if (!raw) return reply(actor.phone).text('That one has expired or was already handled. Send it again.');
   const p = JSON.parse(raw) as Pending;
@@ -234,11 +239,13 @@ export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<R
 }
 
 export async function cancelAction(actor: Actor, kv: KV, tk: string): Promise<Reply> {
+  if (!can(actor, 'confirm_record_action')) return ownerOnlyReply(actor, 'confirm_record_action');
   await kv.getdel(key(actor.phone, tk));
   return reply(actor.phone).text('👍 Cancelled. Nothing was changed.');
 }
 
 export async function undoAction(actor: Actor, kv: KV, tk: string): Promise<Reply> {
+  if (!can(actor, 'confirm_record_action')) return ownerOnlyReply(actor, 'confirm_record_action');
   const raw = await kv.getdel(undoKey(actor.phone, tk));
   if (!raw) return reply(actor.phone).text('Nothing to undo. Undo works for 10 minutes after confirming.');
   const u = JSON.parse(raw) as Undo;
@@ -271,6 +278,7 @@ export async function undoAction(actor: Actor, kv: KV, tk: string): Promise<Repl
 export { normalisePhone };
 
 export async function saveCustomerPhone(actor: Actor, nameRaw: string, phoneRaw: string): Promise<Reply> {
+  if (!can(actor, 'update_customer')) return ownerOnlyReply(actor, 'update_customer');   // owner only: checked before anything is read or written
   const name = normName(nameRaw).slice(0, 60);
   const phone = normalisePhone(phoneRaw);
   if (name.length < 2) return reply(actor.phone).text('Whose number is it? Try: _Femi\'s number is 08031234567_');

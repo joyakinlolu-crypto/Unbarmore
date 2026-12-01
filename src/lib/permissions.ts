@@ -1,0 +1,136 @@
+/**
+ * WHO MAY DO WHAT on WhatsApp. This file is the only place that decides it.
+ *
+ * Owners keep everything they had. Staff get ONLY what is named in STAFF_ALLOWED (an allowlist, not a denylist):
+ * a capability that is not listed, misspelt, or added later is refused to staff until someone deliberately lists it here.
+ *
+ * The decision is made by application code, before any data is read or changed. Gemini only turns words into an intent; it never grants
+ * anything. Every way in is checked: typed commands, buttons, AI intents (and the specific sub-type of an intent), pending states, and the
+ * sensitive data functions themselves (defence in depth, in case a new route to them is added).
+ */
+import type { Actor } from '../db/supabase.js';
+import type { BrainResult, QUERY_KINDS } from '../services/geminiBrain.js';
+import { reply, type Reply } from '../services/whatsapp.js';
+
+export type QueryKind = (typeof QUERY_KINDS)[number];
+
+/** Everything staff ARE allowed to do (A in the approved policy). */
+export const STAFF_ALLOWED: ReadonlySet<string> = new Set([
+  'record_sale',               // "sold 2 lace 50k"
+  'record_payment',            // a customer pays a debt
+  'create_invoice',            // make a quotation / invoice (NOT mark it paid, extend or cancel it)
+  'make_receipt',              // only for entries this staff member logged (see receipts.ts)
+  'make_flyer',
+  'make_video',
+  'draft_sales_reply',
+  'view_product_price_stock',  // selling price and stock level, never cost or margin
+  'view_dead_stock',           // names and stock left of items that are not selling
+  'check_transfer_screenshot',
+  'undo_own_entry',            // the owner is notified every time
+  'use_help',                  // help, menu, greetings, small talk, "I can't do that" answers
+  'general_advice',            // free advice with NO business data given to the model
+  'check_customer_has_balance', // a yes/no for ONE named customer. Never the amount, never a list.
+]);
+
+/** Allowed to staff only while the OWNER has switched on `staff_can_record_expenses_and_restock` for THIS business. */
+const STAFF_CONDITIONAL: ReadonlySet<string> = new Set(['record_expense', 'record_restock']);
+
+/**
+ * Every capability the bot knows. Anything marked "owner" is simply absent from STAFF_ALLOWED.
+ * Listed here so a typo fails to compile, and so the full set is readable in one place.
+ */
+export type Capability =
+  | 'record_sale' | 'record_payment' | 'create_invoice' | 'make_receipt' | 'make_flyer' | 'make_video' | 'draft_sales_reply'
+  | 'view_product_price_stock' | 'view_dead_stock' | 'check_transfer_screenshot' | 'undo_own_entry' | 'use_help' | 'general_advice'
+  | 'check_customer_has_balance'
+  | 'record_expense' | 'record_restock'
+  // ── owner only ──
+  | 'view_business_totals'   // the day's sales / spending / profit line
+  | 'view_cost_prices'       // cost prices, margins, supplier costs, Inflation Shield
+  | 'view_profit' | 'view_cash' | 'view_expenses' | 'view_top_products' | 'view_top_customers'
+  | 'view_debtors' | 'chase_debtors' | 'set_promise_date' | 'record_debts' | 'customer_balance'
+  | 'view_customers' | 'view_lapsed_customers' | 'customer_outreach' | 'update_customer' | 'record_clients'
+  | 'view_statement' | 'view_day_summary' | 'cash_count'
+  | 'view_invoices' | 'invoice_mark_paid' | 'invoice_extend' | 'invoice_cancel'
+  | 'set_products' | 'accept_margin_shield' | 'confirm_record_action'
+  | 'view_wallet' | 'view_subscription' | 'buy_credits'
+  | 'business_settings' | 'manage_staff' | 'staff_expense_setting' | 'open_dashboard' | 'request_data_deletion' | 'remake_video' | 'view_setup_checklist';
+
+/** Can this person do this? Owners: yes. Staff: only the allowlist, and the expenses/restock pair only when the owner switched it on. */
+export function can(actor: Pick<Actor, 'isStaff'> & { business?: { staff_can_record_expenses_and_restock?: boolean | null } }, capability: Capability | (string & {})): boolean {
+  if (!actor.isStaff) return true;
+  if (STAFF_CONDITIONAL.has(capability)) {
+    // Strictly `=== true`: a column that does not exist yet (migration 022 not run), is null, or could not be read means NO.
+    return actor.business?.staff_can_record_expenses_and_restock === true;
+  }
+  return STAFF_ALLOWED.has(capability);
+}
+
+// ───────────── What each kind of request needs ─────────────
+
+/** A ledger line's type → the capability to record it. */
+export const TX_CAPABILITY: Record<string, Capability> = { sale: 'record_sale', debt_repayment: 'record_payment', expense: 'record_expense', restock: 'record_restock' };
+export const txCapability = (type: string): Capability | 'unknown_transaction_type' => TX_CAPABILITY[type] ?? 'unknown_transaction_type';
+
+/** QUERY_BUSINESS is not one permission: each question type has its own. Staff get stock_level and dead_stock only (plus a yes/no on ONE customer). */
+const QUERY_CAPABILITY: Record<QueryKind, Capability> = {
+  profit: 'view_profit', cash_today: 'view_cash', debtors: 'view_debtors', top_products: 'view_top_products', top_customers: 'view_top_customers',
+  customers: 'view_customers', lapsed_customers: 'view_lapsed_customers', dead_stock: 'view_dead_stock', expenses_by_category: 'view_expenses',
+  stock_level: 'view_product_price_stock',
+};
+export function queryCapability(q: { kind: string; customer_name?: string | null }): Capability | 'unknown_query' {
+  if (q.kind === 'debtors' && q.customer_name?.trim()) return 'check_customer_has_balance'; // "does Femi owe?" → yes/no for staff, full answer for the owner
+  return QUERY_CAPABILITY[q.kind as QueryKind] ?? 'unknown_query';
+}
+
+type Intent = BrainResult['intent'];
+/** Intents whose permission does not depend on a sub-type. LOG_TRANSACTION and QUERY_BUSINESS are decided per line / per question type below. */
+const INTENT_CAPABILITY: Partial<Record<Intent, Capability>> = {
+  RECORD_DEBTS: 'record_debts', SET_PRODUCTS: 'set_products', UPDATE_CUSTOMER: 'update_customer', RECORD_CLIENTS: 'record_clients',
+  CUSTOMER_OUTREACH: 'customer_outreach', VERIFY_BANK_ALERT: 'check_transfer_screenshot', DRAFT_SALES_REPLY: 'draft_sales_reply',
+  CREATE_VIDEO_SCRIPT: 'make_video', CHASE_DEBTS: 'chase_debtors', CREATE_QUOTE: 'create_invoice', SAVE_LOGO: 'business_settings',
+  UNDO_LAST: 'undo_own_entry', CORRECT_LAST: 'use_help', NOT_SUPPORTED: 'use_help', BUSINESS_ADVICE: 'general_advice', ACKNOWLEDGE: 'use_help',
+  HELP: 'use_help', OFF_TOPIC: 'use_help',
+};
+
+/** Everything the router's answer needs permission for. An intent that is not in the table (a new one, a model slip) needs 'unknown_intent', which staff never have. */
+export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { transactions?: { type: string }[]; query?: { kind: string; customer_name?: string | null } }) | null | undefined): (Capability | string)[] {
+  if (!brain) return ['unknown_intent'];     // no usable answer from the model: nothing is allowed to run for staff
+  if (brain.intent === 'LOG_TRANSACTION') return [...new Set((brain.transactions ?? []).map((t) => txCapability(t.type)))];
+  if (brain.intent === 'QUERY_BUSINESS') return [queryCapability(brain.query ?? { kind: 'profit' })];
+  return [INTENT_CAPABILITY[brain.intent] ?? 'unknown_intent'];
+}
+
+/** Buttons: the part of the id before the first ":". An id not listed here needs 'unknown_button', which staff never have (true default-deny). */
+const BUTTON_CAPABILITY: Record<string, Capability> = {
+  TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXU: 'undo_own_entry', RCPT: 'make_receipt',
+  HELP: 'use_help', MSK: 'use_help', LOGHOW: 'use_help', VRES: 'make_video', BTN_DEADSTOCK_PROMO: 'make_video',
+  ACTOK: 'confirm_record_action', ACTNO: 'confirm_record_action', ACTUNDO: 'confirm_record_action',
+  LOGO: 'business_settings', LOGOC: 'business_settings', THEME: 'business_settings', ONB_SKIP: 'business_settings', REFY: 'business_settings',
+  PAIN_OWE: 'business_settings', PAIN_STOCK: 'business_settings', PAIN_FOLLOW: 'business_settings', PAIN_PROFIT: 'business_settings', PAIN_START: 'business_settings',
+  QPAID: 'invoice_mark_paid', QPM: 'invoice_mark_paid', QEXT: 'invoice_extend', QCAN: 'invoice_cancel',
+  MSA: 'accept_margin_shield',
+  BOOST1: 'view_subscription', BOOST2: 'view_subscription', PLANS: 'view_subscription', PAY: 'view_subscription',
+  BUYV1: 'buy_credits', BUYV3: 'buy_credits', PAYOUT: 'view_wallet', WITHDRAW: 'view_wallet',
+  BTN_CHASE_DEBT: 'chase_debtors', WINBACK: 'customer_outreach', BTN_EXPORT_PDF: 'view_statement', DASHLINK: 'open_dashboard',
+};
+export const buttonCapability = (id: string): Capability | 'unknown_button' => BUTTON_CAPABILITY[id.split(':')[0] ?? ''] ?? 'unknown_button';
+
+/** Pending conversation states: what the person is allowed to be in the middle of. Unlisted states are refused to staff. */
+const STATE_CAPABILITY: Record<string, Capability> = {
+  AWAITING_FLYER_INFO: 'make_flyer', AWAITING_VIDEO_DETAILS: 'make_video', AWAITING_TX_EDIT: 'record_sale', AWAITING_TX_CONFIRM: 'record_sale',
+  AWAITING_PAYOUT_DETAILS: 'view_wallet', AWAITING_SHEET_LINK: 'business_settings', ONBOARDING_REFERRAL: 'business_settings', ONBOARDING_NAME: 'business_settings',
+};
+export const stateCapability = (state: string): Capability | 'unknown_state' | null => (state === 'IDLE' ? null : STATE_CAPABILITY[state] ?? 'unknown_state');
+
+// ───────────── Refusals ─────────────
+
+export const OWNER_ONLY_TEXT = '🔒 That is for the business owner. Please ask the owner.';
+export const STAFF_EXPENSE_TEXT = '🔒 Recording expenses and stock purchases needs the owner\'s permission. The owner can allow it by sending *STAFF EXPENSES ON*.';
+
+/** The short, polite refusal. Costs nothing and touches no data. */
+export const ownerOnlyText = (capability?: string): string => (capability === 'record_expense' || capability === 'record_restock' ? STAFF_EXPENSE_TEXT : OWNER_ONLY_TEXT);
+export const ownerOnlyReply = (actor: Pick<Actor, 'phone'>, capability?: string): Reply => reply(actor.phone).text(ownerOnlyText(capability));
+
+/** For the string-returning data functions (answerQuery): the first capability this actor lacks, or null if all are allowed. */
+export const firstDenied = (actor: Parameters<typeof can>[0], caps: (Capability | string)[]): string | null => caps.find((c) => !can(actor, c)) ?? null;

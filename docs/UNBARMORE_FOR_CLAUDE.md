@@ -37,7 +37,7 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 - **Log sales and expenses** by text or voice note: "sold 2 bags rice 30k cash, bought fuel 5k". It confirms before saving. UNDO within 5 minutes.
 - **Debts:** record who owes you, ask "who owes me?", `CHASE` writes a polite reminder for each person (English, Pidgin or Yoruba) that the owner sends with one tap. "Femi will pay Friday" sets a reminder for that morning.
 - **Customer statement:** `BALANCE Mama Tunde` shows what she owes and gives a ready message (last purchases, payments, balance) that the owner taps to send from their own WhatsApp.
-- **Staff numbers (Growth):** up to 10 staff each tell the bot their sales; the owner gets an alert for each one.
+- **Staff numbers (Growth):** up to 10 staff. Staff can record sales and customer payments, make receipts (for their own entries), invoices, flyers and videos, check a transfer screenshot, and see a product's price and stock. They never see profit, totals, debts, customer lists, cost prices, the weekly statement, wallet or settings, and cannot mark invoices paid or change prices. Expenses and restock are off for staff unless the owner sends `STAFF EXPENSES ON`. The owner gets a message for each staff entry and each staff undo (held until the owner next messages if the free window is closed).
 - **True profit:** after the cost of goods, not just money in. Says how complete the number is.
 - **Receipts and invoices** as branded PDFs with the shop's name, logo, bank details. Invoices can have a payment plan and part-payments.
 - **Sales videos** from 2 to 3 product photos, with a voiceover (English, Pidgin, Yoruba), made in minutes.

@@ -1,3 +1,4 @@
+import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { PLANS } from '../config/plans.js';
 import { env } from '../config/env.js';
 import { consumeQuota, createPendingBatch, db, signedUrl, uploadFile, upsertCustomer, type Actor, type TxnDraft } from '../db/supabase.js';
@@ -132,6 +133,7 @@ export async function createQuote(actor: Actor, req: QuoteRequest): Promise<Repl
 }
 
 export async function quotesListReply(actor: Actor): Promise<Reply> {
+  if (!can(actor, 'view_invoices')) return ownerOnlyReply(actor, 'view_invoices');   // who owes how much on open invoices
   const { data, error } = await db.from('quotes').select('*').eq('business_id', actor.business.id).eq('status', 'open').order('quote_no', { ascending: false }).limit(10);
   if (error) return reply(actor.phone).text(NOT_READY);
   const rows = ((data ?? []) as Record<string, unknown>[]).map(toRow);
@@ -150,6 +152,7 @@ const missing = (no: number) => reply('').text(`I can't find invoice ${quoteLabe
 
 /** "INV-014 PAID": ask HOW they paid (cash and transfers are counted differently in the drawer), unless the owner already said. */
 export async function quotePaid(actor: Actor, ref: { no?: number; id?: string }, method: 'cash' | 'transfer' | 'pos' | null, amount: number | null = null): Promise<Reply> {
+  if (!can(actor, 'invoice_mark_paid')) return ownerOnlyReply(actor, 'invoice_mark_paid');   // staff may CREATE invoices; only the owner records that one was paid
   const q = await findQuote(actor.business.id, ref);
   if (!q) return reply(actor.phone).text(`I can't find that invoice. Say *INVOICES* to see your open ones.`);
   if (q.status === 'paid') return reply(actor.phone).text(`${quoteLabel(q.quote_no)} was already marked paid ✅`);
@@ -204,6 +207,7 @@ export async function quotePaid(actor: Actor, ref: { no?: number; id?: string },
 }
 
 export async function quoteExtend(actor: Actor, ref: { no?: number; id?: string }, days: number): Promise<Reply> {
+  if (!can(actor, 'invoice_extend')) return ownerOnlyReply(actor, 'invoice_extend');
   if (!PLANS[actor.business.subscription_tier].quoteExpiry) {
     return reply(actor.phone).text('Free invoices have no expiry, so there is nothing to extend. Starter adds a validity period and expiry reminders.').button('PLANS', '⭐ See plans');
   }
@@ -218,6 +222,7 @@ export async function quoteExtend(actor: Actor, ref: { no?: number; id?: string 
 }
 
 export async function quoteCancel(actor: Actor, ref: { no?: number; id?: string }): Promise<Reply> {
+  if (!can(actor, 'invoice_cancel')) return ownerOnlyReply(actor, 'invoice_cancel');
   const q = await findQuote(actor.business.id, ref);
   if (!q) return reply(actor.phone).text(`I can't find that invoice. Say *INVOICES* to see your open ones.`);
   if (q.status !== 'open') return reply(actor.phone).text(`${quoteLabel(q.quote_no)} is already ${q.status}.`);
