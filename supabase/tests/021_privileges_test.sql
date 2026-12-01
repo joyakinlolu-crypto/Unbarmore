@@ -1,4 +1,5 @@
--- Run: psql -v ON_ERROR_STOP=1 -f supabase/tests/021_privileges_test.sql   (any database with the migrations applied, or the Supabase SQL editor: it only reads)
+-- Run: psql -v ON_ERROR_STOP=1 -f supabase/tests/021_privileges_test.sql   (any database with the migrations applied). It only reads.
+-- In the Supabase SQL editor, paste everything except the last line (the editor does not understand \echo): no error = passed.
 -- Fails with a list of names if a function or table in `public` is reachable by the public API roles. Run it after every new migration.
 DO $$
 DECLARE open_fns TEXT; open_tables TEXT; no_rls TEXT; policies TEXT;
