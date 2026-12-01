@@ -17,6 +17,8 @@ export interface FakeApiOptions {
   owner?: (phone: string) => Record<string, unknown> | null;      // the business_users row (with embedded `businesses`) for a phone
   beforeSend?: (to: string, body: Record<string, unknown>) => void | Promise<void>;
   failSendsTo?: Set<string>;
+  defaults?: Record<string, Record<string, unknown>>;                // column defaults the real database would fill in on insert (e.g. video_jobs.status = 'queued')
+  readTable?: (table: string, params: URLSearchParams) => Promise<Record<string, unknown>[] | undefined>;   // forward chosen table reads elsewhere (e.g. to real Postgres)
 }
 export interface FakeApi {
   url: string;
@@ -84,12 +86,15 @@ export async function startFakeApi(opts: FakeApiOptions = {}): Promise<FakeApi> 
       if (rpc && method === 'POST') {
         const name = rpc[1]!; api.rpcCalls.push({ name, args: body ?? {} });
         const out = opts.rpc ? await opts.rpc(name, body ?? {}) : (name.startsWith('consume') ? true : null);
+        if (out && typeof out === 'object' && '__httpError' in (out as object)) { const e = (out as { __httpError: { status: number; body: unknown } }).__httpError; return json(e.status, e.body); }
         return json(200, out ?? null);
       }
       const t = /^\/rest\/v1\/([^/]+)$/.exec(u.pathname);
       if (t) {
         const table = t[1]!; const rows = (api.tables[table] ??= []);
         if (method === 'GET') {
+          const forwarded = await opts.readTable?.(table, u.searchParams);
+          if (forwarded) return send(forwarded);
           let found = rows.filter((r) => matches(r, u.searchParams));
           if (table === 'business_users') {
             const phone = u.searchParams.get('phone_number')?.replace(/^eq\./, '');
@@ -108,7 +113,7 @@ export async function startFakeApi(opts: FakeApiOptions = {}): Promise<FakeApi> 
               if (String(req.headers.prefer ?? '').includes('merge-duplicates')) { Object.assign(clash, it); out.push(clash); continue; }
               return json(409, { code: '23505', message: `duplicate key value violates unique constraint on ${table}`, details: null, hint: null });
             }
-            const row = { id: `${table}-${++seq}`, ...it }; rows.push(row); out.push(row);
+            const row = { id: `${table}-${++seq}`, ...(opts.defaults?.[table] ?? {}), ...it }; rows.push(row); out.push(row);
           }
           return String(req.headers.prefer ?? '').includes('return=representation') ? send(out, 201) : void (res.writeHead(201), res.end());
         }

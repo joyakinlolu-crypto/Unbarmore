@@ -2,7 +2,9 @@
  * INTERIM financial safeguards (phase 1), proven END TO END with real Redis + the production BullMQ workers (real retries, 3 attempts):
  * before the safeguards, each failed attempt kept its charge (OCR 3×, flyer 3×, statement 3×, video 2 allowances + 1 bought credit + 3 job rows).
  * Faked: Supabase (an in-memory recorder of every RPC and write), the WhatsApp HTTP API, media download, Gemini, the flyer renderer.
- * These interim refunds are superseded by the usage-ledger lifecycle (phase 3).
+ * These interim refunds are the FALLBACK used when migration 025 is not applied: the fake database answers "function not found" for the ledger
+ * functions, so every charge takes the older counters. (With the ledger the lifecycle is charge once / settle / refund on permanent failure:
+ * usageLifecycle.redis.test.ts.)
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -42,7 +44,11 @@ const h = vi.hoisted(() => {
   });
   const client = {
     from: (t: string) => chain(t),
-    rpc: (name: string, args: Record<string, unknown>) => { state.rpcs.push({ name, args }); return Promise.resolve({ data: name.startsWith('consume') ? true : null, error: null }); },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      state.rpcs.push({ name, args });
+      if (/_op$|_scope$|stale_ops$/.test(name)) return Promise.resolve({ data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name}` } });   // migration 025 not applied
+      return Promise.resolve({ data: name.startsWith('consume') ? true : null, error: null });
+    },
     storage: { from: () => ({ upload: async () => (state.uploadFails ? { error: { message: 'storage down' } } : { error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.example/x' }, error: null }) }) },
   };
   return { state, client };
@@ -73,7 +79,7 @@ beforeEach(async () => {
   phone = `23480${Math.floor(10000000 + Math.random() * 89999999)}`;
   Object.assign(h.state, { jobsInserted: 0, uploadFails: false, ocrFails: false });
   h.state.rpcs.length = 0; h.state.writes.length = 0; h.state.sent.length = 0;
-  for (const k of await redis.keys('vid_today:b1:*')) await redis.del(k);
+  for (const k of [...(await redis.keys('vid_today:b1:*')), ...(await redis.keys('vid_set:b1:*'))]) await redis.del(k);
   await redis.del(`flyer:${phone}:${watDateKey()}`);
   vi.stubGlobal('fetch', vi.fn(async (_u: string, init?: { body?: string }) => { const b = String(init?.body ?? ''); h.state.sent.push({ to: (JSON.parse(b || '{}') as { to?: string }).to ?? '', body: b }); return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'w' }] }) } as never; }));
   vi.spyOn(console, 'error').mockImplementation(() => undefined);

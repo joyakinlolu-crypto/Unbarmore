@@ -15,12 +15,12 @@ import { foundingPrice } from '../lib/pricing.js';
 import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import {
   addStaff, claimMessage, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
-  resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, createBusiness, debtors,
+  resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, refundScope, refundUnlessLedgered, createBusiness, debtors,
   type Actor, type Session,
 } from '../db/supabase.js';
 import { imageBatchQueue, QUEUE, redisConnection } from '../lib/queues.js';
 import { ngn, watDateKey } from '../lib/money.js';
-import { dailyCount } from '../lib/rateLimit.js';
+import { dailyCount, uncountOnce } from '../lib/rateLimit.js';
 import { generateStructured, readBankAlert, routeMessage, type BrainResult } from '../services/geminiBrain.js';
 import { connectSheet, extractSheetId, SHEETS_SERVICE_EMAIL } from '../services/googleSheets.js';
 import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../services/paystack.js';
@@ -49,6 +49,10 @@ import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.
 import { createOwnerMagicLink } from '../services/webLink.js';
 import { withInterimNotice } from '../lib/interim.js';
 import { claimInbound, type ClaimState } from '../lib/inboundClaim.js';
+import { currentOpScope, withOpScope } from '../lib/opScope.js';
+import { sendOnce } from '../lib/sendOnce.js';
+import { settleWithRetry } from '../lib/settleCharges.js';
+import { createHash } from 'node:crypto';
 import { imgBufferKey, popImageBatch, restoreImageBatch } from '../lib/imageBuffer.js';
 import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
@@ -89,22 +93,37 @@ const LOCK_KEY = (phone: string) => `lock:msg:${phone}`;
  * effects twice — e.g. the user's "Hi" becoming their business name. We retry only the HTTP send, and only for
  * transient errors (network, 429, 5xx). Permanent errors (expired token, user not allowed, …) are logged, not thrown.
  */
-export async function sendReplySafely(r: Reply, to: string): Promise<boolean> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      await r.send();
-      return true;
-    } catch (err) {
-      const msg = String((err as Error)?.message ?? err);
-      const transient = /fetch failed|ECONNRESET|ETIMEDOUT|WhatsApp API (429|5\d\d)\b/.test(msg);
-      if (!transient || attempt === 2) {
-        console.error(`[send] reply to ${to} not delivered (${transient ? 'gave up after retries' : 'permanent error'}): ${msg}`);
-        return false;
+export async function sendReplySafely(r: Reply, to: string, dedupeKey?: string): Promise<boolean> {
+  const deliver = async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await r.send();
+        return true;
+      } catch (err) {
+        const msg = String((err as Error)?.message ?? err);
+        const transient = /fetch failed|ECONNRESET|ETIMEDOUT|WhatsApp API (429|5\d\d)\b/.test(msg);
+        if (!transient || attempt === 2) {
+          console.error(`[send] reply to ${to} not delivered (${transient ? 'gave up after retries' : 'permanent error'}): ${msg}`);
+          return false;
+        }
+        await new Promise((res) => setTimeout(res, 1000 * (attempt + 1) ** 2)); // 1s, 4s
       }
-      await new Promise((res) => setTimeout(res, 1000 * (attempt + 1) ** 2)); // 1s, 4s
     }
-  }
-  return false;
+    return false;
+  };
+  if (!dedupeKey) return deliver();
+  // With a key the notification is sent at most once even if the job is retried or re-run after a crash (lib/sendOnce.ts).
+  // A send that FAILED releases the key, so the retry can still deliver it.
+  try {
+    const out = await sendOnce(dedupeKey, async () => { if (!(await deliver())) throw new Error('not delivered'); return true; });
+    return out.sent;
+  } catch { return false; }
+}
+
+/** True when a failed job will not be retried: it used all its attempts, or BullMQ gave up on it (e.g. its worker kept dying: attemptsMade is then LOWER than attempts). */
+export async function isPermanentFailure(job: { attemptsMade: number; opts: { attempts?: number }; getState(): Promise<string> }): Promise<boolean> {
+  if (job.attemptsMade >= (job.opts.attempts ?? 1)) return true;
+  return (await (job.getState?.() ?? Promise.resolve('unknown')).catch(() => 'unknown')) === 'failed';
 }
 
 // ═════════════════════════ ENTRY ═════════════════════════
@@ -127,17 +146,24 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
     // claim before it crashed is processed. Without the marker, a crash between the database insert and saving `claimed` lost the message.
     if ((await claimInbound(job, msg.id, claimMessage)) === 'duplicate') return;
     void markReadWithTyping(msg.id);
-    // If the AI is slow (>12s), tell the user we are on it — once. Silence on WhatsApp reads as "broken".
-    const r = await withInterimNotice(() => handle(msg, profileName), env.INTERIM_NOTICE_MS, async () => { await reply(phone).text('⏳ Processing your entry...').send(); });
-    if (r && !r.isEmpty) {
-      // Still no business name? Ask softly on the 2nd and 4th reply, inside the same message (one message per action).
-      const asked = await redis.get(UNNAMED_KEY(phone));
-      if (asked !== null) {
-        const n = await redis.incr(UNNAMED_COUNT_KEY(phone));
-        if (n === 2 || n === 4) r.text('', '📝 What is your business name? Reply like: _my business is Ada Fabrics_. It shows on your flyers and receipts.');
+    // Everything this message charges belongs to ONE scope (lib/opScope.ts): charged once even if the job is retried, settled when it succeeds,
+    // refunded only if it fails permanently (the failed handler below).
+    const scope = `msg:${msg.id}`;
+    await withOpScope(scope, async () => {
+      // If the AI is slow (>12s), tell the user we are on it — once. Silence on WhatsApp reads as "broken".
+      const r = await withInterimNotice(() => handle(msg, profileName), env.INTERIM_NOTICE_MS, async () => { await sendOnce(`interim:${msg.id}`, () => reply(phone).text('⏳ Processing your entry...').send()); });
+      if (r && !r.isEmpty) {
+        // Still no business name? Ask softly on the 2nd and 4th reply, inside the same message (one message per action).
+        const asked = await redis.get(UNNAMED_KEY(phone));
+        if (asked !== null) {
+          await redis.sadd(UNNAMED_COUNT_KEY(phone), msg.id);            // a set of message ids: a retry of the same message does not count twice
+          const n = await redis.scard(UNNAMED_COUNT_KEY(phone));
+          if (n === 2 || n === 4) r.text('', '📝 What is your business name? Reply like: _my business is Ada Fabrics_. It shows on your flyers and receipts.');
+        }
+        await sendReplySafely(r, phone, `reply:${msg.id}`);             // at most once, even if this job runs again after a crash
       }
-      await sendReplySafely(r, phone);
-    }
+    }, { final: () => job.attemptsMade + 1 >= (job.opts.attempts ?? 1) });
+    await settleWithRetry(scope);
   } finally {
     await redis.del(LOCK_KEY(phone));
   }
@@ -255,7 +281,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
 
 const REF_RE = REF_CODE_RE;
 const UNNAMED_KEY = (phone: string) => `unnamed:${phone}`;
-const UNNAMED_COUNT_KEY = (phone: string) => `unnamed_n:${phone}`;
+const UNNAMED_COUNT_KEY = (phone: string) => `unnamed_ids:${phone}`;   // a SET of message ids (the old key held a plain counter: a new name avoids a WRONGTYPE clash)
 
 async function onboarding(msg: WaInboundMessage, session: Session, profileName: string | null): Promise<Reply> {
   const phone = msg.from;
@@ -415,7 +441,7 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
       if (/^(?:cancel|stop|no|nevermind|never mind)$/i.test(text.trim())) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text('OK, cancelled. Send a photo with *flyer* any time.'); }
       const pick = parseFlyerOptions(text);
       if (!flyerCaption(pick.caption)) return reply(actor.phone).text('I need the *product name* and *price*, like _Oyin Ado 7k_. (Say *cancel* to stop.)');
-      const { ok } = await dailyCount(redis, `flyer:${actor.phone}:${watDateKey()}`, FLYER_PER_DAY);
+      const { ok } = await dailyCount(redis, `flyer:${actor.phone}:${watDateKey()}`, FLYER_PER_DAY, currentOpScope() ?? undefined);
       await setSession(actor.phone, 'IDLE', {});
       if (!ok) return reply(actor.phone).text(`You've made ${FLYER_PER_DAY} pictures today. Try again tomorrow.`);
       const photo = await downloadFile('raw-images', String(p.path ?? ''));
@@ -886,7 +912,7 @@ async function runBrain(
         const path = await uploadFile('raw-images', `${actor.business.id}/alerts/${Date.now()}.jpg`, input.image.data, input.image.mimeType);
         return bankAlertReply(actor, alert, path);
       } catch (e) {
-        await refundQuota(actor.business.id, 'ocr_scans_used_this_month').catch(() => undefined);
+        await refundUnlessLedgered(() => refundQuota(actor.business.id, 'ocr_scans_used_this_month')).catch(() => undefined);
         throw e;
       }
     }
@@ -914,7 +940,7 @@ async function runBrain(
     }
     case 'BUSINESS_ADVICE': {
       const advisor = `${env.WEB_APP_URL.replace(/\/$/, '')}/advisor`;
-      const { ok, n } = await dailyCount(redis, `advice:${actor.phone}:${watDateKey()}`, ADVICE_PER_DAY);
+      const { ok, n } = await dailyCount(redis, `advice:${actor.phone}:${watDateKey()}`, ADVICE_PER_DAY, currentOpScope() ?? undefined);
       if (!ok) return reply(actor.phone).text(`💬 That's my ${ADVICE_PER_DAY} chat answers for today on WhatsApp. For deeper help any time, open your advisor: ${advisor}`);
       const r = reply(actor.phone).text(brain.reply_text ?? 'Tell me a little more about your business and what you want to improve.');
       // The link on the first answer of the day and every 5th: useful, never nagging.
@@ -1002,17 +1028,29 @@ async function unsupportedNote(phone: string): Promise<void> {
 export async function flushImageBatch(phone: string, ctx: { final?: boolean } = {}): Promise<void> {
   const raw = await popImageBatch(redis, phone);
   if (!raw.length) return;
+  // One scope per batch, named by what is IN it, so a retry of the same batch (the photos are put back unchanged) replays the same charge keys.
+  const scope = batchScope(phone, raw);
+  const final = ctx.final !== false;
+  let processed = false;
   try {
-    await processImageBatch(phone, raw);
+    await withOpScope(scope, () => processImageBatch(phone, raw, scope), { final: () => final });
+    processed = true;
+    await settleWithRetry(scope);                  // the work is done: its charges become final
   } catch (err) {
-    if (ctx.final === false) {
+    if (!final) {
       await restoreImageBatch(redis, phone, raw).catch((e) => console.error('[images] could not put the photos back:', String((e as Error)?.message ?? e).slice(0, 200)));
+    } else if (!processed) {
+      await refundScope(scope).catch((e) => console.error('[ledger] could not refund a failed photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));   // permanent failure
     }
     throw err;
   }
 }
 
-async function processImageBatch(phone: string, raw: string[]): Promise<void> {
+/** The identity of a photo batch: the same photos in the same order are always the same batch (so a retry reuses its charges). */
+export const batchScope = (phone: string, raw: string[]): string =>
+  `batch:${createHash('sha1').update(`${phone}|${raw.map((r) => { try { return (JSON.parse(r) as { mediaId?: string }).mediaId ?? r; } catch { return r; } }).join(',')}`).digest('hex').slice(0, 20)}`;
+
+async function processImageBatch(phone: string, raw: string[], scope: string): Promise<void> {
   const items = raw.map((s) => JSON.parse(s) as { mediaId: string; caption: string; mime: string });
 
   const actor = await resolveActor(phone);
@@ -1026,19 +1064,19 @@ async function processImageBatch(phone: string, raw: string[]): Promise<void> {
   // Photos + a caption with a name and a price = video details. Read deterministically: the AI router reads "Cord lace 17500" as
   // "update my product prices" (and, for a single photo, silently dropped the picture).
   if (isFlyerCaption(caption) && !flyersOn()) {
-    await sendReplySafely(reply(phone).text(...FLYERS_OFF), phone);
+    await sendReplySafely(reply(phone).text(...FLYERS_OFF), phone, `reply:${scope}`);
     return;
   }
   if (isFlyerCaption(caption)) {
     const flyerKey = `flyer:${phone}:${watDateKey()}`;
     let counted = false;
     try {
-      const { ok } = await dailyCount(redis, flyerKey, FLYER_PER_DAY);
+      const { ok } = await dailyCount(redis, flyerKey, FLYER_PER_DAY, scope);
       counted = true;
       if (ok && wantsAiPoster(caption)) {
         // Fully designed AI poster: needs the name and price in the caption, and spends a video credit.
         r = await aiPosterReply(actor, images[0]!, caption);
-        await sendReplySafely(r, phone);
+        await sendReplySafely(r, phone, `reply:${scope}`);
         return;
       }
       const pick = parseFlyerOptions(caption);
@@ -1050,13 +1088,13 @@ async function processImageBatch(phone: string, raw: string[]): Promise<void> {
         await setSession(phone, 'AWAITING_FLYER_INFO', { path, palette: pick.palette, tag: pick.tag ?? null });
         r = reply(phone).text('🖼️ Got your photo. *What is the product name and price?*', 'Like: _Oyin Ado 7k_', 'Add *SALE*, *NEW* or *RESTOCK* for a headline and *NAVY* or *WINE* for a colour.');
       }
-      await sendReplySafely(r, phone);
+      await sendReplySafely(r, phone, `reply:${scope}`);
       return;
     } catch (err) {
       // A failed drawing is no longer swallowed here (that is what hid it from the queue). It is retried like any other batch, so the attempt
       // must not use up one of the owner's daily pictures: give the count back before rethrowing.
       console.error('[flyer] failed:', String((err as Error)?.message ?? err).slice(0, 300));
-      if (counted) await redis.decr(flyerKey).catch(() => undefined);
+      if (counted) await uncountOnce(redis, flyerKey, scope).catch(() => undefined);
       throw err;
     }
   }
@@ -1074,19 +1112,41 @@ async function processImageBatch(phone: string, raw: string[]): Promise<void> {
     const v = brain?.video_request;
     r = await askOrStartVideo(actor, images, v?.product_name, v?.price_ngn, v?.delivery_info);
   }
-  await sendReplySafely(r, phone);
+  await sendReplySafely(r, phone, `reply:${scope}`);
 }
 
-/** The last attempt at a photo batch failed (or the queue gave up on it): one alert for the platform owner and one honest message to the sender. */
-export function onImageBatchFailed(job: Job<{ phone: string }> | undefined, err: Error): void {
+/** A photo batch failed for good (all attempts used, or BullMQ gave up on it): one alert for the platform owner and one honest message to the sender, each sent at most once. */
+export async function onImageBatchFailed(job: Job<{ phone: string }> | undefined, err: Error): Promise<void> {
   console.error('[images] failed', job?.data.phone, err);
-  if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
-    void alertAdmin('worker', `Photo batch failed (…${job.data.phone.slice(-4)})`, String((err as Error)?.message ?? err), { key: String((err as Error)?.message ?? err).slice(0, 60), cooldownS: 900 });
-    void reply(job.data.phone).text('😓 I couldn\'t read those photos. Please send them again.').send().catch(() => undefined);
-  }
+  if (!job || !(await isPermanentFailure(job as never))) return;
+  void alertAdmin('worker', `Photo batch failed (…${job.data.phone.slice(-4)})`, String((err as Error)?.message ?? err), { key: String(job.id ?? job.data.phone), cooldownS: 86_400 });
+  await sendOnce(`apology:image:${QUEUE.imageBatch}:${job.id ?? job.data.phone}`, () => reply(job.data.phone).text('😓 I couldn\'t read those photos. Please send them again.').send()).catch(() => undefined);
 }
 
 // ═════════════════════════ WORKERS ═════════════════════════
+
+/**
+ * A message job failed. Only a PERMANENT failure (all attempts used, or BullMQ gave up on it) is acted on: the message's charges are given back
+ * (the retries reused one charge; this is where it is returned), the sender gets one honest message, and the owner of the platform gets one alert.
+ * The notices are idempotent: they carry the message id, so a re-run or a second worker cannot send them twice.
+ */
+export async function onInboundFailed(job: Job<InboundJobData> | undefined, err: Error): Promise<void> {
+  if (!job || err instanceof DelayedError) return;
+  if (!(await isPermanentFailure(job as never))) return;
+  console.error('[inbound] failed', job.data.msg.id, err);
+  await refundScope(`msg:${job.data.msg.id}`).catch((e) => console.error('[ledger] could not refund a failed message:', String((e as Error)?.message ?? e).slice(0, 200)));
+  const id = job.data.msg.id, from = job.data.msg.from;
+  const cls = classifyGeminiError(err);
+  if (cls === '402' || cls === '401' || cls === '403') {
+    // Our AI account is out of credit / the key is rejected: the owner already got ONE clear Gemini alert. Don't add a second, noisy one,
+    // and tell the customer the truth instead of "try again in a minute" (a minute will not fix it). Once per 30 min per person.
+    const fresh = await redis.set(`outage_note:${from}`, '1', 'EX', 1800, 'NX');
+    if (fresh) await sendOnce(`apology:${id}`, () => reply(from).text('⚠️ Unbarmore is paused for a short while because of a technical problem on our side. Your information is safe. Please try again in a little while.').send()).catch(() => undefined);
+  } else {
+    void alertAdmin('worker', `Could not process a customer message (…${from.slice(-4)}, type ${job.data.msg.type})`, String((err as Error)?.message ?? err), { key: id, cooldownS: 86_400 });
+    await sendOnce(`apology:${id}`, () => reply(from).text('😓 Sorry, I couldn\'t process that. Please try again in a minute.').send()).catch(() => undefined);
+  }
+}
 
 export function startMessageWorkers() {
   // A route table with a missing id, a duplicate, or an invalid capability is a bug. Staff are protected anyway (an unclassified route is refused to them), but say so loudly.
@@ -1096,21 +1156,7 @@ export function startMessageWorkers() {
   const images = new Worker<{ phone: string }>(QUEUE.imageBatch, async (job) => (job.name === 'unsupported' ? unsupportedNote(job.data.phone) : flushImageBatch(job.data.phone, { final: job.attemptsMade + 1 >= (job.opts.attempts ?? 1) })), { connection: redisConnection, concurrency: 10 });
 
   // Final failure → one apology, so the user is never left on "typing…".
-  inbound.on('failed', (job, err) => {
-    if (!job || err instanceof DelayedError || job.attemptsMade < (job.opts.attempts ?? 1)) return;
-    console.error('[inbound] failed', job.data.msg.id, err);
-    const cls = classifyGeminiError(err);
-    if (cls === '402' || cls === '401' || cls === '403') {
-      // Our AI account is out of credit / the key is rejected: the owner already got ONE clear Gemini alert. Don't add a second, noisy one,
-      // and tell the customer the truth instead of "try again in a minute" (a minute will not fix it). Once per 30 min per person.
-      void redis.set(`outage_note:${job.data.msg.from}`, '1', 'EX', 1800, 'NX').then((fresh) => {
-        if (fresh) void reply(job.data.msg.from).text('⚠️ Unbarmore is paused for a short while because of a technical problem on our side. Your information is safe. Please try again in a little while.').send().catch(() => undefined);
-      });
-    } else {
-      void alertAdmin('worker', `Could not process a customer message (…${job.data.msg.from.slice(-4)}, type ${job.data.msg.type})`, String((err as Error)?.message ?? err), { key: String((err as Error)?.message ?? err).slice(0, 60), cooldownS: 900 });
-      void reply(job.data.msg.from).text('😓 Sorry, I couldn\'t process that. Please try again in a minute.').send().catch(() => undefined);
-    }
-  });
+  inbound.on('failed', onInboundFailed);
   images.on('failed', onImageBatchFailed);
 
   return [inbound, images];

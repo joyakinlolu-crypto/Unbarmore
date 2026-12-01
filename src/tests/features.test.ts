@@ -180,7 +180,7 @@ describe('customer receipt (button + RECEIPT)', () => {
     expect(p.document.link).toBe('https://signed/r.pdf');
     for (const needle of ['Ada Fabrics', 'Mama Tunde', '2 × Swiss Lace', 'Paid: ₦30,000 (transfer)', 'Balance remaining: ₦20,000', 'Nov 2026']) expect(p.document.caption).toContain(needle);
     expect(m.uploadFile.mock.calls[0]![2].subarray(0, 4).toString()).toBe('%PDF');
-    expect(m.consumeQuota).toHaveBeenCalledWith(expect.anything(), 'pdf_receipts_used_this_month');
+    expect(m.consumeQuota).toHaveBeenCalledWith(expect.anything(), 'pdf_receipts_used_this_month', 1, null);
   });
   it('re-sending the same receipt does not use up another PDF from the quota', async () => {
     m.getBatchRows.mockResolvedValueOnce([row({ status: 'confirmed', receipt_pdf_url: 'b1/old.pdf' })]);

@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
+import { namedOpRef } from '../lib/opScope.js';
 import { PLANS } from '../config/plans.js';
-import { consumeQuota, db, getBatchRows, refundQuota, setReceiptUrl, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
+import { consumeQuota, db, getBatchRows, refundQuota, refundUnlessLedgered, setReceiptUrl, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
 import { businessContact } from '../lib/contact.js';
 import { ngn, ngnShort } from '../lib/money.js';
 import { displayPhone, maskPhone } from '../lib/phone.js';
@@ -96,7 +97,7 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   }
 
   const firstTime = !rows.some((t) => t.receipt_pdf_url);
-  if (firstTime && !(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) return quotaReply(actor, 'pdf_receipts_used_this_month');
+  if (firstTime && !(await consumeQuota(actor.business, 'pdf_receipts_used_this_month', 1, namedOpRef(`batch:${batchId}:receipt:${mode ?? ''}`)))) return quotaReply(actor, 'pdf_receipts_used_this_month');
   // INTERIM (replaced by the usage ledger): a PDF that could not be made must not use up the monthly allowance.
   try {
 
@@ -134,7 +135,7 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
       .document(await signedUrl('pdf-receipts', path), `Receipt-${receiptNumber}.pdf`)
       .text(receiptCaption({ businessName: actor.business.name, receiptNumber, customer, lines, amountPaid, method, remaining, date, balanceScope }));
   } catch (e) {
-    if (firstTime) await refundQuota(actor.business.id, 'pdf_receipts_used_this_month').catch(() => undefined);
+    if (firstTime) await refundUnlessLedgered(() => refundQuota(actor.business.id, 'pdf_receipts_used_this_month')).catch(() => undefined);
     throw e;
   }
 }

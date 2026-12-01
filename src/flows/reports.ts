@@ -2,7 +2,7 @@ import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { PLANS } from '../config/plans.js';
 import { completenessFor } from './completeness.js';
 import {
-  consumeQuota, refundQuota, deadStock, debtors, expensesByCategory, ledgerSummary, signedUrl, topProducts, uploadFile, db,
+  consumeQuota, refundQuota, refundUnlessLedgered, deadStock, debtors, expensesByCategory, ledgerSummary, signedUrl, topProducts, uploadFile, db,
   type Actor, type Business,
 } from '../db/supabase.js';
 import { ngn, ngnShort, watWeekKey } from '../lib/money.js';
@@ -168,7 +168,7 @@ export async function statementReply(actor: Actor): Promise<Reply> {
       .document(await signedUrl('pdf-receipts', path), name)
       .text(`📄 Income & Expense Statement, ${r.periodLabel}. ${r.trueProfit ? 'Profit' : 'Cash left'} ${ngn(r.netProfit)}${r.unpriced > 0 ? ' (up to: some cost prices are missing)' : ''}.`, 'Good for loan applications & your accountant.');
   } catch (e) {
-    await refundQuota(actor.business.id, 'pdf_receipts_used_this_month').catch(() => undefined);
+    await refundUnlessLedgered(() => refundQuota(actor.business.id, 'pdf_receipts_used_this_month')).catch(() => undefined);
     throw e;
   }
 }

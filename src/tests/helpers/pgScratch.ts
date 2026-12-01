@@ -58,4 +58,14 @@ export async function startScratchPg(opts: { migrations?: 'all' | string[] } = {
     },
   };
 }
+/** Calls a database function the way PostgREST does (named arguments) and returns its JSON result: lets the fake API forward rpc calls to REAL Postgres. */
+export async function pgRpc(pg: ScratchPg, name: string, args: Record<string, unknown>): Promise<unknown> {
+  const lit = (v: unknown) => (v === null || v === undefined ? 'NULL' : typeof v === 'number' || typeof v === 'boolean' ? String(v) : `'${String(v).replace(/'/g, "''")}'`);
+  const list = Object.entries(args).map(([k, v]) => `${k} => ${lit(v)}`).join(', ');
+  try { const out = await pg.sql(`SELECT to_json(${name}(${list}))`); return out === '' || out === 'null' ? null : JSON.parse(out); }
+  catch (e) {
+    const msg = String((e as { stderr?: string }).stderr ?? e);
+    return { __httpError: { status: /does not exist/.test(msg) ? 404 : 400, body: { code: /does not exist/.test(msg) ? 'PGRST202' : 'P0001', message: msg.slice(0, 300), details: null, hint: null } } };
+  }
+}
 export const migrationSql = (name: string): string => readFileSync(path.join(MIGRATION_DIR, name), 'utf8');

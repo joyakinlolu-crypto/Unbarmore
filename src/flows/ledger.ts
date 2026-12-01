@@ -1,7 +1,8 @@
+import { chargedViaLedger, namedOpRef } from '../lib/opScope.js';
 import { BOOST_PACKS, PLANS, PRICES_NGN } from '../config/plans.js';
 import {
   confirmBatch, consumeQuota, createPendingBatch, db, findBankSessionReuse, getBatchRows, getProduct,
-  refundQuota, undoBatch, updateBusiness,
+  refundOp, refundQuota, refundUnlessLedgered, undoBatch, undoCharge, updateBusiness,
   type Actor, type PayMethod, type SourceChannel, type TxnDraft, type TxnRow,
 } from '../db/supabase.js';
 import type { BankAlert, TxnLine } from '../services/geminiBrain.js';
@@ -161,7 +162,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
 
   // Charge exactly 1 unit per confirmed message (atomic cap check in SQL). Over the cap → discard the pending entry.
   const metered = countsTowardTxQuota(before[0]!.source_channel);
-  if (metered && !(await consumeQuota(actor.business, 'tx_logged_this_month', 1))) {
+  if (metered && !(await consumeQuota(actor.business, 'tx_logged_this_month', 1, namedOpRef(`batch:${batchId}:tx`)))) {
     await undoBatch(batchId);
     return quotaReply(actor, 'tx_logged_this_month');
   }
@@ -169,11 +170,18 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   try {
     applied = await confirmBatch(batchId);
   } catch (err) {
-    if (metered) await refundQuota(actor.business.id, 'tx_logged_this_month', 1);
+    // A retry confirms the same batch and reuses this charge (the ledger); only the older counters give it back here.
+    if (metered) await refundUnlessLedgered(() => refundQuota(actor.business.id, 'tx_logged_this_month', 1));
     throw err;
   }
   if (applied === 0) { // lost a race with a concurrent confirm: nothing was confirmed by us, so don't keep the charge
-    if (metered) await refundQuota(actor.business.id, 'tx_logged_this_month', 1);
+    if (metered) {
+      if (chargedViaLedger()) {
+        // With the ledger both confirms share ONE charge for this batch: the loser must not refund the winner's. If NOBODY confirmed it
+        // (the entry was undone or cancelled in between), the charge is for nothing and goes back now.
+        if (!(await getBatchRows(batchId)).some((t) => t.status === 'confirmed')) await refundOp(`batch:${batchId}:tx`);
+      } else await refundQuota(actor.business.id, 'tx_logged_this_month', 1);
+    }
     return reply(actor.phone).text('Already saved ✅');
   }
   const rows = await getBatchRows(batchId);
@@ -302,7 +310,7 @@ export async function undoAndRespond(actor: Actor, batchId: string | null): Prom
   const wasConfirmed = rows.some((t) => t.status === 'confirmed');
   if (!(await undoBatch(batchId))) return none;
   // An undone message is no longer a confirmed message → give the unit back.
-  if (wasConfirmed && countsTowardTxQuota(rows[0]!.source_channel)) await refundQuota(actor.business.id, 'tx_logged_this_month', 1);
+  if (wasConfirmed && countsTowardTxQuota(rows[0]!.source_channel)) await undoCharge(`batch:${batchId}:tx`, () => refundQuota(actor.business.id, 'tx_logged_this_month', 1));
   // Every staff undo is reported to the owner (otherwise "log it, let the alert go out, undo it" would hide a sale). Awaited: it is the audit trail.
   if (actor.isStaff) await notifyOwner(actor, 'UNDID an entry', rows);
   // Business-wide totals are for the owner; staff just hear that their entry was reversed.

@@ -25,7 +25,7 @@ vi.mock('../db/supabase.js', async (orig) => {
     if (p === 'single') return () => m.quoteInsert().then(() => ({ data: row, error: null }));
     return () => chain;
   } });
-  return { ...real, db: { from: () => chain, rpc: async () => ({ data: null, error: null }) }, consumeQuota: m.consume, refundQuota: m.refund, getBatchRows: m.batchRows, uploadFile: m.upload, signedUrl: m.signed, setReceiptUrl: m.setReceiptUrl, upsertCustomer: vi.fn(async () => 'c1') };
+  return { ...real, ledgerReady: async () => false, opKeyColumnReady: async () => false, refundUnlessLedgered: async (f: () => Promise<unknown>) => { await f(); }, db: { from: () => chain, rpc: async () => ({ data: null, error: null }) }, consumeQuota: m.consume, refundQuota: m.refund, getBatchRows: m.batchRows, uploadFile: m.upload, signedUrl: m.signed, setReceiptUrl: m.setReceiptUrl, upsertCustomer: vi.fn(async () => 'c1') };
 });
 vi.mock('../services/pdfGenerator.js', async (orig) => ({ ...(await orig<typeof import('../services/pdfGenerator.js')>()), receiptPdf: m.pdf, quotePdf: m.quotePdf }));
 vi.mock('../flows/branding.js', async (orig) => ({ ...(await orig<typeof import('../flows/branding.js')>()), loadLogo: vi.fn(async () => null) }));

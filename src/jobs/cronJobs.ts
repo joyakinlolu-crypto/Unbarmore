@@ -5,7 +5,7 @@ import { claimDueFollowup } from '../flows/videoResults.js';
 import { Worker } from 'bullmq';
 import { env } from '../config/env.js';
 import { BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
-import { claimOutbound, consumeQuota, db, isInServiceWindow, ledgerSummary, type Business } from '../db/supabase.js';
+import { claimOutbound, consumeQuota, db, isInServiceWindow, ledgerSummary, refundStaleOps, type Business } from '../db/supabase.js';
 import { cronQueue, QUEUE, redisConnection } from '../lib/queues.js';
 import { alertAdmin } from '../lib/alerts.js';
 import { usdNgn } from '../lib/aiCost.js';
@@ -49,6 +49,8 @@ async function checkMargins(): Promise<void> {
 async function hourly(): Promise<void> {
   await checkMargins().catch((e) => console.error('[cron:margins]', e));
   await cancelStuckVideos().then((n) => { if (n) console.log(`[cron] cancelled ${n} stuck video(s) and refunded them`); }).catch((e) => console.error('[cron:stuck-videos]', e));
+  // Safety net: a charge still open after 6 hours belongs to work that neither finished nor failed (a lost job). Give it back.
+  await refundStaleOps('6 hours').then((n) => { if (n) { console.log(`[cron] gave back ${n} stale charge(s)`); void alertAdmin('system', `Gave back ${n} charge(s) that stayed open for 6+ hours`, 'Work was charged but never finished or failed: a job was probably lost.', { key: 'stale-charges', cooldownS: 21_600 }); } }).catch((e) => console.error('[cron:stale-charges]', e));
   const { data: downgraded } = await db.rpc('downgrade_expired');
   const ids = (downgraded ?? []) as string[];
   for (const id of ids) {
