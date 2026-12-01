@@ -3,9 +3,9 @@ import { PLANS, VIDEOS_PER_DAY, VIDEO_CREDIT_PACKS, packByQty } from '../config/
 import { PRICE_USD_PER_M, summariseUsage, usdNgn } from '../lib/aiCost.js';
 
 describe('pricing protection', () => {
-  it('Starter includes 8 videos, trial 3, and at most 2 included videos a day', () => {
+  it('Starter includes 8 videos, trial 2, and at most 2 included videos a day', () => {
     expect(PLANS.starter_5k.videos_used_this_month).toBe(8);
-    expect(PLANS.trial.videos_used_this_month).toBe(3);
+    expect(PLANS.trial.videos_used_this_month).toBe(2);
     expect(VIDEOS_PER_DAY).toBe(2);
   });
   it('video credits: ₦500 for 1, ₦1,200 for 3 (₦400 each)', () => {

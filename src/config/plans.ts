@@ -31,7 +31,7 @@ export interface PlanCaps {
 
 export const PLANS: Record<Tier, PlanCaps> = {
   trial: {
-    videos_used_this_month: 3, tx_logged_this_month: -1, ocr_scans_used_this_month: 10, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: 1,
+    videos_used_this_month: 2, tx_logged_this_month: -1, ocr_scans_used_this_month: 10, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: 1,
     voiceNotes: true, watermark: 'full', videoLength: 'mini', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
     outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, flyers: 3, sheetsSync: false,
   },

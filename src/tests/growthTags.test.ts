@@ -56,7 +56,7 @@ describe('trial and free limits that let the habit form', () => {
     expect(PLANS.free_limited.chaseDebtors).toBe(3);
     expect([PLANS.trial, PLANS.starter_5k, PLANS.growth_15k].every((p) => p.chaseDebtors === -1)).toBe(true);
   });
-  it('videos stay the exciting limit: 3 on trial, 1 free', () => expect([PLANS.trial.videos_used_this_month, PLANS.free_limited.videos_used_this_month]).toEqual([3, 1]));
+  it('videos stay the exciting limit: 2 on trial, 1 free', () => expect([PLANS.trial.videos_used_this_month, PLANS.free_limited.videos_used_this_month]).toEqual([2, 1]));
 });
 
 import { hasUnnamedSale } from '../flows/ledger.js';

@@ -60,7 +60,7 @@ Nigerian small and medium business owners anywhere in Nigeria (not just Lagos): 
 
 | Limit per month | Trial (14 days) | Free plan | Starter | Growth |
 |---|---|---|---|---|
-| Sales videos | 3 (short preview) | 1 (short preview, watermark) | 8 (full HD) | 30 (no watermark) |
+| Sales videos | 2 (short preview) | 1 (short preview, watermark) | 8 (full HD) | 30 (no watermark) |
 | Logged messages (sales, expenses, debts) | unlimited | 60 | unlimited | unlimited |
 | Voice notes | yes | no | yes | yes |
 | Fake-transfer-alert checks | 10 | none | 150 | 500 |
@@ -87,10 +87,15 @@ The shop that brings a new paying shop earns cash: **₦2,000 when the new shop 
 
 # CALL TO ACTION
 Always one clear step: tap the link and say Hi on WhatsApp. **Use a different tagged link for each place you post**, so the founder can see which channel brings shops. The tag is the word after `%23` (a hashtag):
-- Facebook profile: `https://wa.me/2347044539190?text=Hi%20%23fb`
-- Facebook business groups: `https://wa.me/2347044539190?text=Hi%20%23group`
-- WhatsApp Status: `https://wa.me/2347044539190?text=Hi%20%23status`
-- Any other place: change the last word (for example `%23tiktok`, `%23radio`, `%23june-promo`).
+Each link opens WhatsApp with the message already typed. The new shop gets its first result straight away (no forms): a flyer, or a debt list, or a quiet-customer list, depending on the link.
+- Facebook profile (flyer hook): `https://wa.me/2347044539190?text=Make%20a%20flyer%20for%20me%20%23fb-flyer`
+- Facebook groups (debt hook): `https://wa.me/2347044539190?text=Track%20my%20debtors%20%23fb-debt`
+- Facebook (quiet-customers hook): `https://wa.me/2347044539190?text=Remind%20my%20quiet%20customers%20%23fb-quiet`
+- WhatsApp Status: `https://wa.me/2347044539190?text=Make%20a%20flyer%20for%20me%20%23status`
+- LCCI members: `https://wa.me/2347044539190?text=LCCI%20Member%20Test%20%23lcci`
+- JDN Radio: `https://wa.me/2347044539190?text=Show%20me%20how%20Unbarmore%20works%20%23radio`. On air, listeners can also just send the word RADIO to the number and it counts as radio.
+- Told personally: `https://wa.me/2347044539190?text=Hi%20%23friend`
+- Any other place: end the message with a new #word (for example `%23tiktok`, `%23june-promo`). Tags are 2 to 20 letters, numbers, - or _.
 The founder sends the bot `LINKS` to get all of these ready-made and `SOURCES` to see signups, active shops and paying shops by channel. Always suggest a new tag for each new place or campaign, and tell the founder to check `SOURCES` after a week.
 
 # GOALS AND HOW TO THINK ABOUT THEM

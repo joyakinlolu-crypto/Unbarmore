@@ -1,3 +1,4 @@
+import { isUnnamed } from '../lib/businessName.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -94,7 +95,7 @@ export function nameLines(text: string, width: number, maxLines: number): string
 const GREETING_NAME = /^(?:hi+|hey+|hello+|hola|howdy|yo|sup|test|testing|null|undefined|good (?:morning|afternoon|evening))[\s.!?,]*$/i;
 export function posterShopName(name: string | null | undefined): string {
   const n = (name ?? '').replace(/\s+/g, ' ').trim();
-  return !n || GREETING_NAME.test(n) ? '' : n.length > 30 ? n.slice(0, 29).trimEnd() + '…' : n;
+  return !n || GREETING_NAME.test(n) || isUnnamed(n) ? '' : n.length > 30 ? n.slice(0, 29).trimEnd() + '…' : n;
 }
 
 export interface PosterInput {

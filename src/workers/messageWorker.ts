@@ -51,7 +51,8 @@ import { withInterimNotice } from '../lib/interim.js';
 import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
-import { extractBusinessName, looksLikeBusinessName } from '../lib/businessName.js';
+import { extractBusinessName, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
+import { instantWinLines, parseArrival } from '../lib/arrival.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
 import { startCreditPurchase, videoLimitReply } from '../flows/videoCredits.js';
 import { closeShopReply } from '../flows/close.js';
@@ -122,7 +123,15 @@ async function processInbound(job: Job<InboundJob & { claimed?: boolean }>, toke
     void markReadWithTyping(msg.id);
     // If the AI is slow (>12s), tell the user we are on it — once. Silence on WhatsApp reads as "broken".
     const r = await withInterimNotice(() => handle(msg, profileName), env.INTERIM_NOTICE_MS, async () => { await reply(phone).text('⏳ Processing your entry...').send(); });
-    if (r && !r.isEmpty) await sendReplySafely(r, phone);
+    if (r && !r.isEmpty) {
+      // Still no business name? Ask softly on the 2nd and 4th reply, inside the same message (one message per action).
+      const asked = await redis.get(UNNAMED_KEY(phone));
+      if (asked !== null) {
+        const n = await redis.incr(UNNAMED_COUNT_KEY(phone));
+        if (n === 2 || n === 4) r.text('', '📝 What is your business name? Reply like: _my business is Ada Fabrics_. It shows on your flyers and receipts.');
+      }
+      await sendReplySafely(r, phone);
+    }
   } finally {
     await redis.del(LOCK_KEY(phone));
   }
@@ -231,6 +240,8 @@ async function handle(msg: WaInboundMessage, profileName: string | null): Promis
 // ═════════════════════════ ONBOARDING (name → who referred you → what hurts most) ═════════════════════════
 
 const REF_RE = REF_CODE_RE;
+const UNNAMED_KEY = (phone: string) => `unnamed:${phone}`;
+const UNNAMED_COUNT_KEY = (phone: string) => `unnamed_n:${phone}`;
 
 async function onboarding(msg: WaInboundMessage, session: Session, profileName: string | null): Promise<Reply> {
   const phone = msg.from;
@@ -238,16 +249,20 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
 
   // Staff number not yet added, or an ex-staff of a downgraded business.
   if (session.current_state === 'IDLE' || !['ONBOARDING_NAME', 'ONBOARDING_REFERRAL'].includes(session.current_state)) {
-    // Referral deep link: wa.me/<bot>?text=Hi%20UNBAR-XXXX — capture it so the "who referred you" step is skipped.
+    // Referral deep link: wa.me/<bot>?text=Hi%20UNBAR-XXXX. The shop is created RIGHT AWAY (no name form first), so the very
+    // first reply can hand over a result. The business name is asked softly later; "RADIO" / tagged links record their channel.
     const code = text.match(REF_RE)?.[0]?.toUpperCase() ?? null;
-    await setSession(phone, 'ONBOARDING_NAME', { referral_code: code, source: extractSource(text) });
-    return reply(phone).text(
-      `👋 Welcome to *Unbarmore*${profileName ? `, ${profileName.split(' ')[0]}` : ''}!`,
-      'I remember what is easy to forget in your business: *who owes you, what is running low, which customers have gone quiet*. So you stop losing money. All inside WhatsApp, no app to learn.',
-      '',
-      code ? '🎁 Your friend\'s referral is saved.' : '',
-      '*What is your business name?* (the short name your customers know)',
-    );
+    const arrival = parseArrival(text);
+    const biz = await createBusiness(phone, UNNAMED_BUSINESS, profileName);
+    if (arrival.source) await updateBusiness(biz.id, { signup_source: arrival.source }).catch(() => undefined);   // migration 017 not run yet: skip quietly
+    let referrer: string | null = null;
+    if (code) {
+      const found = await lookupReferrer(code, biz.id, phone);
+      referrer = found.kind === 'found' ? (await linkReferrer(biz, found.referrer.id))?.name ?? null : null;
+    }
+    await setSession(phone, 'IDLE', {}, biz.id);
+    await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400);
+    return reply(phone).text(...instantWinLines(arrival.hook, profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code));
   }
 
   if (session.current_state === 'ONBOARDING_NAME') {
@@ -475,11 +490,12 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
   const remake = t.match(/^(?:(yoruba|pidgin|english) video|video (?:in )?(yoruba|pidgin|english)|make (?:it|that|the video) (?:in )?(yoruba|pidgin|english))$/i);
   if (remake && !actor.isStaff) return remakeLastVideo(actor, (remake[1] ?? remake[2] ?? remake[3])!.toLowerCase() as Voice);
   if (/^delete (?:all )?my (?:data|account)$/i.test(t)) return deleteDataRequest(actor.phone, { business: b.name, role: actor.isStaff ? 'staff' : 'owner' });
-  const ren = t.match(/^(?:rename (?:my )?(?:business|shop)|(?:my )?(?:business|shop) name(?: is)?|change (?:my )?(?:business|shop) name(?: to)?)\s+(.{2,80})$/i);
+  const ren = t.match(/^(?:rename (?:my )?(?:business|shop)|(?:my )?(?:business|shop) name(?: is)?|(?:my )?(?:business|shop) is|change (?:my )?(?:business|shop) name(?: to)?)\s+(.{2,80})$/i);
   if (ren && !actor.isStaff) {
     const newName = extractBusinessName(ren[1]!) ?? '';
     if (!looksLikeBusinessName(newName)) return reply(actor.phone).text('That doesn\'t look like a business name. Try: _RENAME BUSINESS Ada Fabrics_');
     await updateBusiness(actor.business.id, { name: newName });
+    await redis.del(UNNAMED_KEY(actor.phone));
     return reply(actor.phone).text(`✅ Done. Your business is now *${newName}*. It shows on new receipts and in your app.`);
   }
   if (/^(?:buy|get|more|extra)\s+(?:extra\s+)?videos?$|^video credits?$|^extra videos?$/i.test(t) && !actor.isStaff) return videoLimitReply(actor, 'ask');

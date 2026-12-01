@@ -33,3 +33,7 @@ export function extractBusinessName(raw: string): string | null {
   if (t.length > 50) return null;
   return looksLikeBusinessName(t) ? t : null;
 }
+
+/** Stored until the owner says their name. A shop that arrives from an ad gets its first result BEFORE being asked anything. */
+export const UNNAMED_BUSINESS = 'My Business';
+export const isUnnamed = (name: string | null | undefined): boolean => !name || name.trim().toLowerCase() === UNNAMED_BUSINESS.toLowerCase();

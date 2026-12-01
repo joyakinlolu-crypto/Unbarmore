@@ -1,4 +1,5 @@
-import { PLANS } from '../config/plans.js';
+import { PLANS, PRICES_NGN } from '../config/plans.js';
+import { ngn } from '../lib/money.js';
 import { consumeFlyer, consumeVideoCredit, refundFlyer, refundVideoCredit, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
 import { watDateKey } from '../lib/money.js';
 import { aiPoster } from '../services/imageStudio.js';
@@ -81,7 +82,7 @@ export async function flyerReply(actor: Actor, photo: Buffer, caption: string, p
   // Monthly allowance per shop (migration 018). Counted before drawing, given back if drawing fails.
   const cap = PLANS[actor.business.subscription_tier].flyers;
   if (!(await consumeFlyer(actor.business, cap, monthKey()))) {
-    return reply(actor.phone).text(`🖼️ You have used your ${cap} flyers for this month.`, 'Starter and Growth have no monthly limit.').button('PLANS', '⭐ See plans');
+    return reply(actor.phone).text(`🖼️ You have used your ${cap} free flyers.`, `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/month) gives you unlimited flyers, unlimited sales and debt logging, and ${PLANS.starter_5k.videos_used_this_month} sales videos. Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/month) adds staff numbers and ${PLANS.growth_15k.videos_used_this_month} videos with no watermark.`).button('PLANS', '⭐ Upgrade now');
   }
   let png: Buffer;
   try {

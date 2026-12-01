@@ -11,7 +11,7 @@ export function linksReply(phone: string): Reply {
   return reply(phone).text(
     '🔗 *Your tagged links.* Use a different one in each place, then send *SOURCES* to see which brings shops:',
     '',
-    ...SOURCE_SUGGESTIONS.map((s) => `*${s.label}*\n${sourceLink(n, s.tag)}`),
+    ...SOURCE_SUGGESTIONS.map((s) => `*${s.label}*\n${sourceLink(n, s.tag, s.text)}`),
     '',
     'Any word works as a tag: change the end of the link to _Hi%20%23yourword_.',
   );

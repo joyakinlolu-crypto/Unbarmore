@@ -11,20 +11,25 @@ export function extractSource(text: string): string | null {
 }
 
 /** The channels worth tagging. Anything else is allowed too: any #word works. */
-export const SOURCE_SUGGESTIONS: { tag: string; label: string }[] = [
-  { tag: 'fb', label: 'Facebook profile' },
+export const SOURCE_SUGGESTIONS: { tag: string; label: string; text?: string }[] = [
+  { tag: 'fb-flyer', label: 'Facebook profile · flyer hook', text: 'Make a flyer for me #fb-flyer' },
+  { tag: 'fb-debt', label: 'Facebook groups · debt hook', text: 'Track my debtors #fb-debt' },
+  { tag: 'fb-quiet', label: 'Facebook · quiet-customers hook', text: 'Remind my quiet customers #fb-quiet' },
+  { tag: 'status', label: 'WhatsApp Status', text: 'Make a flyer for me #status' },
+  { tag: 'lcci', label: 'LCCI members', text: 'LCCI Member Test #lcci' },
+  { tag: 'radio', label: 'JDN Radio (they can also just type RADIO)', text: 'Show me how Unbarmore works #radio' },
+  { tag: 'friend', label: 'Told personally', text: 'Hi #friend' },
+  { tag: 'fb', label: 'Facebook (general)' },
   { tag: 'page', label: 'Facebook page' },
   { tag: 'group', label: 'Facebook business groups' },
-  { tag: 'status', label: 'WhatsApp Status' },
   { tag: 'wa', label: 'WhatsApp groups / broadcast' },
   { tag: 'ig', label: 'Instagram' },
-  { tag: 'x', label: 'X (Twitter)' },
+  { tag: 'twitter', label: 'X (Twitter)' },
   { tag: 'tiktok', label: 'TikTok' },
-  { tag: 'friend', label: 'Told personally' },
 ];
 
-/** A tagged chat link. `number` is digits only, with country code. */
-export const sourceLink = (number: string, tag: string): string => `https://wa.me/${number.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi #${tag}`)}`;
+/** A tagged chat link. `number` is digits only, with country code. `text` is the pre-filled message (must contain the #tag). */
+export const sourceLink = (number: string, tag: string, text?: string): string => `https://wa.me/${number.replace(/\D/g, '')}?text=${encodeURIComponent(text ?? `Hi #${tag}`)}`;
 
 export interface SourceRow { source: string | null; referred: boolean; paid: boolean; active: boolean }
 export interface SourceStat { source: string; signups: number; active: number; paid: number }

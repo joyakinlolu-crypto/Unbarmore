@@ -29,6 +29,9 @@ export function lapsed(stats: ClientStat[], days = LAPSED_AFTER_DAYS): ClientSta
   return stats.filter((c) => c.lastBuy && daysSince(c.lastBuy) >= days).sort((a, b) => b.spent - a.spent);
 }
 
+/** Customers the owner listed but has not recorded a sale to, who owe nothing. Used only when they ask WIN BACK, so a brand-new shop gets a result from the list it just sent. */
+export const listedNotBought = (stats: ClientStat[]): ClientStat[] => stats.filter((c) => !c.lastBuy && c.owes === 0);
+
 const ago = (iso: string | null) => { if (!iso) return 'no purchase yet'; const d = daysSince(iso); return d < 1 ? 'bought today' : d === 1 ? 'bought yesterday' : `last bought ${d} days ago`; };
 
 export function myClientsText(stats: ClientStat[]): string {
@@ -64,7 +67,7 @@ const firstName = (n: string) => n.trim().split(/\s+/)[0]!;
  */
 export async function customerMessagesReply(actor: Actor, kind: 'winback' | 'thank_top'): Promise<Reply> {
   const stats = await clientStats(actor.business.id);
-  const pool = kind === 'winback' ? lapsed(stats) : [...stats].filter((c) => c.spent > 0).sort((a, b) => b.spent - a.spent);
+  const pool = kind === 'winback' ? [...lapsed(stats), ...listedNotBought(stats)] : [...stats].filter((c) => c.spent > 0).sort((a, b) => b.spent - a.spent);
   const pick = pool.slice(0, 5);
   if (!pick.length) {
     return reply(actor.phone).text(kind === 'winback'
