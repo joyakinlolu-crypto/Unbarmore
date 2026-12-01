@@ -52,8 +52,8 @@ import { claimInbound, type ClaimState } from '../lib/inboundClaim.js';
 import { currentOpScope, withOpScope } from '../lib/opScope.js';
 import { sendOnce } from '../lib/sendOnce.js';
 import { settleWithRetry } from '../lib/settleCharges.js';
-import { createHash } from 'node:crypto';
-import { imgBufferKey, popImageBatch, restoreImageBatch } from '../lib/imageBuffer.js';
+import { randomUUID } from 'node:crypto';
+import { ackImageBatch, adoptOrphanBatch, claimImageBatch, imgBufferKey, inflightInfo, ORPHAN_MAX_AGE_MS } from '../lib/imageBuffer.js';
 import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
@@ -210,7 +210,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
 
   // Images are debounced (3–5 product photos arrive as separate webhooks within milliseconds).
   if (msg.type === 'image' && msg.image) {
-    await redis.set(`img_seen:${phone}`, '1', 'EX', 90);
+    await redis.set(`img_seen:${phone}`, String(Date.now()), 'EX', 90);   // when the last photo arrived (the next batch waits for a quiet moment)
     await redis.multi()
       .rpush(IMG_KEY(phone), JSON.stringify({ mediaId: msg.image.id, caption: msg.image.caption ?? '', mime: msg.image.mime_type }))
       .pexpire(IMG_KEY(phone), 120_000)
@@ -1015,40 +1015,83 @@ async function unsupportedNote(phone: string): Promise<void> {
   await sendReplySafely(reply(phone).text('I couldn\'t open that. Please send product photos again (select them and send), a voice note, or type it.'), phone);
 }
 
+/** What a flush job tells its caller: run me again in this many ms (another job owns the slot, or newer photos are waiting), or nothing: finished. */
+export interface FlushResult { rerunInMs?: number }
+export interface FlushContext {
+  /** This job's id: it names the owner of the in-flight batch, and is the same on every retry and after a crash (that is how a retry finds its batch). */
+  jobId: string;
+  /** False on every attempt except the last. Defaults to true (a caller that cannot retry gets the failure, not a silent wait). */
+  final?: boolean;
+  /** Is the job that owns the in-flight batch still alive (running, waiting or delayed)? Defaults to true: never take a batch from a live owner. */
+  ownerAlive?: (ownerJobId: string) => Promise<boolean>;
+  redis?: Redis; now?: () => number;
+}
+
 /**
- * Takes the buffered photos and processes them. The photos are popped atomically (so two flush jobs never process the same photo), which
- * means a failure AFTER the pop used to lose them: the queue's retry found an empty buffer, "succeeded", and the owner heard nothing.
- * Now a failed batch is never swallowed:
- *  - not the last attempt → the photos go back to the FRONT of the buffer (original order, newer photos stay behind them), and the error is
- *    rethrown, so the queue retries and finds them;
- *  - last attempt → they are not put back (they would resurface inside the owner's next batch), and the error is rethrown, so the job is
- *    recorded as failed and `onImageBatchFailed` tells the owner to send them again.
- * `final` defaults to true: a caller that cannot retry gets the visible failure, never a silent restore.
+ * Takes the waiting photos and processes them: ONE batch at a time per phone, and a batch is never lost.
+ * The photos move atomically from the buffer into an in-flight slot owned by this job (lib/imageBuffer.ts), the work is done, and only then is the slot
+ * cleared. A failure, or a process killed at any moment, leaves the slot in place and the retry (same job id) adopts the identical batch. Photos that
+ * arrive meanwhile wait in the buffer and become the NEXT batch, started after the usual quiet moment: this job looks for them itself when it finishes, so
+ * it never depends on a scheduled trigger that deduplication may have swallowed.
+ * Last attempt failed: the batch is NOT kept (it would resurface hours later), the charges are given back, the slot is freed, and the failure is rethrown so
+ * `onImageBatchFailed` tells the sender to resend. There is no dead-letter copy.
  */
-export async function flushImageBatch(phone: string, ctx: { final?: boolean } = {}): Promise<void> {
-  const raw = await popImageBatch(redis, phone);
-  if (!raw.length) return;
-  // One scope per batch, named by what is IN it, so a retry of the same batch (the photos are put back unchanged) replays the same charge keys.
-  const scope = batchScope(phone, raw);
-  const final = ctx.final !== false;
+export async function flushImageBatch(phone: string, ctx: FlushContext): Promise<FlushResult> {
+  const r = ctx.redis ?? redis; const now = ctx.now ?? Date.now; const final = ctx.final !== false;
+  let claim = await claimImageBatch(r, phone, ctx.jobId, randomUUID(), now());
+  if (claim.kind === 'busy') {
+    if (ctx.ownerAlive ? await ctx.ownerAlive(claim.owner) : true) return { rerunInMs: 1500 };            // a live job owns the slot: wait, never share
+    const info = await inflightInfo(r, phone);                                                              // its owner is gone
+    if (!info || info.owner !== claim.owner) return { rerunInMs: 200 };
+    if (now() - claim.at > ORPHAN_MAX_AGE_MS) {                                                              // too old to surprise the owner with: give up on it
+      if (await adoptOrphanBatch(r, phone, claim.owner, ctx.jobId)) {
+        await refundScope(`batch:${info.batchId}`).catch((e) => console.error('[ledger] could not refund an abandoned photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));
+        await ackImageBatch(r, phone, ctx.jobId);
+        void alertAdmin('worker', `Discarded a photo batch whose job was lost (…${phone.slice(-4)})`, `older than ${Math.round(ORPHAN_MAX_AGE_MS / 60000)} minutes; its charges were given back`, { key: info.batchId, cooldownS: 86_400 });
+        await sendOnce(`apology:batch:${info.batchId}`, () => reply(phone).text('😓 I couldn\'t read those photos. Please send them again.').send()).catch(() => undefined);
+      }
+      return { rerunInMs: 0 };
+    }
+    if (!(await adoptOrphanBatch(r, phone, claim.owner, ctx.jobId))) return { rerunInMs: 200 };            // somebody else adopted it first
+    claim = await claimImageBatch(r, phone, ctx.jobId, randomUUID(), now());                               // now ours: returns it as 'adopted'
+  }
+  if (claim.kind === 'empty' || claim.kind === 'busy') return {};
+
+  const scope = `batch:${claim.batchId}`;          // stable across retries and crashes: the same batch always has the same charge keys
   let processed = false;
   try {
-    await withOpScope(scope, () => processImageBatch(phone, raw, scope), { final: () => final });
+    await withOpScope(scope, () => processImageBatch(phone, claim.items, scope), { final: () => final });
     processed = true;
     await settleWithRetry(scope);                  // the work is done: its charges become final
-  } catch (err) {
-    if (!final) {
-      await restoreImageBatch(redis, phone, raw).catch((e) => console.error('[images] could not put the photos back:', String((e as Error)?.message ?? e).slice(0, 200)));
-    } else if (!processed) {
-      await refundScope(scope).catch((e) => console.error('[ledger] could not refund a failed photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));   // permanent failure
+    await ackImageBatch(r, phone, ctx.jobId);      // only now is the batch released. If THIS fails the job fails and the retry adopts the batch again:
+  } catch (err) {                                  //   re-running it is safe (same charges, same video job, replies sent at most once).
+    if (final) {
+      if (!processed) await refundScope(scope).catch((e) => console.error('[ledger] could not refund a failed photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));
+      await ackImageBatch(r, phone, ctx.jobId).catch(() => undefined);   // nothing will retry: free the slot so the owner's next photos are not stuck behind it
     }
     throw err;
   }
+  // Photos that arrived while this batch was being processed: the next batch, after the same quiet moment as always.
+  if ((await r.llen(imgBufferKey(phone))) > 0) {
+    const last = Number(await r.get(`img_seen:${phone}`)) || 0;
+    return { rerunInMs: Math.max(250, IMG_WINDOW_MS - (now() - last)) };
+  }
+  return {};
 }
 
-/** The identity of a photo batch: the same photos in the same order are always the same batch (so a retry reuses its charges). */
-export const batchScope = (phone: string, raw: string[]): string =>
-  `batch:${createHash('sha1').update(`${phone}|${raw.map((r) => { try { return (JSON.parse(r) as { mediaId?: string }).mediaId ?? r; } catch { return r; } }).join(',')}`).digest('hex').slice(0, 20)}`;
+/** Is a flush job still going to run (or running)? A batch whose owner is not is an orphan. */
+export async function flushJobAlive(jobId: string): Promise<boolean> {
+  const j = await imageBatchQueue.getJob(jobId);
+  if (!j) return false;
+  return ['active', 'waiting', 'delayed', 'prioritized', 'waiting-children'].includes(await j.getState());
+}
+
+/** The BullMQ processor of the photo-batch queue (exported so a test can run it in a worker it controls, and in a process it can kill). */
+export async function processImageJob(job: Job<{ phone: string }>, token?: string): Promise<void> {
+  if (job.name === 'unsupported') return unsupportedNote(job.data.phone);
+  const res = await flushImageBatch(job.data.phone, { jobId: String(job.id), final: job.attemptsMade + 1 >= (job.opts.attempts ?? 1), ownerAlive: flushJobAlive });
+  if (res.rerunInMs !== undefined) { await job.moveToDelayed(Date.now() + res.rerunInMs, token); throw new DelayedError(); }
+}
 
 async function processImageBatch(phone: string, raw: string[], scope: string): Promise<void> {
   const items = raw.map((s) => JSON.parse(s) as { mediaId: string; caption: string; mime: string });
@@ -1115,10 +1158,18 @@ async function processImageBatch(phone: string, raw: string[], scope: string): P
   await sendReplySafely(r, phone, `reply:${scope}`);
 }
 
-/** A photo batch failed for good (all attempts used, or BullMQ gave up on it): one alert for the platform owner and one honest message to the sender, each sent at most once. */
+/** A photo batch failed for good (all attempts used, or BullMQ gave up on it: its worker kept dying): one alert for the platform owner, one honest
+ *  message to the sender (each at most once), and the batch's charges are given back and its slot freed, whichever way it failed. */
 export async function onImageBatchFailed(job: Job<{ phone: string }> | undefined, err: Error): Promise<void> {
+  if (err instanceof DelayedError) return;
   console.error('[images] failed', job?.data.phone, err);
   if (!job || !(await isPermanentFailure(job as never))) return;
+  // A job BullMQ gave up on never reached its own cleanup: if it still owns a batch, give that batch's charges back and free the slot.
+  const info = await inflightInfo(redis, job.data.phone).catch(() => null);
+  if (info && info.owner === String(job.id)) {
+    await refundScope(`batch:${info.batchId}`).catch((e) => console.error('[ledger] could not refund a failed photo batch:', String((e as Error)?.message ?? e).slice(0, 200)));
+    await ackImageBatch(redis, job.data.phone, String(job.id)).catch(() => undefined);
+  }
   void alertAdmin('worker', `Photo batch failed (…${job.data.phone.slice(-4)})`, String((err as Error)?.message ?? err), { key: String(job.id ?? job.data.phone), cooldownS: 86_400 });
   await sendOnce(`apology:image:${QUEUE.imageBatch}:${job.id ?? job.data.phone}`, () => reply(job.data.phone).text('😓 I couldn\'t read those photos. Please send them again.').send()).catch(() => undefined);
 }
@@ -1153,9 +1204,8 @@ export function startMessageWorkers() {
   const routeProblems = routeTableProblems(COMMAND_ROUTES);
   if (routeProblems.length) console.error('[routes] COMMAND_ROUTES has problems:', routeProblems.join('; '));
   const inbound = new Worker<InboundJob>(QUEUE.inbound, processInbound, { connection: redisConnection, concurrency: 20 });
-  const images = new Worker<{ phone: string }>(QUEUE.imageBatch, async (job) => (job.name === 'unsupported' ? unsupportedNote(job.data.phone) : flushImageBatch(job.data.phone, { final: job.attemptsMade + 1 >= (job.opts.attempts ?? 1) })), { connection: redisConnection, concurrency: 10 });
-
-  // Final failure → one apology, so the user is never left on "typing…".
+  const images = new Worker<{ phone: string }>(QUEUE.imageBatch, processImageJob, { connection: redisConnection, concurrency: 10 });
+  // A job that failed for good must reach its failure handler (refund, one honest message, one alert): both queues are wired to theirs.
   inbound.on('failed', onInboundFailed);
   images.on('failed', onImageBatchFailed);
 

@@ -75,19 +75,3 @@ export async function inflightInfo(redis: Redis, phone: string): Promise<{ owner
   return h.owner ? { owner: h.owner, batchId: h.batch ?? '', at: Number(h.at ?? 0) } : null;
 }
 
-// ───────────── phase 3 (pop + restore). Replaced by the in-flight functions above once the flush job uses them. ─────────────
-/** Atomically takes every buffered photo, oldest first. Returns the raw stored strings so a restore is byte-identical. */
-export async function popImageBatch(redis: Redis, phone: string): Promise<string[]> {
-  const res = await redis.multi().lrange(imgBufferKey(phone), 0, -1).del(imgBufferKey(phone)).exec();
-  return (res?.[0]?.[1] as string[] | undefined) ?? [];
-}
-const RESTORE_LUA = `
-for i = #ARGV, 2, -1 do redis.call('LPUSH', KEYS[1], ARGV[i]) end
-redis.call('PEXPIRE', KEYS[1], ARGV[1])
-return #ARGV - 1
-`;
-/** Puts a popped batch back at the front, in its original order, in front of anything that arrived since. */
-export async function restoreImageBatch(redis: Redis, phone: string, raw: string[]): Promise<void> {
-  if (!raw.length) return;
-  await redis.eval(RESTORE_LUA, 1, imgBufferKey(phone), String(IMG_BUFFER_TTL_MS), ...raw);
-}

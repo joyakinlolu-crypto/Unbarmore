@@ -173,6 +173,16 @@ describe.skipIf(!pgAvailable())('usage ledger on real PostgreSQL', () => {
     });
   });
 
+  describe('migration 026 rollback', () => {
+    it('ROLLBACK of 026 (as documented): the columns and indexes go, old-style rows still work, and it can be applied again', async () => {
+      await pg.sql(`DROP INDEX IF EXISTS video_jobs_op_key_uniq; DROP INDEX IF EXISTS quotes_op_key_uniq; ALTER TABLE video_jobs DROP COLUMN IF EXISTS op_key; ALTER TABLE quotes DROP COLUMN IF EXISTS op_key`);
+      expect(await pg.sql(`SELECT count(*) FROM information_schema.columns WHERE column_name = 'op_key' AND table_name IN ('video_jobs', 'quotes')`)).toBe('0');
+      const b = await newBiz(); await pg.sql(`INSERT INTO quotes (business_id, quote_no, lines, total_ngn) VALUES (${q(b)}, 1, '[]'::jsonb, 100)`);
+      await pg.sql(migrationSql('026_operation_keys.sql'));
+      expect(await pg.sql(`SELECT count(*) FROM information_schema.columns WHERE column_name = 'op_key' AND table_name IN ('video_jobs', 'quotes')`)).toBe('2');
+    });
+  });
+
   describe('MUTATION: deliberately broken ledgers must be caught by the same checks', () => {
     const restore = () => pg.sql(migrationSql('025_usage_ledger.sql'));
     it('M1 a ledger that charges again on reuse (no idempotence) fails "charged once"', async () => {

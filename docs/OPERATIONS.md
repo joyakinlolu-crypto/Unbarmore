@@ -22,3 +22,21 @@
 
 ## Website advisor time limit
 - One hard 25 s budget across three models (primary, fallback, `gemini-2.5-flash`); the browser also stops waiting after 32 s. Answers cut short say so.
+
+## Charges, retries and recovery (after migrations 024-026)
+
+**How a charge lives.** Every quota unit, video credit or flyer allowance taken for a piece of work is one row in `usage_ops` (`state`: `charged` → `settled` on success, or `refunded` on permanent failure). A retry, a re-run after a crash or a second worker reuses the same row, so nothing is charged twice. The `scope` column groups one unit of work: `msg:<whatsapp message id>`, `batch:<photo batch id>`, `video:<video job id>`.
+
+**Reconcile a shop** (the counters on `businesses` must equal the ledger):
+```sql
+SELECT metric, SUM(amount) FILTER (WHERE state IN ('charged','settled')) AS counted
+FROM usage_ops WHERE business_id = '<id>' AND kind = 'quota' GROUP BY metric;      -- compare with the *_used_this_month columns
+SELECT op_key, scope, state, created_at FROM usage_ops WHERE business_id = '<id>' ORDER BY created_at DESC LIMIT 50;
+```
+**Open charges that stay open.** A `charged` row older than a few minutes whose work is not running is a lost job. The hourly job gives back anything open for 6 hours and tells you ("Gave back N charge(s) that stayed open for 6+ hours"). To do it by hand: `SELECT refund_stale_ops(INTERVAL '1 hour');`.
+
+**Photo batches.** A batch being worked on lives in Redis `img_inflight:<phone>` (owner in `img_inflight_meta:<phone>`) until it is finished. If a worker dies, the retry adopts the same batch. A batch whose job is lost is adopted if younger than 15 minutes, otherwise discarded (the owner is told to resend, you get an alert). Nothing is kept after a final failure: the owner is asked to resend.
+
+**What the alerts mean:** "Could not settle the charges of finished work" = the database refused `settle_scope` three times; the job retries by itself. "Discarded a photo batch whose job was lost" = a worker died and nothing picked the batch up within 15 minutes.
+
+**Redis must persist its data** (AOF/RDB) and use `maxmemory-policy noeviction`: queued jobs, photo batches and "already sent" markers live there. Check this on the Railway Redis service.
