@@ -62,7 +62,8 @@ import {
   ACKNOWLEDGE_REPLY, cancelAction, confirmAction, CORRECT_LAST_REPLY, notSupportedReply, owingContext, proposeClients, proposeDebts, normalisePhone as normaliseNgPhone, proposeProducts, saveCustomerPhone, undoAction,
 } from '../flows/records.js';
 import { customerMessagesReply, lapsedReply, myClientsReply } from '../flows/clients.js';
-import { buttonCapability, can, firstDenied, ownerOnlyReply, requiredCapabilities, stateCapability, type Capability } from '../lib/permissions.js';
+import { buttonCapability, can, defineRoute, dispatchCommand, firstDenied, ownerOnlyReply, requiredCapabilities, routeTableProblems, stateCapability, type CommandRoute } from '../lib/permissions.js';
+import { parseSplitCommand } from '../lib/setAside.js';
 import { takeHeldNotices } from '../flows/staffNotices.js';
 import { staffExpenseSettingReply } from '../flows/staffSettings.js';
 import { checklistReply } from '../flows/onboarding.js';
@@ -479,102 +480,109 @@ async function dashboardReply(actor: Actor): Promise<Reply> {
   );
 }
 
-async function onCommand(actor: Actor, raw: string, session: Session): Promise<Reply | null> {
-  const t = raw.trim();
-  const upper = t.toUpperCase();
-  const b = actor.business;
-  /** null = allowed. Otherwise the polite refusal. Checked BEFORE the command runs, so nothing is read or changed for a refused request. */
-  const needs = (cap: Capability): Reply | null => (can(actor, cap) ? null : ownerOnlyReply(actor, cap));
+/**
+ * TYPED COMMANDS: a table, not a chain of ifs. Each route says what it matches and what it needs (`capability`), and `dispatchCommand`
+ * (src/lib/permissions.ts) checks the permission BEFORE the route's `run` is called. So a command added here without a classification is refused
+ * to staff, and the type will not compile without one. Order matters: the first matching route wins, exactly as the old chain did.
+ *
+ * Rules for a new command: give it an `id`, a `match` that only reads the text, a `capability` from ALL_CAPABILITIES (add one in permissions.ts,
+ * and list it in STAFF_ALLOWED only if staff should have it), and put ALL its work (reads and writes) inside `run`.
+ * Then add an example to ROUTE_EXAMPLES in src/tests/staffPermissions.test.ts, which fails for any route without one.
+ */
+interface CommandContext { actor: Actor; t: string; upper: string; session: Session }
 
-  if (upper === 'UNDO') return undoAndRespond(actor, await latestUndoableBatch(b.id, actor.user.id));
-  if (['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(upper)) return needs('view_subscription') ?? plansMenu(actor);
-  if (['DASHBOARD', 'WEB', 'CHAT', 'LOGIN'].includes(upper)) return needs('open_dashboard') ?? dashboardReply(actor);
-  if (upper === 'STARTER') {
-    const denied = needs('view_subscription'); if (denied) return denied;
+export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
+  defineRoute({ id: 'undo', match: (c) => c.upper === 'UNDO', capability: 'undo_own_entry',
+    run: async (c) => undoAndRespond(c.actor, await latestUndoableBatch(c.actor.business.id, c.actor.user.id)) }),
+  defineRoute({ id: 'plans', match: (c) => ['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(c.upper), capability: 'view_subscription', run: (c) => plansMenu(c.actor) }),
+  defineRoute({ id: 'dashboard', match: (c) => ['DASHBOARD', 'WEB', 'CHAT', 'LOGIN'].includes(c.upper), capability: 'open_dashboard', run: (c) => dashboardReply(c.actor) }),
+  defineRoute({ id: 'starter', match: (c) => c.upper === 'STARTER', capability: 'view_subscription', run: async (c) => {
+    const { actor } = c;
     if (!paymentsLive()) return paymentsSoonReply(actor.phone);
-    const link = await createCheckoutLink(b, 'starter_5k', 'monthly').catch((e) => { if (e instanceof PaymentsNotLiveError) return null; throw e; });
+    const link = await createCheckoutLink(actor.business, 'starter_5k', 'monthly').catch((e) => { if (e instanceof PaymentsNotLiveError) return null; throw e; });
     if (!link) return paymentsSoonReply(actor.phone);
     return reply(actor.phone).text(
       `Tap to pay *${ngn(link.amountNgn)}*${link.walletApplied ? ` (${ngn(link.walletApplied)} wallet applied)` : ''} for Starter — card, transfer or USSD:`,
       link.url, '', `Unlimited CFO chat + ${PLANS.starter_5k.videos_used_this_month} videos + voice notes + fake-alert checks. Activates the moment payment lands. ✅`,
     );
-  }
-  if (upper === 'SUPPORT') return supportReply(actor.phone);
-  if (/^close( the)?( shop)?$|^closing$/i.test(t)) return needs('view_day_summary') ?? closeShopReply(actor);
-  if (/^who dey owe me\??$/i.test(t)) return needs('view_debtors') ?? reply(actor.phone).text(await answerQuery(actor, { kind: 'debtors' }));
-  const rcpt = t.match(/^receipt(?:\s+(.{2,40}))?$/i);
-  if (rcpt) { const who = rcpt[1]?.trim(); return customerReceiptReply(actor, await latestReceiptBatch(actor, who), who); }
-  const remake = t.match(/^(?:(yoruba|pidgin|english) video|video (?:in )?(yoruba|pidgin|english)|make (?:it|that|the video) (?:in )?(yoruba|pidgin|english))$/i);
-  if (remake) return needs('remake_video') ?? remakeLastVideo(actor, (remake[1] ?? remake[2] ?? remake[3])!.toLowerCase() as Voice);
-  if (/^delete (?:all )?my (?:data|account)$/i.test(t)) return needs('request_data_deletion') ?? deleteDataRequest(actor.phone, { business: b.name, role: actor.isStaff ? 'staff' : 'owner' });
-  const ren = t.match(/^(?:rename (?:my )?(?:business|shop)|(?:my )?(?:business|shop) name(?: is)?|(?:my )?(?:business|shop) is|change (?:my )?(?:business|shop) name(?: to)?)\s+(.{2,80})$/i);
-  if (ren && (!actor.isStaff || /^(rename|change)/i.test(t))) {   // staff: only a clear rename command is refused; "my shop is closed" is just a sentence
-    const denied = needs('business_settings'); if (denied) return denied;
-    const newName = extractBusinessName(ren[1]!) ?? '';
-    if (!looksLikeBusinessName(newName)) return reply(actor.phone).text('That doesn\'t look like a business name. Try: _RENAME BUSINESS Ada Fabrics_');
-    await updateBusiness(actor.business.id, { name: newName });
-    await redis.del(UNNAMED_KEY(actor.phone));
-    return reply(actor.phone).text(`✅ Done. Your business is now *${newName}*. It shows on new receipts and in your app.`);
-  }
-  if (/^(?:buy|get|more|extra)\s+(?:extra\s+)?videos?$|^video credits?$|^extra videos?$/i.test(t)) return needs('buy_credits') ?? videoLimitReply(actor, 'ask');
-  const num = t.match(/^(?:my|sales|shop|video) (?:whatsapp )?number(?:\s+(.+))?$/i);
-  if (num) return needs('business_settings') ?? setSalesNumber(actor, num[1]?.trim());
-  if (upper === 'LOGO') { const denied = needs('business_settings'); if (denied) return denied; await redis.set(AWAIT_LOGO_KEY(actor.phone), '-', 'EX', AWAIT_LOGO_TTL_S); return logoAskReply(actor.phone); }
-  if (['LOGO REMOVE', 'NO LOGO', 'REMOVE LOGO'].includes(upper)) { const denied = needs('business_settings'); if (denied) return denied; await useNameAsLogo(actor); return reply(actor.phone).text('✅ Done. Your business name is now your logo on receipts.'); }
-  if (['MY CLIENTS', 'MY CUSTOMERS', 'CLIENTS', 'CUSTOMERS'].includes(upper)) return needs('view_customers') ?? myClientsReply(actor);
-  if (['WIN BACK', 'WINBACK', 'WIN-BACK'].includes(upper)) return needs('customer_outreach') ?? customerMessagesReply(actor, 'winback');
-  if (['THANK', 'THANK CUSTOMERS', 'THANK BEST CUSTOMERS', 'VIP'].includes(upper)) return needs('customer_outreach') ?? customerMessagesReply(actor, 'thank_top');
-  if (['START', 'GETTING STARTED', 'GUIDE', 'HOW IT WORKS', 'HOW DOES THIS WORK', 'HOW DOES IT WORK'].includes(upper)) return needs('view_setup_checklist') ?? checklistReply(actor);
-  if (['REMINDERS OFF', 'STOP', 'UNSUBSCRIBE', 'STOP REMINDERS', 'MORNING OFF'].includes(upper)) {
-    const denied = needs('business_settings'); if (denied) return denied;
-    await setReminders(b.id, false);
-    return reply(actor.phone).text('✅ Done. I\'ll stop the 7 AM and 9 PM notes. Everything else still works. Type *REMINDERS ON* any time to turn them back on.');
-  }
-  if (['REMINDERS ON', 'START REMINDERS', 'MORNING ON'].includes(upper)) {
-    const denied = needs('business_settings'); if (denied) return denied;
-    await setReminders(b.id, true);
-    return reply(actor.phone).text('✅ Back on. You\'ll hear from me at 7 AM (who to follow up) and 9 PM (how your day went).');
-  }
-  const qcmd = parseQuoteCommand(t);
-  if (qcmd) {
-    const denied = needs(qcmd.action === 'paid' ? 'invoice_mark_paid' : qcmd.action === 'extend' ? 'invoice_extend' : 'invoice_cancel'); if (denied) return denied;
-    if (qcmd.action === 'paid') return quotePaid(actor, { no: qcmd.no }, qcmd.method, qcmd.amount);
-    if (qcmd.action === 'extend') return quoteExtend(actor, { no: qcmd.no }, qcmd.days);
-    return quoteCancel(actor, { no: qcmd.no });
-  }
-  if (['INVOICES', 'MY INVOICES', 'OPEN INVOICES', 'INVOICE', 'QUOTES', 'MY QUOTES', 'OPEN QUOTES'].includes(upper)) return needs('view_invoices') ?? quotesListReply(actor);
-  const addrCmd = parseAddressCommand(t);
-  if (addrCmd) return needs('business_settings') ?? addressReply(actor, addrCmd);
-  const payCmd = parsePayDetailsCommand(t);
-  if (payCmd) return needs('business_settings') ?? payDetailsReply(actor, payCmd);
-  if (['BOOST', 'BOOST ME', 'MY BOOST', 'TOP UP', 'TOPUP', 'PAY AS YOU GO'].includes(upper)) return needs('view_subscription') ?? boostMenu(actor);
-  const calCmd = parseCalendarCommand(upper);
-  if (calCmd) return calendarReply(actor, calCmd);
-  if (['FLYER', 'MAKE FLYER', 'FLYERS'].includes(upper) || wantsFlyerHelp(t)) return reply(actor.phone).text(...(flyersOn() ? FLYER_HELP : FLYERS_OFF));
-  if (['MAKE LOGO', 'MAKE ME A LOGO', 'LOGO MAKER', 'NEW LOGO'].includes(upper)) return needs('business_settings') ?? logoColourPicker(actor.phone, null);
-  const counted = parseCount(t);
-  if (counted !== null) return needs('cash_count') ?? cashCountReply(actor, counted);
-  const split = await splitCommandReply(actor, t);
-  if (split) return split;
-  const chase = parseChaseCommand(t);
-  if (chase) return needs('chase_debtors') ?? chaseDebtsReply(actor, chase.lang);
-  const promise = parsePromise(t, watDateKey());
-  if (promise) { const denied = needs('set_promise_date'); if (denied) return denied; const rep = await recordPromise(actor, promise.name, promise.date); if (rep) return rep; }
-  if (upper === 'PROMO') return deadStockPromoReply(actor);
-  const bal = parseBalanceCommand(t);
-  if (bal) return balanceReply(actor, bal.name);
-  if (upper === 'STATEMENT') return needs('view_statement') ?? statementReply(actor);
-  if (isGreeting(t)) return welcomeReply(actor);
-  const helpCmd = parseHelpCommand(t);
-  if (helpCmd) return helpFromText(actor, helpCmd.text);
-  if (['MENU', '?'].includes(upper)) return helpMenu(actor);
-  if (upper === 'I HAVE PAID') return needs('view_subscription') ?? reply(actor.phone).text(`Thanks! Your plan: *${b.subscription_tier}*. If you just paid, it updates within a minute.`);
-
-  if (['WITHDRAW', 'CASH OUT', 'CASHOUT', 'PAYOUT'].includes(upper)) return needs('view_wallet') ?? withdrawStart(actor);
-  if (['USE CREDIT', 'USE MY CREDIT', 'CREDIT'].includes(upper)) return needs('view_wallet') ?? setRenewalCredit(actor, true);
-  if (['KEEP CASH', 'CASH', 'KEEP MY CASH'].includes(upper)) return needs('view_wallet') ?? setRenewalCredit(actor, false);
-  if (['REFER', 'WALLET', 'REFERRAL'].includes(upper)) {
-    const denied = needs('view_wallet'); if (denied) return denied;
+  } }),
+  defineRoute({ id: 'support', match: (c) => c.upper === 'SUPPORT', capability: 'use_help', run: (c) => supportReply(c.actor.phone) }),
+  defineRoute({ id: 'close', match: (c) => /^close( the)?( shop)?$|^closing$/i.test(c.t), capability: 'view_day_summary', run: (c) => closeShopReply(c.actor) }),
+  defineRoute({ id: 'who-owes', match: (c) => /^who dey owe me\??$/i.test(c.t), capability: 'view_debtors',
+    run: async (c) => reply(c.actor.phone).text(await answerQuery(c.actor, { kind: 'debtors' })) }),
+  defineRoute({ id: 'receipt', match: (c) => c.t.match(/^receipt(?:\s+(.{2,40}))?$/i), capability: 'make_receipt', run: async (c, m) => {
+    const who = m[1]?.trim();
+    return customerReceiptReply(c.actor, await latestReceiptBatch(c.actor, who), who);
+  } }),
+  defineRoute({ id: 'remake-video', match: (c) => c.t.match(/^(?:(yoruba|pidgin|english) video|video (?:in )?(yoruba|pidgin|english)|make (?:it|that|the video) (?:in )?(yoruba|pidgin|english))$/i),
+    capability: 'remake_video', run: (c, m) => remakeLastVideo(c.actor, (m[1] ?? m[2] ?? m[3])!.toLowerCase() as Voice) }),
+  defineRoute({ id: 'delete-data', match: (c) => /^delete (?:all )?my (?:data|account)$/i.test(c.t), capability: 'request_data_deletion',
+    run: (c) => deleteDataRequest(c.actor.phone, { business: c.actor.business.name, role: c.actor.isStaff ? 'staff' : 'owner' }) }),
+  defineRoute({ id: 'rename-business',
+    // staff: only a clear rename command is a command; "my shop is closed" from staff is just a sentence for the AI
+    match: (c) => { const m = c.t.match(/^(?:rename (?:my )?(?:business|shop)|(?:my )?(?:business|shop) name(?: is)?|(?:my )?(?:business|shop) is|change (?:my )?(?:business|shop) name(?: to)?)\s+(.{2,80})$/i); return m && (!c.actor.isStaff || /^(rename|change)/i.test(c.t)) ? m : null; },
+    capability: 'business_settings', run: async (c, m) => {
+      const newName = extractBusinessName(m[1]!) ?? '';
+      if (!looksLikeBusinessName(newName)) return reply(c.actor.phone).text('That doesn\'t look like a business name. Try: _RENAME BUSINESS Ada Fabrics_');
+      await updateBusiness(c.actor.business.id, { name: newName });
+      await redis.del(UNNAMED_KEY(c.actor.phone));
+      return reply(c.actor.phone).text(`✅ Done. Your business is now *${newName}*. It shows on new receipts and in your app.`);
+    } }),
+  defineRoute({ id: 'buy-videos', match: (c) => /^(?:buy|get|more|extra)\s+(?:extra\s+)?videos?$|^video credits?$|^extra videos?$/i.test(c.t), capability: 'buy_credits', run: (c) => videoLimitReply(c.actor, 'ask') }),
+  defineRoute({ id: 'my-number', match: (c) => c.t.match(/^(?:my|sales|shop|video) (?:whatsapp )?number(?:\s+(.+))?$/i), capability: 'business_settings', run: (c, m) => setSalesNumber(c.actor, m[1]?.trim()) }),
+  defineRoute({ id: 'logo', match: (c) => c.upper === 'LOGO', capability: 'business_settings', run: async (c) => {
+    await redis.set(AWAIT_LOGO_KEY(c.actor.phone), '-', 'EX', AWAIT_LOGO_TTL_S);
+    return logoAskReply(c.actor.phone);
+  } }),
+  defineRoute({ id: 'logo-remove', match: (c) => ['LOGO REMOVE', 'NO LOGO', 'REMOVE LOGO'].includes(c.upper), capability: 'business_settings', run: async (c) => {
+    await useNameAsLogo(c.actor);
+    return reply(c.actor.phone).text('✅ Done. Your business name is now your logo on receipts.');
+  } }),
+  defineRoute({ id: 'my-clients', match: (c) => ['MY CLIENTS', 'MY CUSTOMERS', 'CLIENTS', 'CUSTOMERS'].includes(c.upper), capability: 'view_customers', run: (c) => myClientsReply(c.actor) }),
+  defineRoute({ id: 'win-back', match: (c) => ['WIN BACK', 'WINBACK', 'WIN-BACK'].includes(c.upper), capability: 'customer_outreach', run: (c) => customerMessagesReply(c.actor, 'winback') }),
+  defineRoute({ id: 'thank', match: (c) => ['THANK', 'THANK CUSTOMERS', 'THANK BEST CUSTOMERS', 'VIP'].includes(c.upper), capability: 'customer_outreach', run: (c) => customerMessagesReply(c.actor, 'thank_top') }),
+  defineRoute({ id: 'getting-started', match: (c) => ['START', 'GETTING STARTED', 'GUIDE', 'HOW IT WORKS', 'HOW DOES THIS WORK', 'HOW DOES IT WORK'].includes(c.upper), capability: 'view_setup_checklist', run: (c) => checklistReply(c.actor) }),
+  defineRoute({ id: 'reminders-off', match: (c) => ['REMINDERS OFF', 'STOP', 'UNSUBSCRIBE', 'STOP REMINDERS', 'MORNING OFF'].includes(c.upper), capability: 'business_settings', run: async (c) => {
+    await setReminders(c.actor.business.id, false);
+    return reply(c.actor.phone).text('✅ Done. I\'ll stop the 7 AM and 9 PM notes. Everything else still works. Type *REMINDERS ON* any time to turn them back on.');
+  } }),
+  defineRoute({ id: 'reminders-on', match: (c) => ['REMINDERS ON', 'START REMINDERS', 'MORNING ON'].includes(c.upper), capability: 'business_settings', run: async (c) => {
+    await setReminders(c.actor.business.id, true);
+    return reply(c.actor.phone).text('✅ Back on. You\'ll hear from me at 7 AM (who to follow up) and 9 PM (how your day went).');
+  } }),
+  defineRoute({ id: 'invoice-action', match: (c) => parseQuoteCommand(c.t),
+    capability: (q) => (q.action === 'paid' ? 'invoice_mark_paid' : q.action === 'extend' ? 'invoice_extend' : 'invoice_cancel'),
+    run: (c, q) => {
+      if (q.action === 'paid') return quotePaid(c.actor, { no: q.no }, q.method, q.amount);
+      if (q.action === 'extend') return quoteExtend(c.actor, { no: q.no }, q.days);
+      return quoteCancel(c.actor, { no: q.no });
+    } }),
+  defineRoute({ id: 'invoices', match: (c) => ['INVOICES', 'MY INVOICES', 'OPEN INVOICES', 'INVOICE', 'QUOTES', 'MY QUOTES', 'OPEN QUOTES'].includes(c.upper), capability: 'view_invoices', run: (c) => quotesListReply(c.actor) }),
+  defineRoute({ id: 'invoice-address', match: (c) => parseAddressCommand(c.t), capability: 'business_settings', run: (c, m) => addressReply(c.actor, m) }),
+  defineRoute({ id: 'invoice-bank-details', match: (c) => parsePayDetailsCommand(c.t), capability: 'business_settings', run: (c, m) => payDetailsReply(c.actor, m) }),
+  defineRoute({ id: 'boost', match: (c) => ['BOOST', 'BOOST ME', 'MY BOOST', 'TOP UP', 'TOPUP', 'PAY AS YOU GO'].includes(c.upper), capability: 'view_subscription', run: (c) => boostMenu(c.actor) }),
+  defineRoute({ id: 'calendar', match: (c) => parseCalendarCommand(c.upper), capability: 'use_help', run: (c, m) => calendarReply(c.actor, m) }),
+  defineRoute({ id: 'flyer-help', match: (c) => ['FLYER', 'MAKE FLYER', 'FLYERS'].includes(c.upper) || wantsFlyerHelp(c.t), capability: 'make_flyer',
+    run: (c) => reply(c.actor.phone).text(...(flyersOn() ? FLYER_HELP : FLYERS_OFF)) }),
+  defineRoute({ id: 'make-logo', match: (c) => ['MAKE LOGO', 'MAKE ME A LOGO', 'LOGO MAKER', 'NEW LOGO'].includes(c.upper), capability: 'business_settings', run: (c) => logoColourPicker(c.actor.phone, null) }),
+  defineRoute({ id: 'cash-count', match: (c) => { const n = parseCount(c.t); return n === null ? null : { n }; }, capability: 'cash_count', run: (c, m) => cashCountReply(c.actor, m.n) }),
+  defineRoute({ id: 'profit-split', match: (c) => parseSplitCommand(c.t) !== null, capability: 'cash_count', run: (c) => splitCommandReply(c.actor, c.t) }),
+  defineRoute({ id: 'chase', match: (c) => parseChaseCommand(c.t), capability: 'chase_debtors', run: (c, m) => chaseDebtsReply(c.actor, m.lang) }),
+  defineRoute({ id: 'promise-date', match: (c) => parsePromise(c.t, watDateKey()), capability: 'set_promise_date', run: (c, m) => recordPromise(c.actor, m.name, m.date) }),
+  defineRoute({ id: 'promo', match: (c) => c.upper === 'PROMO', capability: 'make_video', run: (c) => deadStockPromoReply(c.actor) }),
+  // BALANCE: staff are allowed the route, and balanceReply gives them only a yes/no for ONE customer (never an amount or a statement).
+  defineRoute({ id: 'balance', match: (c) => parseBalanceCommand(c.t), capability: 'check_customer_has_balance', run: (c, m) => balanceReply(c.actor, m.name) }),
+  defineRoute({ id: 'statement', match: (c) => c.upper === 'STATEMENT', capability: 'view_statement', run: (c) => statementReply(c.actor) }),
+  defineRoute({ id: 'greeting', match: (c) => isGreeting(c.t), capability: 'use_help', run: (c) => welcomeReply(c.actor) }),
+  defineRoute({ id: 'help-text', match: (c) => parseHelpCommand(c.t), capability: 'use_help', run: (c, m) => helpFromText(c.actor, m.text) }),
+  defineRoute({ id: 'menu', match: (c) => ['MENU', '?'].includes(c.upper), capability: 'use_help', run: (c) => helpMenu(c.actor) }),
+  defineRoute({ id: 'i-have-paid', match: (c) => c.upper === 'I HAVE PAID', capability: 'view_subscription',
+    run: (c) => reply(c.actor.phone).text(`Thanks! Your plan: *${c.actor.business.subscription_tier}*. If you just paid, it updates within a minute.`) }),
+  defineRoute({ id: 'withdraw', match: (c) => ['WITHDRAW', 'CASH OUT', 'CASHOUT', 'PAYOUT'].includes(c.upper), capability: 'view_wallet', run: (c) => withdrawStart(c.actor) }),
+  defineRoute({ id: 'use-credit', match: (c) => ['USE CREDIT', 'USE MY CREDIT', 'CREDIT'].includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, true) }),
+  defineRoute({ id: 'keep-cash', match: (c) => ['KEEP CASH', 'CASH', 'KEEP MY CASH'].includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, false) }),
+  defineRoute({ id: 'refer-wallet', match: (c) => ['REFER', 'WALLET', 'REFERRAL'].includes(c.upper), capability: 'view_wallet', run: async (c) => {
+    const { actor } = c; const b = actor.business;
     const link = `https://wa.me/${env.WHATSAPP_DISPLAY_NUMBER}?text=${encodeURIComponent(`Hi Unbarmore, I was referred by ${b.name} (${b.referral_code})`)}`;
     const wallet = Number(b.referral_wallet_ngn);
     const pend = await pendingPayout(b.id);
@@ -589,55 +597,49 @@ async function onCommand(actor: Actor, raw: string, session: Session): Promise<R
     );
     if (wallet >= REFERRAL.WITHDRAW_MIN_NGN && !pend) r.button('WITHDRAW', '💸 Withdraw cash');
     return r;
-  }
-
-  if (upper === 'THEME') {
-    const denied = needs('business_settings'); if (denied) return denied;
-    if (!PLANS[b.subscription_tier].themes) return reply(actor.phone).text('Studio themes are on paid plans.').button('PLANS', '⭐ See plans');
-    return reply(actor.phone).text(`Current video studio: *${b.studio_theme.replace('_', ' ')}*. Pick one:`)
+  } }),
+  defineRoute({ id: 'theme', match: (c) => c.upper === 'THEME', capability: 'business_settings', run: (c) => {
+    const b = c.actor.business;
+    if (!PLANS[b.subscription_tier].themes) return reply(c.actor.phone).text('Studio themes are on paid plans.').button('PLANS', '⭐ See plans');
+    return reply(c.actor.phone).text(`Current video studio: *${b.studio_theme.replace('_', ' ')}*. Pick one:`)
       .listMenu('Choose theme', [
         { id: 'THEME:clean_minimalist', title: 'Clean minimalist', description: 'White studio, catalogue look' },
         { id: 'THEME:luxury_boutique', title: 'Luxury boutique', description: 'Marble, brass, spotlight' },
         { id: 'THEME:outdoor_lifestyle', title: 'Outdoor lifestyle', description: 'Golden-hour, greenery' },
       ]);
-  }
-
-  const rc = t.match(/^RC\s*[:#]?\s*(\d{4,8})$/i);
-  if (rc) {
-    const denied = needs('business_settings'); if (denied) return denied;
-    await updateBusiness(b.id, { rc_number: rc[1]! });
-    return reply(actor.phone).text(`✅ RC ${rc[1]} will now appear on your receipts.`);
-  }
-
-  const staffSetting = t.match(/^STAFF EXPENSES(?:\s+(ON|OFF))?$/i);
-  if (staffSetting) return needs('staff_expense_setting') ?? staffExpenseSettingReply(actor, staffSetting[1]?.toUpperCase() as 'ON' | 'OFF' | undefined);
-
-  const staff = t.match(/^ADD STAFF\s+\+?(\d{10,15})\s+(.{2,60})$/i);
-  if (staff) {
-    const denied = needs('manage_staff'); if (denied) return denied;
+  } }),
+  defineRoute({ id: 'rc-number', match: (c) => c.t.match(/^RC\s*[:#]?\s*(\d{4,8})$/i), capability: 'business_settings', run: async (c, m) => {
+    await updateBusiness(c.actor.business.id, { rc_number: m[1]! });
+    return reply(c.actor.phone).text(`✅ RC ${m[1]} will now appear on your receipts.`);
+  } }),
+  defineRoute({ id: 'staff-expenses-setting', match: (c) => c.t.match(/^STAFF EXPENSES(?:\s+(ON|OFF))?$/i), capability: 'staff_expense_setting',
+    run: (c, m) => staffExpenseSettingReply(c.actor, m[1]?.toUpperCase() as 'ON' | 'OFF' | undefined) }),
+  defineRoute({ id: 'add-staff', match: (c) => c.t.match(/^ADD STAFF\s+\+?(\d{10,15})\s+(.{2,60})$/i), capability: 'manage_staff', run: async (c, m) => {
+    const { actor } = c; const b = actor.business;
     if (!PLANS[b.subscription_tier].maxStaff) return reply(actor.phone).text(`Staff numbers are on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo): up to 10 staff, each sale audited to you.`).button('PLANS', '⭐ See plans');
-    const res = await addStaff(b.id, normalisePhone(staff[1]!), staff[2]!.trim());
+    const res = await addStaff(b.id, normalisePhone(m[1]!), m[2]!.trim());
     return reply(actor.phone).text(
-      res === 'ok' ? `✅ ${staff[2]} can now log sales from ${staff[1]}. You'll get an audit of everything they log.`
+      res === 'ok' ? `✅ ${m[2]} can now log sales from ${m[1]}. You'll get an audit of everything they log.`
         : res === 'limit' ? 'You have reached 10 staff numbers.' : 'That number is already linked to a business.',
     );
-  }
-
-  if (upper === 'SHEET') {
-    const denied = needs('business_settings'); if (denied) return denied;
+  } }),
+  defineRoute({ id: 'sheet', match: (c) => c.upper === 'SHEET', capability: 'business_settings', run: async (c) => {
+    const { actor } = c; const b = actor.business;
     if (!PLANS[b.subscription_tier].sheetsSync) return reply(actor.phone).text(`Live Google Sheets sync is on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo).`).button('PLANS', '⭐ See plans');
     await setSession(actor.phone, 'AWAITING_SHEET_LINK', {});
     return reply(actor.phone).text('1. Create a Google Sheet', `2. Share it with *${SHEETS_SERVICE_EMAIL ?? '(not configured)'}* as Editor`, '3. Paste the link here');
-  }
+  } }),
+  // Smart Order Code typed alone ("UNB-7K2") → show the product card (price and stock; never cost).
+  defineRoute({ id: 'product-card', match: (c) => c.upper.match(/^UNB-[A-Z0-9]{3}$/)?.[0], capability: 'view_product_price_stock', run: async (c, sku) => {
+    const p = await findProductBySku(c.actor.business.id, sku);
+    if (!p) return null;
+    return reply(c.actor.phone).text(`*${p.name}* (${p.sku_code})`, `Price: ${ngn(p.selling_price_ngn)} · Stock: ${Math.max(0, Number(p.stock_qty))}`, '', `To log a sale: _"sold 1 ${sku} cash"_`);
+  } }),
+];
 
-  // Smart Order Code typed alone ("UNB-7K2") → show product card.
-  const sku = upper.match(/^UNB-[A-Z0-9]{3}$/)?.[0];
-  if (sku) {
-    const p = await findProductBySku(b.id, sku);
-    if (p) return reply(actor.phone).text(`*${p.name}* (${p.sku_code})`, `Price: ${ngn(p.selling_price_ngn)} · Stock: ${Math.max(0, Number(p.stock_qty))}`, '', `To log a sale: _"sold 1 ${sku} cash"_`);
-  }
-  void session;
-  return null;
+async function onCommand(actor: Actor, raw: string, session: Session): Promise<Reply | null> {
+  const t = raw.trim();
+  return dispatchCommand(COMMAND_ROUTES, { actor, t, upper: t.toUpperCase(), session });
 }
 
 const normalisePhone = (p: string) => (p.startsWith('0') ? `234${p.slice(1)}` : p);
@@ -1037,6 +1039,9 @@ export async function flushImageBatch(phone: string): Promise<void> {
 // ═════════════════════════ WORKERS ═════════════════════════
 
 export function startMessageWorkers() {
+  // A route table with a missing id, a duplicate, or an invalid capability is a bug. Staff are protected anyway (an unclassified route is refused to them), but say so loudly.
+  const routeProblems = routeTableProblems(COMMAND_ROUTES);
+  if (routeProblems.length) console.error('[routes] COMMAND_ROUTES has problems:', routeProblems.join('; '));
   const inbound = new Worker<InboundJob>(QUEUE.inbound, processInbound, { connection: redisConnection, concurrency: 20 });
   const images = new Worker<{ phone: string }>(QUEUE.imageBatch, async (job) => (job.name === 'unsupported' ? unsupportedNote(job.data.phone) : flushImageBatch(job.data.phone)), { connection: redisConnection, concurrency: 10 });
 

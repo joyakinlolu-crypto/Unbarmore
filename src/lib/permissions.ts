@@ -35,26 +35,16 @@ export const STAFF_ALLOWED: ReadonlySet<string> = new Set([
 /** Allowed to staff only while the OWNER has switched on `staff_can_record_expenses_and_restock` for THIS business. */
 const STAFF_CONDITIONAL: ReadonlySet<string> = new Set(['record_expense', 'record_restock']);
 
-/**
- * Every capability the bot knows. Anything marked "owner" is simply absent from STAFF_ALLOWED.
- * Listed here so a typo fails to compile, and so the full set is readable in one place.
- */
-export type Capability =
-  | 'record_sale' | 'record_payment' | 'create_invoice' | 'make_receipt' | 'make_flyer' | 'make_video' | 'draft_sales_reply'
-  | 'view_product_price_stock' | 'view_dead_stock' | 'check_transfer_screenshot' | 'undo_own_entry' | 'use_help' | 'general_advice'
-  | 'check_customer_has_balance'
-  | 'record_expense' | 'record_restock'
-  // ── owner only ──
-  | 'view_business_totals'   // the day's sales / spending / profit line
-  | 'view_cost_prices'       // cost prices, margins, supplier costs, Inflation Shield
-  | 'view_profit' | 'view_cash' | 'view_expenses' | 'view_top_products' | 'view_top_customers'
-  | 'view_debtors' | 'chase_debtors' | 'set_promise_date' | 'record_debts' | 'customer_balance'
-  | 'view_customers' | 'view_lapsed_customers' | 'customer_outreach' | 'update_customer' | 'record_clients'
-  | 'view_statement' | 'view_day_summary' | 'cash_count'
-  | 'view_invoices' | 'invoice_mark_paid' | 'invoice_extend' | 'invoice_cancel'
-  | 'set_products' | 'accept_margin_shield' | 'confirm_record_action'
-  | 'view_wallet' | 'view_subscription' | 'buy_credits'
-  | 'business_settings' | 'manage_staff' | 'staff_expense_setting' | 'open_dashboard' | 'request_data_deletion' | 'remake_video' | 'view_setup_checklist';
+export const ALL_CAPABILITIES = [
+  // routine (staff allowed)
+  'record_sale', 'record_payment', 'create_invoice', 'make_receipt', 'make_flyer', 'make_video', 'draft_sales_reply', 'view_product_price_stock', 'view_dead_stock', 'check_transfer_screenshot', 'undo_own_entry', 'use_help', 'general_advice', 'check_customer_has_balance',
+  // allowed to staff only while the owner switch is on
+  'record_expense', 'record_restock',
+  // owner only: absent from STAFF_ALLOWED, so refused to staff
+  'view_business_totals', 'view_cost_prices', 'view_profit', 'view_cash', 'view_expenses', 'view_top_products', 'view_top_customers', 'view_debtors', 'chase_debtors', 'set_promise_date', 'record_debts', 'customer_balance', 'view_customers', 'view_lapsed_customers', 'customer_outreach', 'update_customer', 'record_clients', 'view_statement', 'view_day_summary', 'cash_count', 'view_invoices', 'invoice_mark_paid', 'invoice_extend', 'invoice_cancel', 'set_products', 'accept_margin_shield', 'confirm_record_action', 'view_wallet', 'view_subscription', 'buy_credits', 'business_settings', 'manage_staff', 'staff_expense_setting', 'open_dashboard', 'request_data_deletion', 'remake_video', 'view_setup_checklist',
+] as const;
+/** Every capability the bot knows. A typo fails to compile, and the runtime list lets the tests check every route against it. */
+export type Capability = (typeof ALL_CAPABILITIES)[number];
 
 /** Can this person do this? Owners: yes. Staff: only the allowlist, and the expenses/restock pair only when the owner switched it on. */
 export function can(actor: Pick<Actor, 'isStaff'> & { business?: { staff_can_record_expenses_and_restock?: boolean | null } }, capability: Capability | (string & {})): boolean {
@@ -134,3 +124,65 @@ export const ownerOnlyReply = (actor: Pick<Actor, 'phone'>, capability?: string)
 
 /** For the string-returning data functions (answerQuery): the first capability this actor lacks, or null if all are allowed. */
 export const firstDenied = (actor: Parameters<typeof can>[0], caps: (Capability | string)[]): string | null => caps.find((c) => !can(actor, c)) ?? null;
+
+// ───────────── Typed commands: a route cannot run until it has a classification ─────────────
+
+/**
+ * One typed command. `capability` is REQUIRED: the type will not compile without it, and at run time a route whose capability is missing,
+ * empty or not a string is refused to staff (owners keep their existing access). The handler (`run`) is only ever called by `dispatchCommand`,
+ * AFTER the permission check, so a command added without a classification cannot execute for staff by accident.
+ *
+ * `match` must only look at the text (no database, no side effects). Whatever it returns (truthy) is handed to `run`, and to `capability` when
+ * the permission depends on what was typed (an invoice "paid" is not an invoice "cancel").
+ */
+export interface CommandRoute<C extends { actor: Actor }, M = any> {
+  id: string;
+  match: (ctx: C) => M | null | false | undefined;
+  capability: Capability | ((match: NonNullable<M>, ctx: C) => Capability);
+  /** Returning null means "I did not handle it after all": routing continues with the next route, then the AI. */
+  run: (ctx: C, match: NonNullable<M>) => Promise<Reply | null> | Reply | null;
+}
+export const defineRoute = <C extends { actor: Actor }, M>(route: CommandRoute<C, M>): CommandRoute<C, M> => route;
+
+const capabilityOf = <C extends { actor: Actor }>(route: CommandRoute<C>, m: unknown, ctx: C): string => {
+  try {
+    const cap = typeof route.capability === 'function' ? route.capability(m as never, ctx) : route.capability;
+    return typeof cap === 'string' ? cap : '';
+  } catch { return ''; }
+};
+
+/** The first route that matches, and what it needs. Runs no handler. Used by the tests and by the startup check. */
+export function classifyCommand<C extends { actor: Actor }>(routes: readonly CommandRoute<C>[], ctx: C): { id: string; capability: string } | null {
+  for (const r of routes) {
+    const m = r.match(ctx);
+    if (m) return { id: r.id, capability: capabilityOf(r, m, ctx) };
+  }
+  return null;
+}
+
+/** Match, CHECK PERMISSION, and only then run. An unclassified route (empty capability) is refused to staff. */
+export async function dispatchCommand<C extends { actor: Actor }>(routes: readonly CommandRoute<C>[], ctx: C): Promise<Reply | null> {
+  for (const r of routes) {
+    const m = r.match(ctx);
+    if (!m) continue;
+    const capability = capabilityOf(r, m, ctx);
+    if (!can(ctx.actor, capability)) return ownerOnlyReply(ctx.actor, capability);   // '' (unclassified) is never in STAFF_ALLOWED
+    const out = await r.run(ctx, m as never);
+    if (out) return out;
+  }
+  return null;
+}
+
+/** Problems with the route table itself: a missing id, a duplicate id, or a fixed capability that is not a real one. Empty = healthy. */
+export function routeTableProblems(routes: readonly CommandRoute<any>[]): string[] {
+  const known = new Set<string>(ALL_CAPABILITIES);
+  const seen = new Set<string>();
+  const problems: string[] = [];
+  for (const r of routes) {
+    if (!r.id) problems.push('a route has no id');
+    else if (seen.has(r.id)) problems.push(`duplicate route id "${r.id}"`);
+    seen.add(r.id);
+    if (typeof r.capability !== 'function' && !known.has(r.capability as string)) problems.push(`route "${r.id}" has no valid capability (${String(r.capability)})`);
+  }
+  return problems;
+}

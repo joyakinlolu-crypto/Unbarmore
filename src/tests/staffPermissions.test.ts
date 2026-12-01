@@ -84,8 +84,9 @@ vi.mock('../services/geminiBrain.js', async (orig) => {
   return { ...real, routeMessage: vi.fn(async (input: { business: { owing?: string[] } }) => { h.state.routeCalls.push(input); return h.state.brain; }) };
 });
 
-import { handle } from '../workers/messageWorker.js';
-import { can, STAFF_ALLOWED, OWNER_ONLY_TEXT } from '../lib/permissions.js';
+import { COMMAND_ROUTES, handle } from '../workers/messageWorker.js';
+import { ALL_CAPABILITIES, can, classifyCommand, routeTableProblems, STAFF_ALLOWED, OWNER_ONLY_TEXT, type CommandRoute } from '../lib/permissions.js';
+import { afterEach } from 'vitest';
 import { acceptMarginShield, canTouchBatch, confirmAndRespond, undoAndRespond } from '../flows/ledger.js';
 import { answerQuery } from '../flows/insights.js';
 import { chaseDebtsReply, statementReply } from '../flows/reports.js';
@@ -612,4 +613,127 @@ describe('ownership: TXE and MSA cannot touch another business\'s records', () =
   });
 });
 
-void bizOf; void confirmAndRespond; void undoAndRespond; void lapsedReply;
+
+// ═════════════════ 11. typed commands: structural default-deny ═════════════════
+/** One example message per route. A route with no example fails the test below, which forces its author to classify and exercise it. */
+const ROUTE_EXAMPLES: Record<string, string> = {
+  'undo': 'UNDO', 'plans': 'PLANS', 'dashboard': 'DASHBOARD', 'starter': 'STARTER', 'support': 'SUPPORT', 'close': 'CLOSE', 'who-owes': 'WHO DEY OWE ME',
+  'receipt': 'RECEIPT Mama', 'remake-video': 'YORUBA VIDEO', 'delete-data': 'DELETE MY DATA', 'rename-business': 'RENAME BUSINESS Ada Fabrics', 'buy-videos': 'BUY VIDEOS',
+  'my-number': 'MY NUMBER 08031234567', 'logo': 'LOGO', 'logo-remove': 'LOGO REMOVE', 'my-clients': 'MY CLIENTS', 'win-back': 'WIN BACK', 'thank': 'THANK',
+  'getting-started': 'START', 'reminders-off': 'REMINDERS OFF', 'reminders-on': 'REMINDERS ON', 'invoice-action': 'INV-014 PAID', 'invoices': 'INVOICES',
+  'invoice-address': 'MY ADDRESS 12 Bode Street', 'invoice-bank-details': 'MY ACCOUNT GTBank 0123456789 Ada Fabrics', 'boost': 'BOOST', 'calendar': 'CALENDAR',
+  'flyer-help': 'FLYER', 'make-logo': 'MAKE LOGO', 'cash-count': 'COUNT 85000', 'profit-split': 'SET ASIDE 40 20 40', 'chase': 'CHASE', 'promise-date': 'Femi will pay Friday',
+  'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID',
+  'withdraw': 'WITHDRAW', 'use-credit': 'USE CREDIT', 'keep-cash': 'KEEP CASH', 'refer-wallet': 'REFER', 'theme': 'THEME', 'rc-number': 'RC 123456',
+  'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
+};
+const ctxFor = (staff: boolean, t: string) => ({ actor: { isStaff: staff, phone: staff ? STAFF : OWNER, user: { id: 'u' }, business: business() } as never, t, upper: t.toUpperCase(), session: {} as never });
+const STAFF_ROUTE_IDS = ['undo', 'support', 'receipt', 'calendar', 'flyer-help', 'promo', 'balance', 'greeting', 'help-text', 'menu', 'product-card'];
+
+describe('typed commands: every route is classified', () => {
+  it('every registered route has an example, a real capability, and the example reaches exactly that route', () => {
+    expect(routeTableProblems(COMMAND_ROUTES)).toEqual([]);
+    expect(Object.keys(ROUTE_EXAMPLES).sort(), 'examples and routes must match one to one').toEqual(COMMAND_ROUTES.map((r) => r.id).sort());
+    for (const route of COMMAND_ROUTES) {
+      const hit = classifyCommand(COMMAND_ROUTES, ctxFor(true, ROUTE_EXAMPLES[route.id]!));
+      expect(hit?.id, `the example for "${route.id}" reaches "${hit?.id}"`).toBe(route.id);
+      expect(ALL_CAPABILITIES as readonly string[], `route "${route.id}" classification "${hit?.capability}"`).toContain(hit!.capability);
+    }
+  });
+  it('the routes staff may use are exactly the approved ones (a policy change shows up here)', () => {
+    const allowed = COMMAND_ROUTES.filter((r) => typeof r.capability === 'string' && STAFF_ALLOWED.has(r.capability)).map((r) => r.id).sort();
+    expect(allowed).toEqual([...STAFF_ROUTE_IDS].sort());
+  });
+  it('the table compiles only with a capability on every route (checked by `tsc`)', () => {
+    // @ts-expect-error a route without a capability must not type-check
+    const unclassified: CommandRoute<{ actor: never }> = { id: 'x', match: () => true, run: () => null };
+    expect(unclassified.id).toBe('x');
+  });
+});
+
+describe('typed commands: a route nobody classified is denied to staff', () => {
+  const added: string[] = [];
+  const add = (route: Record<string, unknown>) => { (COMMAND_ROUTES as unknown[]).push(route); added.push(String(route.id)); };
+  afterEach(() => { for (const id of added.splice(0)) { const i = COMMAND_ROUTES.findIndex((r) => r.id === id); if (i >= 0) COMMAND_ROUTES.splice(i, 1); } });
+
+  it('a new command with NO capability: refused to staff before its handler runs; the owner still gets it; the route table check flags it', async () => {
+    const handler = vi.fn(async () => ({ toPayload: () => ({ type: 'text', text: { body: 'NEW COMMAND RAN' } }) }));
+    add({ id: 'new-command', match: (c: { upper: string }) => c.upper === 'NEWCMD', run: handler });
+    expect(routeTableProblems(COMMAND_ROUTES).join(' ')).toContain('new-command');
+    const refused = await say(as('staff'), 'NEWCMD');
+    expect(refused).toContain(OWNER_ONLY_TEXT); expect(handler).not.toHaveBeenCalled(); expect(dataTouches()).toEqual([]);
+    expect(await say(as('owner'), 'NEWCMD')).toContain('NEW COMMAND RAN'); expect(handler).toHaveBeenCalledTimes(1);
+  });
+  it.each([['an empty capability', ''], ['a made-up capability', 'make_everyone_rich'], ['a non-string capability', 42], ['a capability function that throws', () => { throw new Error('boom'); }]])('%s is refused to staff', async (_n, capability) => {
+    const handler = vi.fn(() => null);
+    add({ id: 'odd-command', match: (c: { upper: string }) => c.upper === 'ODDCMD', capability, run: handler });
+    expect(await say(as('staff'), 'ODDCMD')).toContain(OWNER_ONLY_TEXT);
+    expect(handler).not.toHaveBeenCalled();
+  });
+  it('a new command that IS classified for staff runs for staff (the switch is the classification, not the router)', async () => {
+    const handler = vi.fn(async () => ({ toPayload: () => ({ type: 'text', text: { body: 'OK FOR STAFF' } }) }));
+    add({ id: 'new-staff-command', match: (c: { upper: string }) => c.upper === 'NEWSTAFF', capability: 'use_help', run: handler });
+    expect(await say(as('staff'), 'NEWSTAFF')).toContain('OK FOR STAFF');
+  });
+  it('a route whose handler returns nothing lets routing continue to the AI', async () => {
+    add({ id: 'shy-command', match: (c: { upper: string }) => c.upper === 'SHYCMD', capability: 'use_help', run: () => null });
+    brain({ intent: 'ACKNOWLEDGE' });
+    const before = h.state.routeCalls.length;
+    await say(as('staff'), 'SHYCMD');
+    expect(h.state.routeCalls.length).toBe(before + 1);
+  });
+});
+
+describe('typed commands: the real routing for staff and owners', () => {
+  const OWNER_ONLY_IDS = COMMAND_ROUTES.map((r) => r.id).filter((id) => !STAFF_ROUTE_IDS.includes(id));
+  it.each(OWNER_ONLY_IDS)('route "%s": staff are refused before any data function runs', async (id) => {
+    const reply = await say(as('staff'), ROUTE_EXAMPLES[id]!);
+    expect(reply, id).toMatch(/owner/i);
+    expect(dataTouches(), JSON.stringify(dataTouches())).toEqual([]);
+    expect(writes().filter((w) => !IDENTITY.has(w.name))).toEqual([]);
+  });
+  it.each(COMMAND_ROUTES.map((r) => r.id))('route "%s": the owner is never refused', async (id) => {
+    h.state.tables.customers = CUSTOMERS; h.state.tables.products = PRODUCTS;
+    const phone = as('owner');
+    const r = await handle(text(phone, ROUTE_EXAMPLES[id]!), null).then((x) => out(x), () => 'handler ran and then needed more data');
+    expect(r).not.toContain(OWNER_ONLY_TEXT); expect(r).not.toContain('STAFF EXPENSES ON*');
+  });
+  it.each(STAFF_ROUTE_IDS)('route "%s": staff can use it', async (id) => {
+    h.state.tables.customers = CUSTOMERS; h.state.tables.products = PRODUCTS;
+    const phone = as('staff');
+    const r = await handle(text(phone, ROUTE_EXAMPLES[id]!), null).then((x) => out(x), () => 'handler ran and then needed more data');
+    expect(r).not.toContain(OWNER_ONLY_TEXT);
+  });
+  it.each(['hi', 'hello', 'Hello!', 'help', 'HELP my receipt is wrong', '?', 'menu', 'FLYER', 'CALENDAR NEXT'])('ordinary help and greetings are not blocked for staff: "%s"', async (word) => {
+    expect(await say(as('staff'), word)).not.toContain(OWNER_ONLY_TEXT);
+  });
+  it.each(['sold 2 lace 50k cash', 'what should I post on my status today', 'my customer wants a discount on this gele', 'Femi paid me'])('ordinary conversation reaches the AI router, for staff and owners: "%s"', async (words) => {
+    brain({ intent: 'ACKNOWLEDGE' });
+    for (const role of ['staff', 'owner'] as const) {
+      expect(classifyCommand(COMMAND_ROUTES, ctxFor(role === 'staff', words)), `"${words}" must not be a typed command`).toBeNull();
+      const before = h.state.routeCalls.length;
+      await say(as(role), words);
+      expect(h.state.routeCalls.length, role).toBe(before + 1);
+    }
+  });
+  it('a staff member\'s sentence about their shop is a sentence for the AI, not a rename command', async () => {
+    brain({ intent: 'ACKNOWLEDGE' });
+    const before = h.state.routeCalls.length;
+    expect(await say(as('staff'), 'my shop is closed today')).not.toContain(OWNER_ONLY_TEXT);
+    expect(h.state.routeCalls.length).toBe(before + 1);
+  });
+  it('a route that matches but finds nothing (an unknown product code) falls through to the AI', async () => {
+    brain({ intent: 'ACKNOWLEDGE' });
+    h.state.tables.products = [];
+    const before = h.state.routeCalls.length;
+    await say(as('staff'), 'UNB-ZZZ');
+    expect(h.state.routeCalls.length).toBe(before + 1);
+  });
+  it('a promise to pay for someone who is not a customer falls through to the AI for the owner', async () => {
+    brain({ intent: 'ACKNOWLEDGE' });
+    h.state.tables.customers = [];
+    const before = h.state.routeCalls.length;
+    await say(as('owner'), 'Femi will pay Friday');
+    expect(h.state.routeCalls.length).toBe(before + 1);
+  });
+});
