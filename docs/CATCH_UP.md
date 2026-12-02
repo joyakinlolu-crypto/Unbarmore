@@ -62,3 +62,17 @@ Phone test: "2 days ago" was saved as today because the day reader did not under
 - The reader now also understands number words (*two days ago*), *2days ago*, *a week ago*, *the 5th*, *yesterday evening*, and a day at the end of the message.
 - If the owner still wrote something that talks about a day we could not read (*last week*, *a few days ago*, *Tuesday*), the card says **"Was this sold today?"** and shows the owner's own words. Buttons: **Yes, today** (confirm) and **Change date**. Nothing is guessed.
 - Staff are never asked (they cannot set a day). No code path changes the database.
+
+## Taking your records out (EXPORT)
+
+Owner-only. `EXPORT` sends one spreadsheet file (CSV; opens in Excel and Google Sheets) of every confirmed entry; `EXPORT MONTH` / `EXPORT WEEK` for a smaller one. Also understood: "download my records", "send me my data", "backup".
+Columns: Date, Type, Item, Customer, Customer phone, Qty, Unit price, Total, Paid, Still owed, Paid by, Entered by. Up to 20,000 newest entries per file.
+Safety: staff are refused; only this shop's confirmed entries; names that start with = + - @ are neutralised so a spreadsheet can never run them as formulas; no AI and no plan allowance used; no database change.
+
+## Words that mean more than one thing: ask, don't guess
+
+- **"balance"** (also "what is my balance", "my balance please", "bal"): asks *Which balance?* with three buttons: Who owes me / Cash today / This month. A named customer ("BALANCE Mama Tunde") still goes to that customer.
+- **"clients to follow"** (also "who should I follow up", "who to call", "follow up list"): asks *Who do you want to follow up?* with Who owes me (chase messages) / Stopped buying (win-back messages).
+- Owner only. No AI call, no database change.
+- A buyer the AI wrote as "Unknown", "N/A", "customer", "walk-in" is no longer saved as a customer: the sale simply has no buyer.
+- A shop whose saved name is a greeting (e.g. "Hi") no longer shows "Hi:" as the title of its figures; it shows "Your business:". (To fix the name itself: *RENAME BUSINESS Your Shop Name*.)

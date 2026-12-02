@@ -1,3 +1,4 @@
+import { realBuyerName } from '../lib/placeholderName.js';
 import { chargedViaLedger, namedOpRef } from '../lib/opScope.js';
 import { BOOST_PACKS, PLANS, PRICES_NGN } from '../config/plans.js';
 import {
@@ -54,7 +55,7 @@ export function linesToDrafts(lines: TxnLine[]): TxnDraft[] {
       amount_paid_ngn: Math.min(l.amount_paid_ngn, l.amount_ngn || l.amount_paid_ngn),
       payment_method: pm,
       item_name: l.item_name ?? null,
-      customer_name: l.customer_name ?? null,
+      customer_name: realBuyerName(l.customer_name),
     };
   });
 }

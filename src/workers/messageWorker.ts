@@ -48,6 +48,8 @@ import { remakeLastVideo, startVideo } from '../flows/video.js';
 import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { addBuyerFromText, startAddBuyer, useAsBuyers } from '../flows/buyers.js';
 import { parseBuyerSpec } from '../lib/buyerSpec.js';
+import { balanceMenu, BALANCE_ASK, clarifyAnswer, FOLLOW_UP_ASK, followUpMenu } from '../flows/clarify.js';
+import { exportReply } from '../flows/exportData.js';
 import { changeDateFromText, startChangeDate } from '../flows/dateChange.js';
 import { dateHint, FUTURE_TEXT, parseDateSpec, splitDate, TOO_OLD_TEXT } from '../lib/dateSpec.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
@@ -574,6 +576,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   // Put entries that are still waiting for Confirm on the day they really happened: "DATE yesterday", "DATE Monday", "DATE 28 Nov". A bare "DATE" asks which day.
   defineRoute({ id: 'change-date', match: (c) => c.t.match(/^(?:change\s+)?date(?:\s*(?:to|is|was|:|-)?\s+(.{2,30}))?$/i), capability: 'backdate_entries',
     run: async (c, m) => { const arg = (m?.[1] ?? '').trim(); return arg ? changeDateFromText(c.actor, arg, null) : startChangeDate(c.actor, null); } }),
+  // Take my records out: "EXPORT", "export month", "download my records", "send me my data".
+  defineRoute({ id: 'export', match: (c) => c.t.match(/^(?:export|backup|download|send me|give me|get)(?:\s+(?:all\s+)?(?:of\s+)?(?:my|the))?(?:\s+(?:data|records?|sales|ledger|books|csv|excel|spreadsheet|backup|file))*(?:\s+(?:for\s+)?(?:this\s+|the\s+)?(?:last\s+)?(week|month|all|everything))?$/i), capability: 'export_records',
+    run: (c, m) => { const w = (m?.[1] ?? 'all').toLowerCase(); return exportReply(c.actor, w === 'week' ? 'week' : w === 'month' ? 'month' : 'all'); } }),
   defineRoute({ id: 'plans', match: (c) => ['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(c.upper), capability: 'view_subscription', run: (c) => plansMenu(c.actor) }),
   defineRoute({ id: 'dashboard', match: (c) => ['DASHBOARD', 'WEB', 'CHAT', 'LOGIN'].includes(c.upper), capability: 'open_dashboard', run: (c) => dashboardReply(c.actor) }),
   defineRoute({ id: 'starter', match: (c) => c.upper === 'STARTER', capability: 'view_subscription', run: async (c) => {
@@ -660,6 +665,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'promo', match: (c) => c.upper === 'PROMO', capability: 'make_video', run: (c) => deadStockPromoReply(c.actor) }),
   // BALANCE: staff are allowed the route, and balanceReply gives them only a yes/no for ONE customer (never an amount or a statement).
   defineRoute({ id: 'balance', match: (c) => parseBalanceCommand(c.t), capability: 'check_customer_has_balance', run: (c, m) => balanceReply(c.actor, m.name) }),
+  // Words that mean more than one thing get a question, not a guess: "balance" (owed? cash? sales?) and "clients to follow" (who owes? who stopped buying?).
+  defineRoute({ id: 'my-balance', match: (c) => BALANCE_ASK.test(c.t), capability: 'view_cash', run: (c) => balanceMenu(c.actor) }),
+  defineRoute({ id: 'follow-up', match: (c) => FOLLOW_UP_ASK.test(c.t), capability: 'chase_debtors', run: (c) => followUpMenu(c.actor) }),
   defineRoute({ id: 'statement', match: (c) => c.upper === 'STATEMENT', capability: 'view_statement', run: (c) => statementReply(c.actor) }),
   defineRoute({ id: 'greeting', match: (c) => isGreeting(c.t), capability: 'use_help', run: (c) => welcomeReply(c.actor) }),
   defineRoute({ id: 'help-text', match: (c) => parseHelpCommand(c.t), capability: 'use_help', run: (c, m) => helpFromText(c.actor, m.text) }),
@@ -847,6 +855,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'MSK': return reply(actor.phone).text('👍 Price unchanged. I\'ll keep watching your costs.');
     case 'BOOST1': case 'BOOST2': return startBoostPurchase(actor, kind as BoostPackId);
     case 'BUYV1': case 'BUYV3': return actor.isStaff ? reply(actor.phone).text('Only the owner can buy video credits.') : startCreditPurchase(actor, kind);
+    case 'QRY': return clarifyAnswer(actor, a);
     case 'PLANS': return plansMenu(actor);
     case 'PAY': {
       const tier = a as 'starter_5k' | 'growth_15k';

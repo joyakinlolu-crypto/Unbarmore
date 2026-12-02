@@ -1,6 +1,7 @@
 /**
  * Every number a user sees is computed here from PostgreSQL. The LLM only chooses WHICH query.
  */
+import { looksLikeBusinessName } from '../lib/businessName.js';
 import { completenessFor } from './completeness.js';
 import {
   db, debtors, deadStock, expensesByCategory, ledgerSummary, lowStock, topProducts, type Actor,
@@ -66,7 +67,7 @@ export async function answerQuery(
       const s = await ledgerSummary(b.id, from, to);
       if (s.tx_count === 0) return `No confirmed records ${label} yet. Send a voice note like "sold 2 lace 50k" to start.`;
       const how = await completenessFor(b.id, from, to, s);
-      return [...profitBlock(`${b.name}: ${label}`, s), ...(how ? ['', how] : [])].join('\n');
+      return [...profitBlock(`${looksLikeBusinessName(b.name) ? b.name : 'Your business'}: ${label}`, s), ...(how ? ['', how] : [])].join('\n');
     }
     case 'debtors': {
       if (q.customer_name) {

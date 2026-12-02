@@ -1,3 +1,4 @@
+import { realBuyerName } from '../lib/placeholderName.js';
 import { createClient } from '@supabase/supabase-js';
 import { chargedViaLedger, markLedgered, nextOpRef, touchOp, type OpRef } from '../lib/opScope.js';
 import { env } from '../config/env.js';
@@ -483,7 +484,8 @@ export async function createPendingBatch(
   const base = Date.now();
   for (const [i, d] of drafts.entries()) {
     const product = d.item_name && (d.tx_type === 'sale' || d.tx_type === 'restock') ? await upsertProduct(actor.business.id, d.item_name) : null;
-    const customerId = d.customer_name ? await upsertCustomer(actor.business.id, d.customer_name) : null;
+    const buyer = realBuyerName(d.customer_name);
+    const customerId = buyer ? await upsertCustomer(actor.business.id, buyer) : null;
     rows.push({
       business_id: actor.business.id,
       batch_id: batchId,
