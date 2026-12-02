@@ -45,6 +45,7 @@ import { parseAddressCommand, parsePayDetailsCommand, parseQuoteCommand } from '
 import { FLYER_HELP, FLYER_PER_DAY, aiPosterReply, colourNamed, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, isFlyerCaption, stripAiWord, wantsAiPoster, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
 import { parseCount } from '../lib/cashCount.js';
 import { remakeLastVideo, startVideo } from '../flows/video.js';
+import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
 import { createOwnerMagicLink } from '../services/webLink.js';
 import { withInterimNotice } from '../lib/interim.js';
@@ -246,6 +247,12 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
   if (text) {
     const cmd = await onCommand(actor, text, session);
     if (cmd) return cmd;
+    // A sale or expense typed while the bot waits for details of a video or flyer is a RECORD to log, not a product name
+    // ("Sold 5 cases of 250ml honey at 7k each" used to start a video and answer with a video-allowance upsell). The half-finished step is dropped.
+    if ((session.current_state === 'AWAITING_VIDEO_DETAILS' || session.current_state === 'AWAITING_FLYER_INFO') && looksLikeLedgerEntry(text)) {
+      await setSession(phone, 'IDLE', {});
+      session = { ...session, current_state: 'IDLE', pending_payload: {} };
+    }
     const stateful = await onState(actor, text, session);
     if (stateful) return stateful;
   }
