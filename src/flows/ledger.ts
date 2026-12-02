@@ -92,7 +92,7 @@ export function canTouchBatch(actor: Pick<Actor, 'business' | 'user' | 'isStaff'
 }
 
 export async function proposeBatch(
-  actor: Actor, source: SourceChannel, drafts: TxnDraft[], opts: { clarification?: string; prefix?: string; occurredAt?: string; datedBy?: 'sent' | 'said' | 'kept' } = {},
+  actor: Actor, source: SourceChannel, drafts: TxnDraft[], opts: { clarification?: string; prefix?: string; occurredAt?: string; datedBy?: 'sent' | 'said' | 'kept'; dateDoubt?: string } = {},
 ): Promise<Reply> {
   const r = reply(actor.phone);
   // Pre-check only (no charge yet): don't walk a user through Confirm just to block them at the end.
@@ -114,11 +114,13 @@ export async function proposeBatch(
   // "Sold 3 to Segun and 2 to Mrs O" right after "sold 5 honey" is usually the buyers of that sale, not two new sales: say so, and offer the shortcut.
   const offer = await buyerOffer(actor, drafts).catch(() => null);
   if (offer) r.text('', offer);
+  if (opts.dateDoubt && !opts.occurredAt) r.text('', `❓ *Was this sold today?* You wrote “${opts.dateDoubt}”, and I could not tell which day that is. Tap *Yes, today* to save it for today, or *Change date* to choose the day.`);
   r.text('', '_Reply UNDO within 5 min to reverse._')
-    .button(BTN.confirm(batchId), '✅ Confirm')
+    .button(BTN.confirm(batchId), opts.dateDoubt && !opts.occurredAt ? '✅ Yes, today' : '✅ Confirm')
     .button(BTN.edit(batchId), '✏️ Edit');
   // Three buttons is the most WhatsApp allows: the buyer shortcut takes the third place when it applies (the day can still be set by typing DATE Monday)
-  r.button(offer ? BTN.asBuyers(batchId) : BTN.date(batchId), offer ? '👥 Use as buyers' : '📅 Change date');
+  const doubtful = !!opts.dateDoubt && !opts.occurredAt;
+  r.button(offer && !doubtful ? BTN.asBuyers(batchId) : BTN.date(batchId), offer && !doubtful ? '👥 Use as buyers' : '📅 Change date');
   return r;
 }
 

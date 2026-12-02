@@ -55,3 +55,10 @@ For owners who record sales when they get home: 20 sales at night, from today or
 - Numbers mean the same line every time: pending entries are now stored one millisecond apart in the order typed (before, they shared one timestamp, so their order was not guaranteed). No database change.
 - Staff can only name lines of entries they logged (unchanged).
 - Needs no new migration: it uses 028, already in production.
+
+## Fix: "2 days ago" was recorded as today
+
+Phone test: "2 days ago" was saved as today because the day reader did not understand it and the bot quietly used today.
+- The reader now also understands number words (*two days ago*), *2days ago*, *a week ago*, *the 5th*, *yesterday evening*, and a day at the end of the message.
+- If the owner still wrote something that talks about a day we could not read (*last week*, *a few days ago*, *Tuesday*), the card says **"Was this sold today?"** and shows the owner's own words. Buttons: **Yes, today** (confirm) and **Change date**. Nothing is guessed.
+- Staff are never asked (they cannot set a day). No code path changes the database.

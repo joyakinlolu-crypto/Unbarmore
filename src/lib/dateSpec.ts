@@ -22,6 +22,9 @@ const MONTHS: Record<string, number> = {
 const WEEKDAYS: Record<string, number> = {
   sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6,
 };
+const NUMWORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14 };
+const NUM_RX = `\\d{1,2}|${Object.keys(NUMWORDS).join('|')}`;
+const numOf = (w: string): number => (/^\d+$/.test(w) ? Number(w) : NUMWORDS[w]!);
 const MONTH_RX = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join('|');
 const WEEKDAY_RX = Object.keys(WEEKDAYS).sort((a, b) => b.length - a.length).join('|');
 
@@ -73,8 +76,16 @@ export function parseDateSpec(input: string | null | undefined, now: Date = new 
   if (/^(?:today|tonight|this (?:morning|afternoon|evening)|now)$/.test(t)) return fromParts(lagosToday(now).y, lagosToday(now).m, lagosToday(now).d, now);
   if (/^(?:yesterday|yest(?:er|a)day|yday|last night|yesterday (?:morning|afternoon|evening|night)|yesternight)$/.test(t)) return daysBack(1, now);
   if (/^(?:the )?day before yesterday$/.test(t)) return daysBack(2, now);
-  let m = /^(\d{1,2}) days? (?:ago|back)$/.exec(t);
-  if (m) return Number(m[1]) === 0 ? daysBack(0, now) : daysBack(Number(m[1]), now);
+  let m = new RegExp(`^(${NUM_RX})\\s*days?\\s*(?:ago|back)$`).exec(t);
+  if (m) return daysBack(numOf(m[1]!), now);
+  m = new RegExp(`^(${NUM_RX})\\s*weeks?\\s*(?:ago|back)$`).exec(t);                      // "a week ago" = 7 days, "2 weeks ago" = 14
+  if (m) return daysBack(7 * numOf(m[1]!), now);
+  m = /^(\d{1,2})(?:st|nd|rd|th)$/.exec(t);                                                  // "the 30th": the latest such day that is not in the future
+  if (m) {
+    const d = Number(m[1]), n = lagosToday(now);
+    const first = d <= n.d ? fromParts(n.y, n.m, d, now) : fromParts(n.m === 1 ? n.y - 1 : n.y, n.m === 1 ? 12 : n.m - 1, d, now);
+    return first;
+  }
 
   m = new RegExp(`^(last|this past|past)?\\s*(${WEEKDAY_RX})$`).exec(t);
   if (m) {
@@ -111,7 +122,7 @@ export const lagosDay = (iso: string): string => new Date(new Date(iso).getTime(
 export interface SplitDate { spec: DateSpec; rest: string }
 
 const STRIP_LEAD = /^\s*(?:on\s+|for\s+|dated?\s+)?/i;
-const CUE_TRAIL = /^(?:yesterday|yday|last night|the day before yesterday|day before yesterday|\d{1,2} days? (?:ago|back)|on\s+.+|last\s+.+)$/i;
+const CUE_TRAIL = new RegExp(`^(?:yesterday(?: (?:morning|afternoon|evening|night))?|yday|last night|the day before yesterday|day before yesterday|(?:${NUM_RX})\\s*(?:days?|weeks?)\\s*(?:ago|back)|on\\s+.+|last\\s+.+)$`, 'i');
 
 /**
  * Takes a date off the FRONT ("Yesterday: sold…", "Monday - sold…", "28 Nov, sold…", "On Monday sold…") or the END ("…sold 2 honey 7k yesterday", "…on Monday")
@@ -149,3 +160,24 @@ export function splitDate(text: string, now: Date = new Date()): SplitDate | nul
 
 export const TOO_OLD_TEXT = `I can only date entries up to ${MAX_BACK_DAYS} days back, so a wrong year or month cannot rewrite your books. Nothing was recorded.`;
 export const FUTURE_TEXT = 'That day has not come yet. Nothing was recorded.';
+
+/**
+ * A message that SAYS something about when ("two days ago", "last week", "on Tuesday", "5/12") but that the reader above could not turn into a day. Returns the words
+ * as the owner wrote them, or null. It is only a smell test: the answer is to ASK ("Was this today?"), never to guess a day and never to quietly book today.
+ * Deliberately wide in what it notices and narrow in what it ignores: "sun" and "mon" alone are not noticed (sunglasses, a name), but "Sunday" is.
+ */
+const HINTS: RegExp[] = [
+  new RegExp(`\\b(?:${NUM_RX}|few|couple(?: of)?|some|several)\\s*(?:days?|weeks?|months?|years?)\\s*(?:ago|back|before)\\b`, 'i'),
+  /\b(?:last|past|this|previous|earlier this)\s+(?:week|weekend|month|night|evening|morning|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i,
+  /\b(?:yesterday|yesterday\s+(?:morning|afternoon|evening|night)|day before yesterday|the other day|ago)\b/i,
+  /\b(?:on\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i,
+  /\bon\s+the\s+\d{1,2}(?:st|nd|rd|th)?\b/i,
+  /\b\d{1,2}(?:st|nd|rd|th)\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/i,
+  /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b/i,
+  /\b\d{1,2}\/(?:0?[1-9]|1[0-2])(?:\/\d{2,4})?\b/,
+];
+export function dateHint(text: string | null | undefined): string | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ');
+  for (const rx of HINTS) { const m = rx.exec(t); if (m) return m[0].trim().slice(0, 40); }
+  return null;
+}

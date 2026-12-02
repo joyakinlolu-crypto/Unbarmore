@@ -49,7 +49,7 @@ import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { addBuyerFromText, startAddBuyer, useAsBuyers } from '../flows/buyers.js';
 import { parseBuyerSpec } from '../lib/buyerSpec.js';
 import { changeDateFromText, startChangeDate } from '../flows/dateChange.js';
-import { FUTURE_TEXT, parseDateSpec, splitDate, TOO_OLD_TEXT } from '../lib/dateSpec.js';
+import { dateHint, FUTURE_TEXT, parseDateSpec, splitDate, TOO_OLD_TEXT } from '../lib/dateSpec.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
 import { createOwnerMagicLink } from '../services/webLink.js';
 import { withInterimNotice } from '../lib/interim.js';
@@ -944,6 +944,8 @@ async function runBrain(
       return proposeBatch(actor, source, linesToDrafts(brain.transactions), {
         occurredAt: (said ? said.iso : input.carried ?? input.sentAt) ?? undefined,
         datedBy: said ? 'said' : input.carried ? 'kept' : 'sent',
+        // The message talks about a day ("two days ago", "last week", "on Tuesday") that could not be read: never book today quietly, ask. (Staff cannot change the day, so they are not asked.)
+        dateDoubt: !said && !input.carried && !actor.isStaff ? dateHint(`${text ?? ''} ${brain.transcript ?? ''}`) ?? undefined : undefined,
         clarification: brain.clarification_needed,
         prefix: brain.transcript ? `🎙️ _"${brain.transcript.slice(0, 200)}"_\n` : undefined,
       });

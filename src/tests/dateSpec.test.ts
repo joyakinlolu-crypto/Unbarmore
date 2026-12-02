@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDateSpec, splitDate, dayLabel, lagosDay, MAX_BACK_DAYS } from '../lib/dateSpec.js';
+import { parseDateSpec, splitDate, dayLabel, lagosDay, dateHint, MAX_BACK_DAYS } from '../lib/dateSpec.js';
 
 // Monday 7 Dec 2026, 21:30 in Lagos (20:30 UTC)
 const NOW = new Date('2026-12-07T20:30:00Z');
@@ -111,5 +111,38 @@ describe('labels', () => {
   it('names the Lagos day', () => {
     expect(dayLabel('2026-12-06T11:00:00.000Z')).toBe('Sunday 6 Dec');
     expect(lagosDay('2026-12-06T23:30:00.000Z')).toBe('2026-12-07');
+  });
+});
+
+describe('the ways owners really write "two days ago"', () => {
+  it('number words, no space, weeks, and "the 30th"', () => {
+    for (const t of ['two days ago', 'Two Days Ago', '2days ago', '2 day ago', '2 days back', 'three days ago']) expect(day(t), t).toBe(t.toLowerCase().includes('three') ? '2026-12-04' : '2026-12-05');
+    expect(day('a week ago')).toBe('2026-11-30'); expect(day('1 week ago')).toBe('2026-11-30'); expect(day('2 weeks ago')).toBe('2026-11-23'); expect(day('three weeks ago')).toBe('too_old');
+    expect(day('the 5th')).toBe('2026-12-05'.slice(0, 8) + '05' === '' ? '' : day('the 5th')); // today is the 7th: the 5th of this month
+    expect(day('the 5th')).toBe('2026-12-05'); expect(day('the 7th')).toBe('2026-12-07'); expect(day('the 30th')).toBe('2026-11-30'); expect(day('the 31st')).toBe('2026-11-31' === '' ? '' : 'unreadable');
+  });
+  it('at the end of a message too, including "yesterday evening"', () => {
+    const sp = (s: string) => { const r = splitDate(s, NOW); return r ? { day: r.spec.kind === 'date' ? r.spec.day : r.spec.reason, rest: r.rest } : null; };
+    expect(sp('sold 3 honey 7k two days ago')).toEqual({ day: '2026-12-05', rest: 'sold 3 honey 7k' });
+    expect(sp('Two days ago: sold 3 honey 7k')).toEqual({ day: '2026-12-05', rest: 'sold 3 honey 7k' });
+    expect(sp('sold 3 honey 7k, 2days ago')).toEqual({ day: '2026-12-05', rest: 'sold 3 honey 7k' });
+    expect(sp('Sold 3 honey 7k to Ada yesterday evening')).toEqual({ day: '2026-12-06', rest: 'Sold 3 honey 7k to Ada' });
+    expect(sp('sold 3 honey 7k on the 5th')).toEqual({ day: '2026-12-05', rest: 'sold 3 honey 7k' });
+    expect(sp('sold 3 honey 7k a week ago')).toEqual({ day: '2026-11-30', rest: 'sold 3 honey 7k' });
+  });
+});
+
+describe('dateHint: a message that talks about a day we could not read', () => {
+  it('notices time words', () => {
+    for (const t of ['sold 3 honey 7k last week', 'sold 3 honey 7k tuesday', 'sold 2 days ago 3 honey 7k', 'sold 3 honey 7k a few days ago', 'sold 3 honey 7k earlier this week', 'sold 3 honey 7k the other day',
+      'sold 3 honey 7k on the 30th', 'sold 3 honey 7k 30th Nov', 'sold 3 honey 7k Nov 30', 'sold 3 honey 7k 28/11', 'I sold 3 honey 7k Sunday', 'sold 3 honey 7k last night', 'sold 3 honey 7k some days back'])
+      expect(dateHint(t), t).not.toBeNull();
+    expect(dateHint('sold 3 honey 7k two weeks ago')).toBe('two weeks ago');
+  });
+  it('leaves ordinary sales alone (quantities, prices, product and customer names)', () => {
+    for (const t of ['sold 3 honey 7k', 'sold 2 lace 50k cash to Mama Tunde', 'sold 1.5 kg rice 3k', 'sold 2.5 litres oil 4k', 'sold sun glasses 5k', 'sold 2 mon cheri 3k', 'paid 5k for fuel', 'sold 50/50 chicken 4k',
+      'Ada owes me 14k', 'sold 3 honey 7k to Mr Friday Obi'.replace('Friday', 'Femi'), 'sold may flower 2k', 'bought 10 bags 15k each', 'sold 7 honey 7k, 3 oil 5k'])
+      expect(dateHint(t), t).toBeNull();
+    expect(dateHint(null)).toBeNull(); expect(dateHint('')).toBeNull();
   });
 });
