@@ -111,6 +111,7 @@ export interface TxnRow {
   receipt_pdf_url: string | null;
   source_channel: SourceChannel;
   transaction_date: string;
+  created_at?: string;
 }
 
 /** Who is talking to us. Owner and staff both live in business_users. */
@@ -193,7 +194,7 @@ export async function addStaff(businessId: string, phone: string, fullName: stri
 
 export type SessionState =
   | 'IDLE' | 'ONBOARDING_NAME' | 'ONBOARDING_REFERRAL' | 'AWAITING_VIDEO_DETAILS'
-  | 'AWAITING_FLYER_INFO' | 'AWAITING_TX_CONFIRM' | 'AWAITING_TX_EDIT' | 'AWAITING_PAYOUT_DETAILS' | 'AWAITING_SHEET_LINK' | 'AWAITING_BUYER';
+  | 'AWAITING_FLYER_INFO' | 'AWAITING_TX_CONFIRM' | 'AWAITING_TX_EDIT' | 'AWAITING_PAYOUT_DETAILS' | 'AWAITING_SHEET_LINK' | 'AWAITING_BUYER' | 'AWAITING_DATE';
 
 export interface Session {
   phone_number: string;
@@ -213,7 +214,7 @@ export async function touchInbound(phone: string): Promise<void> {
 }
 
 /** Half-finished steps that should not wait forever: a day later, "sold 2 lace 50k" must be a sale, not the details of a video the owner abandoned. */
-export const EXPIRING_STATES: SessionState[] = ['AWAITING_VIDEO_DETAILS', 'AWAITING_FLYER_INFO', 'AWAITING_TX_EDIT', 'AWAITING_BUYER'];
+export const EXPIRING_STATES: SessionState[] = ['AWAITING_VIDEO_DETAILS', 'AWAITING_FLYER_INFO', 'AWAITING_TX_EDIT', 'AWAITING_BUYER', 'AWAITING_DATE'];
 export const STATE_TTL_MS = 45 * 60_000;
 export const stateExpired = (state: string, payload: Record<string, unknown>, now = Date.now()): boolean =>
   (EXPIRING_STATES as string[]).includes(state) && typeof payload._at === 'number' && now - payload._at > STATE_TTL_MS;
@@ -507,6 +508,25 @@ export async function createPendingBatch(
   }
   const inserted = must<TxnRow[]>(await db.from('transactions').insert(rows).select('*'), 'insertTxns');
   return { batchId, rows: inserted };
+}
+
+/**
+ * Move a batch that is still WAITING for Confirm to another day. Only pending rows of this business change (a confirmed entry has already moved stock and
+ * customer totals, so it is never re-dated here). Returns how many entries moved; 0 = nothing was waiting.
+ */
+export async function setPendingDate(businessId: string, batchId: string, iso: string): Promise<number> {
+  const res = await db.from('transactions').update({ transaction_date: iso })
+    .eq('business_id', businessId).eq('batch_id', batchId).eq('status', 'pending_confirm').select('id');
+  return must<{ id: string }[]>(res, 'setPendingDate').length;
+}
+
+/** The newest batch this person still has waiting for Confirm (within `maxAgeMs`), or null. Used by the typed DATE command. */
+export async function latestPendingBatch(actor: Actor, maxAgeMs = 6 * 3_600_000): Promise<string | null> {
+  const res = await db.from('transactions').select('batch_id, created_at')
+    .eq('business_id', actor.business.id).eq('logged_by_user_id', actor.user.id).eq('status', 'pending_confirm')
+    .order('created_at', { ascending: false }).limit(1);
+  const row = must<{ batch_id: string; created_at: string }[]>(res, 'latestPendingBatch')[0];
+  return row && Date.now() - Date.parse(row.created_at) <= maxAgeMs ? row.batch_id : null;
 }
 
 export async function getBatchRows(batchId: string): Promise<(TxnRow & { customers: { name: string; phone_number?: string | null } | null })[]> {
