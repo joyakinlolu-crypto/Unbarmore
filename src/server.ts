@@ -3,6 +3,7 @@ import rateLimit from '@fastify/rate-limit';
 import { env } from './config/env.js';
 import { db, isInServiceWindow, touchInbound } from './db/supabase.js';
 import { inboundQueue } from './lib/queues.js';
+import { deliveryJob } from './lib/delivery.js';
 import { extractMessages, verifyMetaSignature, reply, type WaWebhookBody } from './services/whatsapp.js';
 import { handlePaystackEvent, paymentsLive, verifyPaystackSignature, type BoostOutcome, type CreditOutcome, type PaymentOutcome } from './services/paystack.js';
 import { ngn } from './lib/money.js';
@@ -11,6 +12,8 @@ import { startMessageWorkers } from './workers/messageWorker.js';
 import { startVideoWorker } from './workers/videoWorker.js';
 import { registerSchedules, startCronWorker } from './jobs/cronJobs.js';
 import { alertAdmin, noteGeminiError } from './lib/alerts.js';
+import { checkRedisSafety } from './lib/redisSafety.js';
+import { Redis } from 'ioredis';
 import { timingSafeEqual } from 'node:crypto';
 import { videoQueue } from './lib/queues.js';
 
@@ -91,7 +94,7 @@ app.post('/webhooks/whatsapp', { config: { rateLimit: { max: 600, timeWindow: '1
   try {
     for (const { msg, profileName } of extractMessages(body)) {
       await touchInbound(msg.from); // last_inbound_at = NOW() → free 24h window
-      await inboundQueue.add('msg', { msg, profileName }, {
+      await inboundQueue.add('msg', deliveryJob(msg, profileName), {   // carries this delivery's claim token (migration 024)
         jobId: `wa-${msg.id}`, // BullMQ-level dedupe of Meta retries (BullMQ forbids ":" in custom job ids)
         // Images may land out of order by ms; everything else is serialised per user in the worker.
       });
@@ -176,6 +179,13 @@ if (role === 'all' || role === 'cron') {
 if (role === 'all' || role === 'api') {
   await app.listen({ port: env.PORT, host: '0.0.0.0' });
   closers.push(() => app.close());
+}
+
+// Tell the owner on WhatsApp if the Redis behind the queues would lose or silently delete data (checked at every start, once a day per problem).
+{
+  const probe = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, lazyConnect: true });
+  void probe.connect().then(() => checkRedisSafety(probe, (title, detail, key) => alertAdmin('system', title, detail, { key, cooldownS: 86_400 }), (m) => app.log.info(m)))
+    .catch((e) => app.log.warn(`[redis-safety] could not connect to check: ${String(e?.message ?? e).slice(0, 120)}`)).finally(() => probe.disconnect());
 }
 
 const shutdown = async (sig: string) => {

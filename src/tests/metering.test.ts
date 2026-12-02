@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
   createPendingBatch: vi.fn(), setReceiptUrl: vi.fn(), uploadFile: vi.fn(), signedUrl: vi.fn(), getProduct: vi.fn(),
   isInServiceWindow: vi.fn(), findBankSessionReuse: vi.fn(), updateBusiness: vi.fn(),
 }));
-vi.mock('../db/supabase.js', () => ({ ...m, db: {} }));
+vi.mock('../db/supabase.js', () => ({ ...m, db: {}, refundUnlessLedgered: async (f: () => Promise<unknown>) => { await f(); }, undoCharge: async (_op: string, f: () => Promise<unknown>) => { await f(); } }));
 vi.mock('../flows/insights.js', () => ({ todayLine: async () => '📊 Today: …' }));
 vi.mock('../services/pdfGenerator.js', () => ({ receiptPdf: async () => Buffer.from('%PDF') }));
 vi.mock('../services/googleSheets.js', () => ({ appendLedgerRows: async () => undefined }));
@@ -102,7 +102,7 @@ describe('confirming charges exactly 1 per message, whatever the line count', ()
   it.each([[1], [3], [8]])('a %i-line text message costs 1', async (n) => {
     m.getBatchRows.mockResolvedValueOnce(rows(n)).mockResolvedValueOnce(rows(n, { status: 'confirmed' }));
     await confirmAndRespond(actor('starter_5k', 10), 'batch1');
-    expect(quotaCalls('tx_logged_this_month')).toEqual([[expect.anything(), 'tx_logged_this_month', 1]]);
+    expect(quotaCalls('tx_logged_this_month')).toEqual([[expect.anything(), 'tx_logged_this_month', 1, null]]);
     expect(m.confirmBatch).toHaveBeenCalledOnce();
   });
   it('voice note and forwarded SMS each cost 1', async () => {

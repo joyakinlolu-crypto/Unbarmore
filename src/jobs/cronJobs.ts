@@ -1,11 +1,14 @@
 import { cancelStuckVideos } from './stuckVideos.js';
+import { reconcileOpenCharges } from './ledgerReconcile.js';
 import { cleanupStorage } from './storageCleanup.js';
 import { firstOfMonthLine } from '../flows/calendar.js';
 import { claimDueFollowup } from '../flows/videoResults.js';
 import { Worker } from 'bullmq';
 import { env } from '../config/env.js';
 import { BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
-import { claimOutbound, consumeQuota, db, isInServiceWindow, ledgerSummary, type Business } from '../db/supabase.js';
+import { claimOutbound, consumeQuota, db, isInServiceWindow, ledgerSummary, releaseOutbound, type Business } from '../db/supabase.js';
+import { runInScope } from '../lib/opScope.js';
+import { refundScopeSafely, settleScopeSafely } from '../lib/ledgerActions.js';
 import { cronQueue, QUEUE, redisConnection } from '../lib/queues.js';
 import { alertAdmin } from '../lib/alerts.js';
 import { usdNgn } from '../lib/aiCost.js';
@@ -33,6 +36,7 @@ export async function registerSchedules(): Promise<void> {
   await cronQueue.upsertJobScheduler('daily-checkin', { pattern: '0 21 * * *', tz: TZ }, { name: 'daily-checkin' });
   await cronQueue.upsertJobScheduler('daily-push', { pattern: '0 20 * * *', tz: TZ }, { name: 'daily-push' });
   await cronQueue.upsertJobScheduler('storage-cleanup', { pattern: '30 3 * * *', tz: TZ }, { name: 'storage-cleanup' });
+  await cronQueue.upsertJobScheduler('ledger-reconcile', { pattern: '*/5 * * * *', tz: TZ }, { name: 'ledger-reconcile' });   // applies delayed settlements/refunds within minutes of the database returning
   await cronQueue.upsertJobScheduler('sunday-ceo', { pattern: '0 18 * * 0', tz: TZ }, { name: 'sunday-ceo' });
 }
 
@@ -49,6 +53,8 @@ async function checkMargins(): Promise<void> {
 async function hourly(): Promise<void> {
   await checkMargins().catch((e) => console.error('[cron:margins]', e));
   await cancelStuckVideos().then((n) => { if (n) console.log(`[cron] cancelled ${n} stuck video(s) and refunded them`); }).catch((e) => console.error('[cron:stuck-videos]', e));
+  // Unresolved charges are reconciled by EVIDENCE (never refunded because time passed): see jobs/ledgerReconcile.ts
+  await reconcileOpenCharges().catch((e) => console.error('[cron:ledger-reconcile]', e));
   const { data: downgraded } = await db.rpc('downgrade_expired');
   const ids = (downgraded ?? []) as string[];
   for (const id of ids) {
@@ -180,39 +186,63 @@ async function sundayCeo(): Promise<void> {
   const { data } = await db.from('businesses').select('*').in('subscription_tier', ['trial', 'starter_5k', 'growth_15k']);
 
   for (const biz of (data ?? []) as Business[]) {
+    // The weekly report's charge is one operation per shop per week (`ceo:<week>:<shop>`): a re-run of the same week reuses it (no second charge),
+    // it is settled once the report was SENT, and refunded when the send threw (the report was not delivered, so the allowance comes back and the
+    // week's send claim is released so a person can re-run it).
+    const scope = `ceo:${week}:${biz.id}`;
     try {
       const plan = PLANS[biz.subscription_tier];
       if (!plan.outboundCeoTemplate) continue;
-      // Trial: 1 report total — consumes the trial quota; paid tiers are unlimited so this just counts.
-      if (!(await consumeQuota(biz, 'ceo_reports_used_this_month'))) continue;
-      if (!(await claimOutbound(biz.id, 'ceo_report', week))) continue;
-
-      const rep = await buildWeeklyReport(biz);
-      const inWindow = await isInServiceWindow(biz.owner_phone);
-      if (inWindow) {
-        const r = reply(biz.owner_phone).text(...reportText(biz, rep));
-        if (rep.debtors.length) r.button('BTN_CHASE_DEBT', '💬 Chase debts');
-        if (rep.deadStock.length) r.button('BTN_DEADSTOCK_PROMO', '🎬 Clear dead stock');
-        // Free-window version carries a 1-tap login link to the full dashboard (templates can't carry a per-user token).
-        const link = await createOwnerMagicLink(biz.id).catch(() => null);
-        if (link) r.text('', `📊 Full charts & AI advisor: ${link}`);
-        r.button('BTN_EXPORT_PDF', '📄 Export PDF');
-        await r.send();
-      } else {
-        // The approved template has ONE button: a dynamic URL button "Open Full Dashboard" (index 0) →
-        // …/auth/verify?token={{1}}. No quick replies: mixing URL + quick-reply buttons is what breaks on WhatsApp Desktop.
-        // (CHASE / PROMO / STATEMENT stay available as text commands and as buttons in the free in-window version.)
-        // If token issuing is throttled we still must supply a value; a non-hex placeholder lands on the harmless
-        // "link expired → text LOGIN" page.
-        const token = (await createOwnerMagicToken(biz.id).catch(() => null)) ?? 'expired';
-        await sendTemplate(biz.owner_phone, env.WHATSAPP_CEO_TEMPLATE, reportTemplateParams(biz, rep), [], token);
+      let claimed = false;
+      let outcome: { touched: string[]; sent: boolean };
+      try {
+        const r = await runInScope(scope, async () => {
+          // Trial: 1 report total — consumes the trial quota; paid tiers are unlimited so this just counts.
+          if (!(await consumeQuota(biz, 'ceo_reports_used_this_month'))) return false;
+          if (!(await claimOutbound(biz.id, 'ceo_report', week))) return false;
+          claimed = true;
+          await sendCeoReport(biz);
+          return true;
+        });
+        outcome = { touched: r.touched, sent: r.value };
+      } catch (err) {
+        if (claimed) await releaseOutbound(biz.id, 'ceo_report', week).catch(() => undefined);
+        await refundScopeSafely(scope).catch((e) => console.error('[cron:sunday-ceo] could not refund or queue the refund', scope, String((e as Error)?.message ?? e).slice(0, 160)));
+        throw err;
       }
-      // Also ping the app (free). A failure here must never undo or repeat the WhatsApp send above.
-      await sendPushToBusiness(biz.id, { title: `${biz.name}: your weekly report is ready`, body: `${rep.trueProfit ? 'Profit' : 'Cash left'} ${rep.unpriced > 0 ? 'up to ' : ''}${ngn(rep.netProfit)} · sales ${ngn(rep.revenue)}`, url: '/dashboard', tag: 'weekly' }).catch(() => 0);
+      // Not sent because the allowance is used up (no charge exists) or the week was already claimed by an earlier run: that earlier run's outcome is NOT known
+      // to this run, so it is never refunded here (a settled charge stays settled; an open one is for the reconciler).
+      if (outcome.sent) await settleScopeSafely(scope, outcome.touched);
     } catch (err) {
       console.error('[cron:sunday-ceo]', biz.id, err);
     }
   }
+}
+
+/** Builds and sends one shop's weekly report: in the free window as a normal message, otherwise as the approved template. A failed send THROWS. */
+async function sendCeoReport(biz: Business): Promise<void> {
+  const rep = await buildWeeklyReport(biz);
+  const inWindow = await isInServiceWindow(biz.owner_phone);
+  if (inWindow) {
+    const r = reply(biz.owner_phone).text(...reportText(biz, rep));
+    if (rep.debtors.length) r.button('BTN_CHASE_DEBT', '💬 Chase debts');
+    if (rep.deadStock.length) r.button('BTN_DEADSTOCK_PROMO', '🎬 Clear dead stock');
+    // Free-window version carries a 1-tap login link to the full dashboard (templates can't carry a per-user token).
+    const link = await createOwnerMagicLink(biz.id).catch(() => null);
+    if (link) r.text('', `📊 Full charts & AI advisor: ${link}`);
+    r.button('BTN_EXPORT_PDF', '📄 Export PDF');
+    await r.send();
+  } else {
+    // The approved template has ONE button: a dynamic URL button "Open Full Dashboard" (index 0) →
+    // …/auth/verify?token={{1}}. No quick replies: mixing URL + quick-reply buttons is what breaks on WhatsApp Desktop.
+    // (CHASE / PROMO / STATEMENT stay available as text commands and as buttons in the free in-window version.)
+    // If token issuing is throttled we still must supply a value; a non-hex placeholder lands on the harmless
+    // "link expired → text LOGIN" page.
+    const token = (await createOwnerMagicToken(biz.id).catch(() => null)) ?? 'expired';
+    await sendTemplate(biz.owner_phone, env.WHATSAPP_CEO_TEMPLATE, reportTemplateParams(biz, rep), [], token);
+  }
+  // Also ping the app (free). A failure here must never undo or repeat the WhatsApp send above.
+  await sendPushToBusiness(biz.id, { title: `${biz.name}: your weekly report is ready`, body: `${rep.trueProfit ? 'Profit' : 'Cash left'} ${rep.unpriced > 0 ? 'up to ' : ''}${ngn(rep.netProfit)} · sales ${ngn(rep.revenue)}`, url: '/dashboard', tag: 'weekly' }).catch(() => 0);
 }
 
 export function startCronWorker() {
@@ -221,6 +251,7 @@ export function startCronWorker() {
     async (job) => {
       switch (job.name) {
         case 'hourly': return hourly();
+        case 'ledger-reconcile': { const r = await reconcileOpenCharges(); if (r.applied || r.settled || r.refunded || r.ambiguous.length) console.log('[cron] ledger reconcile', JSON.stringify(r)); return; }
         case 'daily-morning': return dailyMorning();
         case 'daily-checkin': return dailyCheckin();
         case 'daily-push': return dailyPush();

@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { env } from '../config/env.js';
 import { MINI_VIDEO, PLANS } from '../config/plans.js';
-import { db, downloadFile, getBusiness, getProduct, refundQuota, refundVideoCredit, signedUrl, uploadFile } from '../db/supabase.js';
-import { uncountVideoToday } from '../lib/videoDaily.js';
+import { db, downloadFile, getBusiness, getProduct, signedUrl, uploadFile } from '../db/supabase.js';
+import { refundVideoCharge } from '../flows/videoCharge.js';
+import { sendReplySafely } from './messageWorker.js';
+import { settleScopeSafely } from '../lib/ledgerActions.js';
 import { reusableCleaned } from '../lib/cleanedReuse.js';
 import { QUEUE, redisConnection, type VideoJob } from '../lib/queues.js';
 import { ngn } from '../lib/money.js';
@@ -215,11 +217,16 @@ async function pickBgm(): Promise<string | null> {
 
 // ═════════════════════════ JOB ═════════════════════════
 
-async function processVideo(job: Job<VideoJob>): Promise<void> {
+export async function processVideo(job: Job<VideoJob>): Promise<void> {
   const { videoId, businessId, phone } = job.data;
   const { data: row, error } = await db.from('video_jobs').select('*').eq('id', videoId).single();
   if (error || !row) throw new Error(`video_jobs ${videoId} not found`);
-  if (row.status === 'completed') return;
+  if (row.status === 'completed') {                       // re-run after a crash that happened AFTER the video was made: never render again, just finish the bookkeeping
+    await settleScopeSafely(`video:${videoId}`);
+    const business = await getBusiness(businessId); const product = await getProduct(row.product_id as string);
+    await announceVideo({ videoId, phone, business, product, row, videoPath: String(row.final_video_url ?? ''), bytes: null });
+    return;
+  }
   if (row.status === 'failed') return;      // cancelled (timed out and refunded): never render it later and surprise the owner
 
   await db.from('video_jobs').update({ status: 'processing' }).eq('id', videoId);
@@ -229,6 +236,7 @@ async function processVideo(job: Job<VideoJob>): Promise<void> {
   const plan = PLANS[business.subscription_tier];
   const theme: StudioTheme = plan.themes ? business.studio_theme : 'clean_minimalist';
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), `unb-${videoId.slice(0, 8)}-`));
+  let completed: { videoPath: string; bytes: number } | null = null;
 
   try {
     // Step 1 — studio enhancement (parallel, keep originals on failure)
@@ -293,23 +301,11 @@ async function processVideo(job: Job<VideoJob>): Promise<void> {
       clearance: row.is_clearance as boolean, mini, fontPath: path.resolve(env.FONT_PATH), outPath, workDir,
     });
 
-    // Step 4 — upload & deliver as ONE video message
+    // Step 4 — upload, then record completion. The update only applies while the video is still wanted: if the 3-hour cleanup cancelled it (and
+    // gave the charge back) in the meantime, nothing is delivered, so the owner never gets a video that was already refunded.
     const videoPath = await uploadFile('videos', `${businessId}/${videoId}.mp4`, await fs.readFile(outPath), 'video/mp4');
-    await db.from('video_jobs').update({ status: 'completed', final_video_url: videoPath }).eq('id', videoId);
-
-    await reply(phone)
-      .video(await signedUrl('videos', videoPath, 6 * 3600))
-      .text(
-        `🎬 *${product.name}*${price ? ` — ${ngn(price)}` : ''}`,
-        '',
-        `👉 Post it to your WhatsApp Status and forward it to customers.${shopPhone ? ` Your number *${shopPhone}* is on the video, so they know where to order.` : ''}`,
-        `When someone buys, just tell me: _"sold 1 ${product.name}"_ and I'll log it.`,
-        ...(shopPhone ? [`_Wrong number on it? Reply *MY NUMBER 0803 123 4567* and your next videos will use that one._`] : []),
-        `_(${(bytes / 1024 / 1024).toFixed(1)}MB — light on data)_`,
-        ...(row.voice_language === 'en-NG' ? ['', '🗣️ Want a Yoruba or Pidgin voice? Reply *YORUBA VIDEO* or *PIDGIN VIDEO*.'] : []),
-        ...(mini ? ['', '🎞️ This is a ~10-second preview. Starter makes full 15–18 second HD ads.'] : []),
-      )
-      .send();
+    if (!(await markVideoCompleted(videoId, videoPath))) return;
+    completed = { videoPath, bytes };
   } catch (err) {
     const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
     await db.from('video_jobs').update({ status: final ? 'failed' : 'queued', error_message: String(err).slice(0, 2000) }).eq('id', videoId);
@@ -317,15 +313,52 @@ async function processVideo(job: Job<VideoJob>): Promise<void> {
     void alertAdmin('video', `Video ${final ? 'FAILED (gave up)' : 'failed (will retry)'}: ${product.name} · ${business.name} (…${phone.slice(-4)})`,
       String(err).split('\n')[0] ?? '', { key: `${videoId}:${job.attemptsMade}`, cooldownS: 3600 });
     void noteGeminiError('video', err);
-    if (final) {
-      const wasCredit = row.credit_funded === true;
-      if (wasCredit) await refundVideoCredit(businessId);
-      else { await refundQuota(businessId, 'videos_used_this_month'); await uncountVideoToday(businessId); }
-      await reply(phone).text(`😓 Your video for ${product.name} failed to render. It didn't ${wasCredit ? 'use up your video credit' : 'count against your plan'} — send the photos again.`).send().catch(() => undefined);
-    }
+    if (final) await failVideoForGood({ videoId, businessId, phone, productName: product.name, creditFunded: row.credit_funded === true });
     throw err;
   } finally {
     await fs.rm(workDir, { recursive: true, force: true });
+  }
+  if (!completed) return;
+  // The video exists. From here nothing may re-render it or give its charge back: settle (retried; a failure re-runs this job, which lands in the
+  // early path above) and announce it at most once. A message that cannot be delivered is logged and alerted, never turned into a failed video.
+  await settleScopeSafely(`video:${videoId}`);
+  await announceVideo({ videoId, phone, business, product, row, videoPath: completed.videoPath, bytes: completed.bytes });
+}
+
+/** The render is finished and uploaded: record it. Only applies while the video is still wanted (queued or processing): if the 3-hour cleanup
+ *  cancelled it and gave the charge back in the meantime, this returns false and nothing is delivered. */
+export async function markVideoCompleted(videoId: string, videoPath: string): Promise<boolean> {
+  const done = await db.from('video_jobs').update({ status: 'completed', final_video_url: videoPath }).eq('id', videoId).in('status', ['queued', 'processing']).select('id');
+  return ((done.data as unknown[] | null)?.length ?? 0) > 0;
+}
+
+/** The last attempt failed: give back what this video cost (exactly once, whoever gets here first: the ledger refuses a second refund) and tell the owner, once. */
+export async function failVideoForGood(a: { videoId: string; businessId: string; phone: string; productName: string; creditFunded: boolean }): Promise<void> {
+  await refundVideoCharge({ id: a.videoId, business_id: a.businessId, credit_funded: a.creditFunded });
+  await sendReplySafely(reply(a.phone).text(`😓 Your video for ${a.productName} failed to render. It didn't ${a.creditFunded ? 'use up your video credit' : 'count against your plan'} — send the photos again.`), a.phone, `video-failed:${a.videoId}`);
+}
+
+export async function announceVideo(a: { videoId: string; phone: string; business: Awaited<ReturnType<typeof getBusiness>>; product: Awaited<ReturnType<typeof getProduct>>; row: Record<string, unknown>; videoPath: string; bytes: number | null }): Promise<void> {
+  const { videoId, phone, business, product, row } = a;
+  const plan = PLANS[business.subscription_tier];
+  const funded = row.credit_funded === true;
+  const mini = !funded && plan.videoLength === 'mini';
+  const price = Number(product.selling_price_ngn) || null;
+  const shopPhone = displayPhone(business.sales_phone ?? business.owner_phone);
+  const r = reply(phone)
+    .video(await signedUrl('videos', a.videoPath, 6 * 3600))
+    .text(
+      `🎬 *${product.name}*${price ? ` — ${ngn(price)}` : ''}`,
+      '',
+      `👉 Post it to your WhatsApp Status and forward it to customers.${shopPhone ? ` Your number *${shopPhone}* is on the video, so they know where to order.` : ''}`,
+      `When someone buys, just tell me: _"sold 1 ${product.name}"_ and I'll log it.`,
+      ...(shopPhone ? [`_Wrong number on it? Reply *MY NUMBER 0803 123 4567* and your next videos will use that one._`] : []),
+      ...(a.bytes !== null ? [`_(${(a.bytes / 1024 / 1024).toFixed(1)}MB — light on data)_`] : []),
+      ...(row.voice_language === 'en-NG' ? ['', '🗣️ Want a Yoruba or Pidgin voice? Reply *YORUBA VIDEO* or *PIDGIN VIDEO*.'] : []),
+      ...(mini ? ['', '🎞️ This is a ~10-second preview. Starter makes full 15–18 second HD ads.'] : []),
+    );
+  if (!(await sendReplySafely(r, phone, `video-done:${videoId}`))) {
+    void alertAdmin('video', `Video made but the message could not be delivered: ${product.name} · ${business.name} (…${phone.slice(-4)})`, 'The video is saved and settled; it was NOT re-rendered.', { key: `delivery:${videoId}`, cooldownS: 86_400 });
   }
 }
 

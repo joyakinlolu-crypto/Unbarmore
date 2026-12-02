@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
+import { namedOpRef } from '../lib/opScope.js';
 import { PLANS } from '../config/plans.js';
-import { consumeQuota, db, getBatchRows, setReceiptUrl, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
+import { consumeQuota, db, getBatchRows, refundQuota, refundUnlessLedgered, setReceiptUrl, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
 import { businessContact } from '../lib/contact.js';
 import { ngn, ngnShort } from '../lib/money.js';
 import { displayPhone, maskPhone } from '../lib/phone.js';
@@ -96,39 +97,45 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   }
 
   const firstTime = !rows.some((t) => t.receipt_pdf_url);
-  if (firstTime && !(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) return quotaReply(actor, 'pdf_receipts_used_this_month');
+  if (firstTime && !(await consumeQuota(actor.business, 'pdf_receipts_used_this_month', 1, namedOpRef(`batch:${batchId}:receipt:${mode ?? ''}`)))) return quotaReply(actor, 'pdf_receipts_used_this_month');
+  // INTERIM (replaced by the usage ledger): a PDF that could not be made must not use up the monthly allowance.
+  try {
 
-  const customerId = rows.find((t) => t.customer_id)?.customer_id ?? null;
-  const customer = rows.find((t) => t.customers?.name)?.customers?.name ?? null;
-  let remaining = rows.reduce((a, t) => a + Math.max(0, Number(t.total_amount_ngn) - Number(t.amount_paid_ngn)), 0); // unnamed customer: this sale's unpaid part
-  // The owner's receipt shows the customer's TOTAL balance. A staff member's must not: logging a ₦1 sale and asking for the receipt would otherwise
-  // reveal what a customer owes overall, which staff are only allowed to learn as a yes/no. Staff get this entry's own unpaid part, and a payment
-  // receipt (no sale on it) shows no balance at all.
-  if (customerId && can(actor, 'customer_balance')) {
-    const { data } = await db.from('customers').select('outstanding_debt_ngn').eq('id', customerId).maybeSingle();
-    if (data) remaining = Number(data.outstanding_debt_ngn);
+    const customerId = rows.find((t) => t.customer_id)?.customer_id ?? null;
+    const customer = rows.find((t) => t.customers?.name)?.customers?.name ?? null;
+    let remaining = rows.reduce((a, t) => a + Math.max(0, Number(t.total_amount_ngn) - Number(t.amount_paid_ngn)), 0); // unnamed customer: this sale's unpaid part
+    // The owner's receipt shows the customer's TOTAL balance. A staff member's must not: logging a ₦1 sale and asking for the receipt would otherwise
+    // reveal what a customer owes overall, which staff are only allowed to learn as a yes/no. Staff get this entry's own unpaid part, and a payment
+    // receipt (no sale on it) shows no balance at all.
+    if (customerId && can(actor, 'customer_balance')) {
+      const { data } = await db.from('customers').select('outstanding_debt_ngn').eq('id', customerId).maybeSingle();
+      if (data) remaining = Number(data.outstanding_debt_ngn);
+    }
+    const balanceScope: 'total' | 'entry' | 'hidden' = can(actor, 'customer_balance') ? 'total' : rows.some((t) => t.tx_type === 'sale') ? 'entry' : 'hidden';
+    const lines: ReceiptLine[] = rows.map((t) => t.tx_type === 'debt_repayment'
+      ? { description: 'Payment towards your balance', quantity: 1, unitPrice: null, amount: Number(t.amount_paid_ngn) }
+      : { description: t.description, quantity: Number(t.quantity), unitPrice: t.unit_price_ngn ? Number(t.unit_price_ngn) : null, amount: Number(t.total_amount_ngn) });
+    const amountPaid = rows.reduce((a, t) => a + Number(t.amount_paid_ngn), 0);
+    const method = rows.find((t) => t.payment_method)?.payment_method ?? '';
+    const saleDate = rows[0]!.transaction_date;
+    const receiptNumber = `${new Date(new Date(saleDate).getTime() + 3600_000).toISOString().slice(2, 10).replace(/-/g, '')}-${batchId.slice(0, 4).toUpperCase()}${line ? `-${Number(line[1]) + 1}` : ''}`;
+    const date = fmtDate(saleDate);
+
+    const pdf = await receiptPdf({
+      businessName: actor.business.name, rcNumber: actor.business.rc_number, receiptNumber, dateWat: date, customerName: customer,
+      // A transaction row carries no phone number: this one is ALWAYS the customer's stored number. Staff are not given customer phone numbers, so it is masked for them.
+      customerPhone: ((p) => (can(actor, 'view_customers') ? p : maskPhone(p)))(displayPhone(rows.find((t) => t.customers?.phone_number)?.customers?.phone_number ?? null)), businessContact: businessContact(actor.business),
+      lines, amountPaid, paymentMethod: method || '—', remainingBalance: remaining, balanceAsAt: fmtDate(new Date().toISOString()), balanceScope,
+      logo: await loadLogo(actor.business),
+      promo: PLANS[actor.business.subscription_tier].watermark === 'none' ? null : { botNumber: env.WHATSAPP_DISPLAY_NUMBER, referralCode: actor.business.referral_code, businessName: actor.business.name },
+    });
+    const path = await uploadFile('pdf-receipts', `${actor.business.id}/${receiptNumber}.pdf`, pdf, 'application/pdf');
+    await setReceiptUrl(batchId, path);
+    return reply(actor.phone)
+      .document(await signedUrl('pdf-receipts', path), `Receipt-${receiptNumber}.pdf`)
+      .text(receiptCaption({ businessName: actor.business.name, receiptNumber, customer, lines, amountPaid, method, remaining, date, balanceScope }));
+  } catch (e) {
+    if (firstTime) await refundUnlessLedgered(() => refundQuota(actor.business.id, 'pdf_receipts_used_this_month')).catch(() => undefined);
+    throw e;
   }
-  const balanceScope: 'total' | 'entry' | 'hidden' = can(actor, 'customer_balance') ? 'total' : rows.some((t) => t.tx_type === 'sale') ? 'entry' : 'hidden';
-  const lines: ReceiptLine[] = rows.map((t) => t.tx_type === 'debt_repayment'
-    ? { description: 'Payment towards your balance', quantity: 1, unitPrice: null, amount: Number(t.amount_paid_ngn) }
-    : { description: t.description, quantity: Number(t.quantity), unitPrice: t.unit_price_ngn ? Number(t.unit_price_ngn) : null, amount: Number(t.total_amount_ngn) });
-  const amountPaid = rows.reduce((a, t) => a + Number(t.amount_paid_ngn), 0);
-  const method = rows.find((t) => t.payment_method)?.payment_method ?? '';
-  const saleDate = rows[0]!.transaction_date;
-  const receiptNumber = `${new Date(new Date(saleDate).getTime() + 3600_000).toISOString().slice(2, 10).replace(/-/g, '')}-${batchId.slice(0, 4).toUpperCase()}${line ? `-${Number(line[1]) + 1}` : ''}`;
-  const date = fmtDate(saleDate);
-
-  const pdf = await receiptPdf({
-    businessName: actor.business.name, rcNumber: actor.business.rc_number, receiptNumber, dateWat: date, customerName: customer,
-    // A transaction row carries no phone number: this one is ALWAYS the customer's stored number. Staff are not given customer phone numbers, so it is masked for them.
-    customerPhone: ((p) => (can(actor, 'view_customers') ? p : maskPhone(p)))(displayPhone(rows.find((t) => t.customers?.phone_number)?.customers?.phone_number ?? null)), businessContact: businessContact(actor.business),
-    lines, amountPaid, paymentMethod: method || '—', remainingBalance: remaining, balanceAsAt: fmtDate(new Date().toISOString()), balanceScope,
-    logo: await loadLogo(actor.business),
-    promo: PLANS[actor.business.subscription_tier].watermark === 'none' ? null : { botNumber: env.WHATSAPP_DISPLAY_NUMBER, referralCode: actor.business.referral_code, businessName: actor.business.name },
-  });
-  const path = await uploadFile('pdf-receipts', `${actor.business.id}/${receiptNumber}.pdf`, pdf, 'application/pdf');
-  await setReceiptUrl(batchId, path);
-  return reply(actor.phone)
-    .document(await signedUrl('pdf-receipts', path), `Receipt-${receiptNumber}.pdf`)
-    .text(receiptCaption({ businessName: actor.business.name, receiptNumber, customer, lines, amountPaid, method, remaining, date, balanceScope }));
 }

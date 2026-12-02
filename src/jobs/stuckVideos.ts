@@ -1,6 +1,6 @@
-import { db, isInServiceWindow, refundQuota, refundVideoCredit } from '../db/supabase.js';
+import { db, isInServiceWindow } from '../db/supabase.js';
+import { refundVideoCharge } from '../flows/videoCharge.js';
 import { videoQueue } from '../lib/queues.js';
-import { uncountVideoToday } from '../lib/videoDaily.js';
 import { reply } from '../services/whatsapp.js';
 
 /**
@@ -25,7 +25,7 @@ export async function cancelStuckVideos(now = Date.now()): Promise<number> {
       const claimed = await db.from('video_jobs').update({ status: 'failed', error_message: 'TIMED OUT: not finished in time, cancelled and refunded' }).eq('id', v.id).in('status', ['queued', 'processing']).select('id');
       if (!claimed.data?.length) continue;
       await videoQueue.getJob(`video-${v.id}`).then((j) => j?.remove()).catch(() => undefined);
-      if (v.credit_funded) await refundVideoCredit(v.business_id); else { await refundQuota(v.business_id, 'videos_used_this_month'); await uncountVideoToday(v.business_id); }
+      await refundVideoCharge({ id: v.id, business_id: v.business_id, credit_funded: v.credit_funded });
       const { data: b } = await db.from('businesses').select('owner_phone').eq('id', v.business_id).maybeSingle();
       const phone = b?.owner_phone as string | undefined;
       const name = Array.isArray(v.products) ? v.products[0]?.name : v.products?.name;

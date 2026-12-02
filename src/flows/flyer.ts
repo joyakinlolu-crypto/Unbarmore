@@ -1,6 +1,6 @@
 import { PLANS, PRICES_NGN } from '../config/plans.js';
 import { ngn } from '../lib/money.js';
-import { consumeFlyer, consumeVideoCredit, refundFlyer, refundVideoCredit, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
+import { consumeFlyer, consumeVideoCredit, giveBackNow, opRef, refundFlyer, refundUnlessLedgered, refundVideoCredit, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
 import { watDateKey } from '../lib/money.js';
 import { aiPoster } from '../services/imageStudio.js';
 import { fitPoster, posterShopName } from '../services/flyerStudio.js';
@@ -84,15 +84,16 @@ export async function flyerReply(actor: Actor, photo: Buffer, caption: string, p
   if (!(await consumeFlyer(actor.business, cap, monthKey()))) {
     return reply(actor.phone).text(`🖼️ You have used your ${cap} free flyers.`, `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/month) gives you unlimited flyers, unlimited sales and debt logging, and ${PLANS.starter_5k.videos_used_this_month} sales videos. Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/month) adds staff numbers and ${PLANS.growth_15k.videos_used_this_month} videos with no watermark.`).button('PLANS', '⭐ Upgrade now');
   }
-  let png: Buffer;
+  let path: string;
   try {
-    png = await renderFlyer({
+    const png = await renderFlyer({
       photo, businessName: actor.business.name, product: parsed.name, priceNgn: parsed.price,
       contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone), logo: await loadLogo(actor.business),
       footer: PLANS[actor.business.subscription_tier].watermark !== 'none', palette, tag, autoTheme,
     });
-  } catch (e) { await refundFlyer(actor.business.id, monthKey()); throw e; }
-  const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/${Date.now()}.png`, png, 'image/png');
+    // INTERIM (replaced by the usage ledger): the upload is part of "making the flyer": if it fails the allowance must come back too.
+    path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/${Date.now()}.png`, png, 'image/png');
+  } catch (e) { await refundUnlessLedgered(() => refundFlyer(actor.business.id, monthKey())); throw e; }
   return reply(actor.phone)
     .image(await signedUrl('cleaned-images', path))
     .text(`🖼️ *${parsed.name}* is ready. Post it on your WhatsApp Status now.`, 'Other looks: add *SALE* (flash sale), *NEW* (new arrival) or *RESTOCK*, and *GREEN*, *NAVY* or *WINE* to choose the colour (I pick one that suits your photo if you do not), e.g. _flyer gele 5k sale navy_.',
@@ -106,17 +107,28 @@ export async function flyerReply(actor: Actor, photo: Buffer, caption: string, p
 export async function aiPosterReply(actor: Actor, photo: { data: Buffer; mimeType: string }, caption: string): Promise<Reply> {
   const parsed = flyerCaption(stripAiWord(caption));
   if (!parsed) return reply(actor.phone).text('I need the product name and price, like: _AI flyer Oyin Ado 7k_');
-  if (!(await consumeVideoCredit(actor.business.id))) {
+  const creditRef = opRef('vc');
+  if (!(await consumeVideoCredit(actor.business.id, creditRef))) {
     return reply(actor.phone).text('🎨 An AI poster is fully designed for you, and it uses *1 video credit* (₦500).', 'Send *BUY VIDEOS* to get credits, then send this photo again. Or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_').button('BUYV1', 'Buy 1 credit');
   }
-  const made = await aiPoster({ photo, shop: posterShopName(actor.business.name), product: parsed.name, priceNgn: parsed.price, contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone) });
-  if (!made) {
-    await refundVideoCredit(actor.business.id);
-    return reply(actor.phone).text('😕 The AI could not draw that poster this time, and I have given your credit back.', 'Try again in a minute, or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_');
+  // The credit is taken above. A failure after that point (not only "the AI returned nothing") must give it back exactly once, because a failed
+  // photo batch is now retried and a retry takes the credit again.
+  let given = false;
+  const giveBack = async () => { if (!given) { given = true; await giveBackNow(creditRef, () => refundVideoCredit(actor.business.id)); } };
+  try {
+    const made = await aiPoster({ photo, shop: posterShopName(actor.business.name), product: parsed.name, priceNgn: parsed.price, contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone) });
+    if (!made) {
+      await giveBack();
+      return reply(actor.phone).text('😕 The AI could not draw that poster this time, and I have given your credit back.', 'Try again in a minute, or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_');
+    }
+    const png = await fitPoster(made.data);
+    const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/ai-${Date.now()}.png`, png, 'image/png');
+    return reply(actor.phone).image(await signedUrl('cleaned-images', path)).text(`🎨 Your AI poster for *${parsed.name}* is ready. Check the spelling and the price before you post it.`);
+  } catch (err) {
+    // A thrown failure is retried: with the ledger the retry reuses this charge (and a permanent failure refunds it); without it, give it back now.
+    await refundUnlessLedgered(giveBack).catch(() => undefined);
+    throw err;
   }
-  const png = await fitPoster(made.data);
-  const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/ai-${Date.now()}.png`, png, 'image/png');
-  return reply(actor.phone).image(await signedUrl('cleaned-images', path)).text(`🎨 Your AI poster for *${parsed.name}* is ready. Check the spelling and the price before you post it.`);
 }
 
 /** NAVY / WINE at the end of the caption picks another colour. */

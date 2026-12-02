@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock('../db/supabase.js', () => {
+  const ledgerOff = { ledgerReady: async () => false, opKeyColumnReady: async () => false, refundUnlessLedgered: async (f: () => Promise<unknown>) => { await f(); }, undoCharge: async (_op: string, f: () => Promise<unknown>) => { await f(); } };
   const table = (name: string) => {
     let filters: [string, unknown][] = [], op: 'select' | 'update' | 'insert' = 'select', patch: any = null, order: [string, boolean] | null = null, lim = 100, wantRow = false;
     const rowsOf = () => {
@@ -60,6 +61,7 @@ vi.mock('../db/supabase.js', () => {
     return api;
   };
   return {
+    ...ledgerOff, refundQuota: vi.fn(async () => undefined),
     db: { from: (n: string) => table(n) },
     consumeQuota: vi.fn(async () => m.quota.ok),
     uploadFile: vi.fn(async (_b: string, p: string, d: Buffer) => { m.uploaded.push({ path: p, size: d.length }); return p; }),

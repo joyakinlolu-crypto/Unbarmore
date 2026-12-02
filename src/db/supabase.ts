@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { chargedViaLedger, markLedgered, nextOpRef, touchOp, type OpRef } from '../lib/opScope.js';
 import { env } from '../config/env.js';
 import { PLANS, TRIAL_DAYS, type Metric, type Tier } from '../config/plans.js';
 import { randomCode } from '../lib/money.js';
@@ -240,6 +241,34 @@ export async function isInServiceWindow(phone: string): Promise<boolean> {
   return Date.now() - new Date(data.last_inbound_at as string).getTime() < 23 * 3600_000;
 }
 
+/** Result of claiming an inbound message id. 'taken' = a row exists whose owner is unknown (made before migration 024, or the column is missing). */
+export type MessageClaim = 'claimed' | 'mine' | 'duplicate' | 'taken';
+let ownerColumn: boolean | null = null;   // null = not tried yet, false = migration 024 not applied: use the older claim without an owner
+export type { OpRef };
+export const __resetOwnerColumnProbe = (): void => { ownerColumn = null; };
+const missingOwnerColumn = (e: { code?: string; message?: string }): boolean => e.code === '42703' || e.code === 'PGRST204' || /claimed_by/.test(e.message ?? '');
+
+/**
+ * Claims a message id for ONE delivery job. The token (created when the delivery was queued, stable across retries and crash recovery) is stored with
+ * the row, so a retry of the job that made the claim can prove it ('mine'), and a genuine duplicate delivery, which has a different token, is
+ * recognised ('duplicate') even if it crashes half way. No timestamps are involved.
+ */
+export async function claimMessage(waMessageId: string, token?: string): Promise<MessageClaim> {
+  if (token && ownerColumn !== false) {
+    const { error } = await db.from('processed_messages').insert({ wa_message_id: waMessageId, claimed_by: token });
+    if (!error) { ownerColumn = true; return 'claimed'; }
+    if (error.code === '23505') {
+      const { data, error: readError } = await db.from('processed_messages').select('claimed_by').eq('wa_message_id', waMessageId).maybeSingle();
+      if (readError) throw new Error(`[db:claimMessage] ${readError.message}`);
+      const owner = (data as { claimed_by: string | null } | null)?.claimed_by ?? null;
+      return owner === token ? 'mine' : owner === null ? 'taken' : 'duplicate';
+    }
+    if (!missingOwnerColumn(error)) throw new Error(`[db:claimMessage] ${error.message}`);
+    ownerColumn = false;                       // migration 024 is not applied yet: fall through to the older claim
+  }
+  return (await claimMessageId(waMessageId)) ? 'claimed' : 'taken';
+}
+
 /** Returns false if Meta already delivered this message id (webhook retries). */
 export async function claimMessageId(waMessageId: string): Promise<boolean> {
   const { error } = await db.from('processed_messages').insert({ wa_message_id: waMessageId });
@@ -250,10 +279,50 @@ export async function claimMessageId(waMessageId: string): Promise<boolean> {
 
 // ───────────── Quotas ─────────────
 
-export async function consumeQuota(b: Business, metric: Metric, amount = 1): Promise<boolean> {
-  const { data, error } = await db.rpc('consume_quota', {
-    p_business_id: b.id, p_metric: metric, p_cap: PLANS[b.subscription_tier][metric], p_amount: amount,
-  });
+// ───────────── Usage ledger (migration 025) ─────────────
+// A charge made while a work scope is open (see lib/opScope.ts) goes through the ledger: charged ONCE per logical operation, reused on retries,
+// settled when the work succeeds, refunded only when it fails permanently. Without a scope, or before migration 025 is applied, the older
+// counters are used exactly as before.
+
+let ledger: boolean | null = null;      // null = not known yet, false = migration 025 not applied
+export const __resetLedgerProbe = (): void => { ledger = null; videoKeyColumn = null; quoteKeyColumn = null; };
+const missingFunction = (e: { code?: string; message?: string } | null | undefined): boolean =>
+  !!e && (e.code === 'PGRST202' || e.code === '42883' || /Could not find the function|does not exist/i.test(e.message ?? ''));
+
+/** True when the usage-ledger functions exist (checked once per process with a harmless call). */
+export async function ledgerReady(): Promise<boolean> {
+  if (ledger !== null) return ledger;
+  const { error } = await db.rpc('settle_scope', { p_scope: '__probe__' });
+  if (!error) ledger = true;
+  else if (missingFunction(error)) { ledger = false; console.warn('[ledger] migration 025 is not applied: charges use the older counters'); }
+  else throw new Error(`[db:ledgerReady] ${error.message}`);
+  return ledger;
+}
+let videoKeyColumn: boolean | null = null, quoteKeyColumn: boolean | null = null;
+/** True when migration 026 (operation keys on video_jobs / quotes) is applied. */
+export async function opKeyColumnReady(table: 'video_jobs' | 'quotes'): Promise<boolean> {
+  const cached = table === 'video_jobs' ? videoKeyColumn : quoteKeyColumn;
+  if (cached !== null) return cached;
+  const { error } = await db.from(table).select('op_key').limit(1);
+  const ok = !error;
+  if (error && !/op_key|column/i.test(error.message ?? '') && error.code !== '42703' && error.code !== 'PGRST204') throw new Error(`[db:opKeyColumnReady] ${error.message}`);
+  if (table === 'video_jobs') videoKeyColumn = ok; else quoteKeyColumn = ok;
+  return ok;
+}
+
+/** The ledger reference for a charge made now: the caller's own, else the next key in the current scope, else none. */
+export const opRef = (kind: string, explicit?: OpRef | null): OpRef | null => explicit ?? nextOpRef(kind);
+
+export async function consumeQuota(b: Business, metric: Metric, amount = 1, explicit?: OpRef | null): Promise<boolean> {
+  const cap = PLANS[b.subscription_tier][metric];
+  const ref = ledger === false ? null : opRef(`q:${metric}`, explicit);
+  if (ref) {
+    const { data, error } = await db.rpc('consume_quota_op', { p_op: ref.op, p_scope: ref.scope, p_business: b.id, p_metric: metric, p_cap: cap, p_amount: amount });
+    if (!error) { ledger = true; markLedgered(); if (data === true) touchOp(ref.op); return data === true; }
+    if (!missingFunction(error)) throw new Error(`[db:consumeQuota] ${error.message}`);
+    ledger = false; console.warn('[ledger] migration 025 is not applied: charges use the older counters');
+  }
+  const { data, error } = await db.rpc('consume_quota', { p_business_id: b.id, p_metric: metric, p_cap: cap, p_amount: amount });
   if (error) throw new Error(`[db:consumeQuota] ${error.message}`);
   return data === true;
 }
@@ -263,7 +332,14 @@ export async function refundQuota(businessId: string, metric: Metric, amount = 1
 }
 
 /** Video credits (migration 008). Reads fail closed: if the migration is missing there are simply no credits. */
-export async function consumeVideoCredit(businessId: string): Promise<boolean> {
+export async function consumeVideoCredit(businessId: string, explicit?: OpRef | null): Promise<boolean> {
+  const ref = ledger === false ? null : opRef('vc', explicit);
+  if (ref) {
+    const { data, error } = await db.rpc('consume_video_credit_op', { p_op: ref.op, p_scope: ref.scope, p_business: businessId });
+    if (!error) { ledger = true; markLedgered(); if (data === true) touchOp(ref.op); return data === true; }
+    if (!missingFunction(error)) throw new Error(`[db:consumeVideoCredit] ${error.message}`);
+    ledger = false;
+  }
   try { const { data, error } = await db.rpc('consume_video_credit', { p_business_id: businessId }); return !error && data === true; } catch { return false; }
 }
 export async function addVideoCredits(businessId: string, qty: number): Promise<number> {
@@ -272,7 +348,14 @@ export async function addVideoCredits(businessId: string, qty: number): Promise<
   return Number(data);
 }
 /** Template flyers (migration 018): count one against this month's allowance. Fails OPEN if the migration is missing, so flyers still work. */
-export async function consumeFlyer(b: Pick<Business, 'id' | 'subscription_tier'>, cap: number, month: string): Promise<boolean> {
+export async function consumeFlyer(b: Pick<Business, 'id' | 'subscription_tier'>, cap: number, month: string, explicit?: OpRef | null): Promise<boolean> {
+  const ref = ledger === false ? null : opRef('flyer', explicit);
+  if (ref) {
+    const { data, error } = await db.rpc('consume_flyer_op', { p_op: ref.op, p_scope: ref.scope, p_business: b.id, p_cap: cap, p_period: month });
+    if (!error) { ledger = true; markLedgered(); if (data === true) touchOp(ref.op); return data === true; }
+    if (!missingFunction(error)) throw new Error(`[db:consumeFlyer] ${error.message}`);
+    ledger = false;
+  }
   try {
     const { data, error } = await db.rpc('consume_flyer', { p_business_id: b.id, p_cap: cap, p_period: month });
     if (error) { console.error('[flyers] allowance check failed (is migration 018 run?):', error.message); return true; }
@@ -284,6 +367,67 @@ export async function refundFlyer(businessId: string, month: string): Promise<vo
 }
 export async function refundVideoCredit(businessId: string): Promise<void> {
   await db.rpc('refund_video_credit', { p_business_id: businessId });
+}
+
+/** The work finished: its open charges become final. With `keep`, only those operations are settled and any other open charge of the scope (made by an
+ *  earlier attempt for something the finishing run did not need) is given back. Idempotent: running it twice changes nothing. */
+export async function settleScope(scope: string, keep?: string[] | null): Promise<number> {
+  if (ledger === false) return 0;
+  const { data, error } = keep ? await db.rpc('settle_scope_keep', { p_scope: scope, p_keep: keep }) : await db.rpc('settle_scope', { p_scope: scope });
+  if (error) { if (missingFunction(error)) { ledger = false; return 0; } throw new Error(`[db:settleScope] ${error.message}`); }
+  return Number(data ?? 0);
+}
+/** The work failed permanently: give back what it still has charged. Settled charges are never touched. */
+export async function refundScope(scope: string): Promise<number> {
+  if (ledger === false) return 0;
+  const { data, error } = await db.rpc('refund_scope', { p_scope: scope });
+  if (error) { if (missingFunction(error)) { ledger = false; return 0; } throw new Error(`[db:refundScope] ${error.message}`); }
+  return Number(data ?? 0);
+}
+/** Gives one operation back. `fromSettled` is for undoing finished work (a confirmed entry the owner undoes). */
+export async function refundOp(op: string, fromSettled = false): Promise<boolean> {
+  const { data, error } = await db.rpc('refund_op', { p_op: op, p_from_settled: fromSettled });
+  if (error) { if (missingFunction(error)) { ledger = false; return false; } throw new Error(`[db:refundOp] ${error.message}`); }
+  return data === true;
+}
+/** Charges still open (not settled, not refunded) that are older than `ageMs`. They are UNRESOLVED, not failed: nothing here refunds them. */
+export async function openCharges(ageMs: number, limit = 500): Promise<{ op_key: string; scope: string; business_id: string; kind: string; amount: number; created_at: string; review_at: string | null }[]> {
+  const { data, error } = await db.from('usage_ops').select('op_key, scope, business_id, kind, amount, created_at, review_at').eq('state', 'charged').lt('created_at', new Date(Date.now() - ageMs).toISOString()).order('created_at').limit(limit);
+  if (error) { if (missingFunction(error) || /usage_ops/.test(error.message ?? '')) return []; throw new Error(`[db:openCharges] ${error.message}`); }
+  return (data ?? []) as never;
+}
+/** Marks the open charges of a scope as handed to an administrator (so the alert is not repeated for them every run). Money is not touched. */
+export async function flagScopeForReview(scope: string, note: string): Promise<void> {
+  await db.from('usage_ops').update({ review_at: new Date().toISOString(), review_note: note.slice(0, 300) }).eq('scope', scope).eq('state', 'charged').is('review_at', null);
+}
+/** Did this operation (or anything in this scope) get charged through the ledger? Used to tell new-style charges from ones made before the ledger. */
+export async function opCharged(op: string): Promise<boolean> {
+  const { data } = await db.from('usage_ops').select('state').eq('op_key', op).maybeSingle();
+  return !!data && ((data as { state: string }).state === 'charged' || (data as { state: string }).state === 'settled');
+}
+export async function scopeHasOps(scope: string): Promise<boolean> {
+  const { data } = await db.from('usage_ops').select('op_key').eq('scope', scope).limit(1);
+  return ((data as unknown[] | null)?.length ?? 0) > 0;
+}
+
+/** After a RETRYABLE failure: the older code gave the charge back here. With the ledger the charge is kept and reused by the retry, and given back
+ *  only on permanent failure (refundScope), so this does nothing. Without the ledger it gives the charge back as before. */
+export async function refundUnlessLedgered(legacy: () => Promise<unknown>): Promise<void> {
+  if (chargedViaLedger()) return;
+  await legacy();
+}
+/** Undoing FINISHED work (the owner undid a confirmed entry): give back its ledger charge if it has one, else the older counter. */
+export async function undoCharge(op: string, legacy: () => Promise<unknown>): Promise<void> {
+  if (ledger !== false) {
+    const { data } = await db.from('usage_ops').select('state').eq('op_key', op).maybeSingle();
+    if (data) { await refundOp(op, true); return; }
+  }
+  await legacy();
+}
+/** A DETERMINATE give-back (the work was not done, will not be retried, and the owner is told so): this operation only, at once. */
+export async function giveBackNow(ref: OpRef | null, legacy: () => Promise<unknown>): Promise<void> {
+  if (ref && chargedViaLedger()) { await refundOp(ref.op); return; }
+  await legacy();
 }
 
 // ───────────── Lazy products & customers ─────────────
@@ -472,6 +616,11 @@ export async function claimOutbound(businessId: string, kind: string, periodKey:
   if (!error) return true;
   if (error.code === '23505') return false;
   throw new Error(`[db:claimOutbound] ${error.message}`);
+}
+
+/** Takes back a send claim whose send did not happen, so that the same period can be sent later (a manual re-run, a retry) instead of being lost. */
+export async function releaseOutbound(businessId: string, kind: string, periodKey: string): Promise<void> {
+  await db.from('outbound_log').delete().eq('business_id', businessId).eq('kind', kind).eq('period_key', periodKey);
 }
 
 // ───────────── Storage ─────────────
