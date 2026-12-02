@@ -93,7 +93,7 @@ export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { tra
 
 /** Buttons: the part of the id before the first ":". An id not listed here needs 'unknown_button', which staff never have (true default-deny). */
 const BUTTON_CAPABILITY: Record<string, Capability> = {
-  TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXU: 'undo_own_entry', RCPT: 'make_receipt',
+  TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXB: 'record_sale', TXA: 'record_sale', TXU: 'undo_own_entry', RCPT: 'make_receipt',
   HELP: 'use_help', MSK: 'use_help', LOGHOW: 'use_help', VRES: 'make_video', BTN_DEADSTOCK_PROMO: 'make_video',
   ACTOK: 'confirm_record_action', ACTNO: 'confirm_record_action', ACTUNDO: 'confirm_record_action',
   LOGO: 'business_settings', LOGOC: 'business_settings', THEME: 'business_settings', ONB_SKIP: 'business_settings', REFY: 'business_settings',
@@ -108,7 +108,7 @@ export const buttonCapability = (id: string): Capability | 'unknown_button' => B
 
 /** Pending conversation states: what the person is allowed to be in the middle of. Unlisted states are refused to staff. */
 const STATE_CAPABILITY: Record<string, Capability> = {
-  AWAITING_FLYER_INFO: 'make_flyer', AWAITING_VIDEO_DETAILS: 'make_video', AWAITING_TX_EDIT: 'record_sale', AWAITING_TX_CONFIRM: 'record_sale',
+  AWAITING_FLYER_INFO: 'make_flyer', AWAITING_VIDEO_DETAILS: 'make_video', AWAITING_TX_EDIT: 'record_sale', AWAITING_TX_CONFIRM: 'record_sale', AWAITING_BUYER: 'record_sale',
   AWAITING_PAYOUT_DETAILS: 'view_wallet', AWAITING_SHEET_LINK: 'business_settings', ONBOARDING_REFERRAL: 'business_settings', ONBOARDING_NAME: 'business_settings',
 };
 export const stateCapability = (state: string): Capability | 'unknown_state' | null => (state === 'IDLE' ? null : STATE_CAPABILITY[state] ?? 'unknown_state');
