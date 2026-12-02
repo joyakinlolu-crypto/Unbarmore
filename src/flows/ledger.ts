@@ -204,7 +204,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   if (can(actor, 'view_business_totals')) r.text(`✅ Saved ${rows.length > 1 ? `${rows.length} entries` : ''}`.trim(), await todayLine(actor.business.id));
   else r.text(`✅ Saved ${rows.length > 1 ? `${rows.length} entries` : ''}`.trim(), ...rows.map((t) => `• ${t.description}: ${ngn(Number(t.total_amount_ngn))}`));
   // Entries for another day do not change today's totals above: say which day they went to, so a catch-up never looks like a lost sale.
-  if (rows[0] && lagosDay(rows[0].transaction_date) !== watDateKey()) r.text(`📅 Counted on *${dayLabel(rows[0].transaction_date)}*, not today.`);
+  if (rows[0]?.transaction_date && lagosDay(rows[0].transaction_date) !== watDateKey()) r.text(`📅 Counted on *${dayLabel(rows[0].transaction_date)}*, not today.`);
 
   // Very first entry ever: celebrate and point at the next step (keeps new owners from stalling after one try).
   if (actor.business.tx_logged_this_month === 0 && metered && !actor.isStaff && Date.now() - new Date(actor.business.created_at ?? Date.now()).getTime() < 3 * 86_400_000) {
