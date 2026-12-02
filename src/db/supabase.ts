@@ -480,7 +480,8 @@ export async function createPendingBatch(
 ): Promise<{ batchId: string; rows: TxnRow[] }> {
   const batchId = crypto.randomUUID();
   const rows = [];
-  for (const d of drafts) {
+  const base = Date.now();
+  for (const [i, d] of drafts.entries()) {
     const product = d.item_name && (d.tx_type === 'sale' || d.tx_type === 'restock') ? await upsertProduct(actor.business.id, d.item_name) : null;
     const customerId = d.customer_name ? await upsertCustomer(actor.business.id, d.customer_name) : null;
     rows.push({
@@ -503,6 +504,7 @@ export async function createPendingBatch(
       ocr_fraud_flag: d.ocr_fraud_flag ?? false,
       ocr_fraud_reason: d.ocr_fraud_reason ?? null,
       status: 'pending_confirm',
+      created_at: new Date(base + i).toISOString(),     // one millisecond apart, in the order typed: "line 3" means the same line every time it is looked up
       ...(occurredAt ? { transaction_date: occurredAt } : {}),
     });
   }
@@ -530,7 +532,7 @@ export async function latestPendingBatch(actor: Actor, maxAgeMs = 6 * 3_600_000)
 }
 
 export async function getBatchRows(batchId: string): Promise<(TxnRow & { customers: { name: string; phone_number?: string | null } | null })[]> {
-  return must(await db.from('transactions').select('*, customers(name, phone_number)').eq('batch_id', batchId).order('created_at'), 'getBatchRows');
+  return must(await db.from('transactions').select('*, customers(name, phone_number)').eq('batch_id', batchId).order('created_at').order('id'), 'getBatchRows');
 }
 
 export async function confirmBatch(batchId: string): Promise<number> {

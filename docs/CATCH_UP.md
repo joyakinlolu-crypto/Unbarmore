@@ -38,3 +38,20 @@ For owners who record sales when they get home: 20 sales at night, from today or
 - Up to 30 receipts at once (a message holds at most 25 entries); more is refused with a way forward.
 - Staff: only entries they logged; receipts show no total balance (unchanged rules).
 - The "which sale?" list now has pages: 9 sales and a **➡ Next** row per page (a last page that fits in 10 shows all), so no sale is out of reach. Before, only the first 10 of 20 could be chosen.
+
+## Slice 3: name every line quickly (branch `catchup-lines`, built on slice 2)
+
+**What the owner can do**
+- After confirming a batch with unnamed sales, tap **👤 Add buyer** (or type `BUYER`). With 2 or more sales the bot lists them **numbered** (`1. 2 × Honey, ₦14,000 …`) and waits.
+- Reply `1 Ada, 2 Femi, 3 Femi`, or one per line, or a range: `1-5 Ada, 6 Femi`. Also written `1. Ada`, `2) Femi`, `#3 Segun`.
+- A single name for all of them still works (`Ada`).
+- It can be done in several messages: the numbers never move when earlier lines were named (named lines stay in the list with ✅ and the name). After each reply it lists what is still without a name, with its original numbers.
+- When every sale has a buyer it offers **📤 Send receipts** (slice 2).
+
+**Rules**
+- One atomic database call per line (the migration 028 function `attach_sale_buyers`, unchanged): a line that already has a buyer is never overwritten (reported as "Left as they were"), a line that fails is reported and the others still go through, and each customer's total and debt move exactly as if the name had been there from the start.
+- Unreadable answers (a line that does not exist, two different names for one line, a name missing its number, a range written backwards) change nothing, say why, and keep waiting.
+- A sale typed while it waits is logged as a sale, not read as names.
+- Numbers mean the same line every time: pending entries are now stored one millisecond apart in the order typed (before, they shared one timestamp, so their order was not guaranteed). No database change.
+- Staff can only name lines of entries they logged (unchanged).
+- Needs no new migration: it uses 028, already in production.
