@@ -630,10 +630,10 @@ const ROUTE_EXAMPLES: Record<string, string> = {
   'flyer-help': 'FLYER', 'make-logo': 'MAKE LOGO', 'cash-count': 'COUNT 85000', 'profit-split': 'SET ASIDE 40 20 40', 'chase': 'CHASE', 'promise-date': 'Femi will pay Friday',
   'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID',
   'withdraw': 'WITHDRAW', 'use-credit': 'USE CREDIT', 'keep-cash': 'KEEP CASH', 'refer-wallet': 'REFER', 'theme': 'THEME', 'rc-number': 'RC 123456',
-  'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
+  'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'add-buyer': 'BUYER Segun Obanla', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
 };
 const ctxFor = (staff: boolean, raw: string) => { const t = raw.trim(); return { actor: { isStaff: staff, phone: staff ? STAFF : OWNER, user: { id: 'u' }, business: business() } as never, t, upper: t.toUpperCase(), session: {} as never }; };
-const STAFF_ROUTE_IDS = ['undo', 'support', 'receipt', 'calendar', 'flyer-help', 'promo', 'balance', 'greeting', 'help-text', 'menu', 'product-card'];
+const STAFF_ROUTE_IDS = ['undo', 'support', 'receipt', 'calendar', 'flyer-help', 'promo', 'balance', 'greeting', 'help-text', 'menu', 'product-card', 'add-buyer'];   // add-buyer: staff record sales, so they may name the buyer of THEIR OWN sale (entry ownership is enforced and tested in addBuyerRouter.test.ts)
 
 describe('typed commands: every route is classified', () => {
   it('every registered route has an example, a real capability, and the example reaches exactly that route', () => {
@@ -1032,7 +1032,7 @@ describe('staff-accessible handlers: the menu and welcome do not offer owner thi
 });
 
 // ═════════════════ 15. the exact approved staff routes ═════════════════
-const APPROVED_STAFF_ROUTES = ['balance', 'calendar', 'flyer-help', 'greeting', 'help-text', 'menu', 'product-card', 'promo', 'receipt', 'support', 'undo'];
+const APPROVED_STAFF_ROUTES = ['add-buyer', 'balance', 'calendar', 'flyer-help', 'greeting', 'help-text', 'menu', 'product-card', 'promo', 'receipt', 'support', 'undo'];
 /** Which routes can a staff member actually use? Decided by the route's own classification applied to its own example, not by a capability name list. */
 const staffRouteIds = () => COMMAND_ROUTES.filter((r) => {
   const examples = r.id === 'invoice-action' ? ['INV-014 PAID', 'INV-014 EXTEND 3', 'INV-014 CANCEL'] : [ROUTE_EXAMPLES[r.id]!];
@@ -1040,8 +1040,8 @@ const staffRouteIds = () => COMMAND_ROUTES.filter((r) => {
 }).map((r) => r.id).sort();
 
 describe('the staff route allowlist is enforced by exact route id', () => {
-  it('exactly these 11 routes are usable by staff (including the invoice routes, whose permission depends on the text)', () => {
-    expect(APPROVED_STAFF_ROUTES).toHaveLength(11);
+  it('exactly these 12 routes are usable by staff (including the invoice routes, whose permission depends on the text)', () => {
+    expect(APPROVED_STAFF_ROUTES).toHaveLength(12);
     expect(staffRouteIds()).toEqual([...APPROVED_STAFF_ROUTES].sort());
     expect([...STAFF_ROUTE_IDS].sort()).toEqual([...APPROVED_STAFF_ROUTES].sort());
   });

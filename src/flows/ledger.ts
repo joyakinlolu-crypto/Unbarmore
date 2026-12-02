@@ -14,6 +14,7 @@ import { todayLine } from './insights.js';
 import { moneyBack, moneyBackLine } from './moneyBack.js';
 import { creditWarning } from './creditWarning.js';
 import { priceWarning } from './priceWarning.js';
+import { buyerOffer } from './buyerOffer.js';
 import { can, ownerOnlyReply, txCapability } from '../lib/permissions.js';
 import { notifyOwner } from './staffNotices.js';
 import { watDayLabel } from '../lib/money.js';
@@ -23,6 +24,8 @@ export const BTN = {
   edit: (batch: string) => `TXE:${batch}`,
   discard: (batch: string) => `TXX:${batch}`,
   undo: (batch: string) => `TXU:${batch}`,
+  buyer: (batch: string) => `TXB:${batch}`,          // 👤 Add buyer: name who bought a sale that is already recorded
+  asBuyers: (pending: string) => `TXA:${pending}`,   // 👥 Use as buyers: these new entries are really the buyers of the last sale
   receipt: (batch: string) => `RCPT:${batch}`,
   marginAccept: (productId: string, price: number) => `MSA:${productId}:${price}`,
   marginKeep: (productId: string) => `MSK:${productId}`,
@@ -106,9 +109,13 @@ export async function proposeBatch(
   const credit = await creditWarning(actor.business.id, drafts, { amounts: can(actor, 'view_debtors') }).catch(() => null);
   if (credit) r.text('', credit);
   if (opts.clarification) r.text('', `⚠️ ${opts.clarification} Tap Edit to fix.`);
+  // "Sold 3 to Segun and 2 to Mrs O" right after "sold 5 honey" is usually the buyers of that sale, not two new sales: say so, and offer the shortcut.
+  const offer = await buyerOffer(actor, drafts).catch(() => null);
+  if (offer) r.text('', offer);
   r.text('', '_Reply UNDO within 5 min to reverse._')
     .button(BTN.confirm(batchId), '✅ Confirm')
     .button(BTN.edit(batchId), '✏️ Edit');
+  if (offer) r.button(BTN.asBuyers(batchId), '👥 Use as buyers');
   return r;
 }
 
@@ -223,7 +230,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
 
   // Win-back only works for customers we know. Once in a while, when a sale had no buyer's name, say how to add one.
   if (nameTipOnce && !actor.isStaff && hasUnnamedSale(rows) && (await nameTipOnce().catch(() => false))) {
-    r.text('', '💡 Add the buyer\'s name next time, like _sold 2 lace 50k to Mama Tunde_. Then I can tell you when she has gone quiet and write the message to bring her back.');
+    r.text('', '💡 Add the buyer\'s name, like _sold 2 lace 50k to Mama Tunde_. Forgot it this time? Tap *Add buyer* below (or send *BUYER Mama Tunde*) and I\'ll put the name on this sale. Then I can tell you when she has gone quiet and write the message to bring her back.');
   }
 
   // Customer receipt is on demand (button / RECEIPT): saves the free-plan PDF quota and keeps this reply fast.
@@ -240,6 +247,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
     r.button(BTN.marginKeep(shield.productId), 'Keep old price');
     if (hasReceipt) r.button(BTN.receipt(batchId), '🧾 Customer Receipt');
   } else {
+    if (hasUnnamedSale(rows)) r.button(BTN.buyer(batchId), '👤 Add buyer');      // never a dead end: a sale logged without a name can be given one now
     if (hasReceipt) r.button(BTN.receipt(batchId), '🧾 Customer Receipt');
     r.button(BTN.undo(batchId), '↩️ Undo');
   }
