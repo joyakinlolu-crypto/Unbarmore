@@ -59,7 +59,7 @@ const INVALID: Record<string, string> = {
   mixed: 'Please give a quantity for every name, like *3 Segun Obanla, 2 Mrs Olanrewaju*, or send just one name.',
 };
 
-function summary(actor: Actor, names: Map<string, string>, isNew: Set<string>, rows: AttachRow[], single: boolean, desc: string): Reply {
+function summary(actor: Actor, names: Map<string, string>, isNew: Set<string>, rows: AttachRow[], single: boolean, desc: string, batchId: string): Reply {
   const nameOf = (id: string) => names.get(id) ?? 'the buyer';
   const fresh = [...isNew].map((id) => nameOf(id));
   const r = reply(actor.phone);
@@ -67,6 +67,11 @@ function summary(actor: Actor, names: Map<string, string>, isNew: Set<string>, r
   else r.text('✅ Done. I shared the sale between the buyers:', ...rows.map((x) => `• ${qtyText(x.quantity)} → *${nameOf(x.customer_id)}* (${ngn(x.total)})`), `The total is still ${ngn(rows.reduce((t, x) => t + x.total, 0))}: nothing was counted twice.`);
   if (fresh.length) r.text('', `🆕 New ${fresh.length > 1 ? 'customers' : 'customer'} added: ${fresh.map((n) => `*${n}*`).join(', ')}.`);
   r.text('', 'Now I can follow each buyer\'s total and tell you when someone has gone quiet.');
+  // Carry straight on: the receipt is the next thing the owner wants (one button for one buyer; one per buyer for a split, up to three)
+  const buyers = [...new Set(rows.map((x) => x.customer_id))];
+  if (buyers.length === 1) r.button(`RCPT:${batchId}`, '🧾 Customer Receipt');
+  else if (buyers.length <= 3) for (const id of buyers) r.button(`RCPT:${batchId}:C${id}`, `🧾 ${nameOf(id)}`);
+  else r.button(`RCPT:${batchId}`, '🧾 Receipts');
   return r;
 }
 
@@ -84,7 +89,7 @@ async function applySpec(actor: Actor, target: SaleBatch, spec: BuyerSpec): Prom
       if (!res.ok) { if (done.length) break; return reply(actor.phone).text(REFUSED[res.reason] ?? 'I could not add the buyer. Nothing was changed.'); }
       done.push(...res.rows);
     }
-    return summary(actor, names, isNew, done, true, target.rows.length > 1 ? `${target.rows.length} items` : describeSale(target.rows[0]!));
+    return summary(actor, names, isNew, done, true, target.rows.length > 1 ? `${target.rows.length} items` : describeSale(target.rows[0]!), target.batchId);
   }
 
   // a split: only for one sale line, and the quantities must add up to what was sold
@@ -100,7 +105,7 @@ async function applySpec(actor: Actor, target: SaleBatch, spec: BuyerSpec): Prom
   const res = await attach(actor, line.id, parts);
   if (res === 'unavailable') return UNAVAILABLE(actor);
   if (!res.ok) return reply(actor.phone).text(res.reason === 'quantity_mismatch' ? 'Those quantities do not add up to the sale. Nothing was changed.' : (REFUSED[res.reason] ?? 'I could not add the buyers. Nothing was changed.'));
-  return summary(actor, names, isNew, res.rows, res.rows.length === 1, describeSale(line));
+  return summary(actor, names, isNew, res.rows, res.rows.length === 1, describeSale(line), target.batchId);
 }
 
 /** [👤 Add buyer] and a bare "BUYER": ask who bought it, and listen for the answer. */
@@ -139,5 +144,5 @@ export async function useAsBuyers(actor: Actor, pendingBatchId: string): Promise
   if (!res.ok) return reply(actor.phone).text(`${REFUSED[res.reason] ?? 'I could not add the buyers.'} Your new entries are still waiting: tap *Confirm* if they are new sales.`);
   try { await undoBatch(pendingBatchId); } catch (e) { console.error('[buyers] could not drop the duplicate pending entries', String((e as Error)?.message ?? e).slice(0, 160)); }
   const names = new Map<string, string>(rows.map((r) => [r.customer_id!, r.customers?.name ?? 'the buyer']));
-  return summary(actor, names, new Set(), res.rows, res.rows.length === 1, describeSale(line));
+  return summary(actor, names, new Set(), res.rows, res.rows.length === 1, describeSale(line), sale!.batchId);
 }
