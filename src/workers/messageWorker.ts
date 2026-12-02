@@ -46,6 +46,8 @@ import { FLYER_HELP, FLYER_PER_DAY, aiPosterReply, colourNamed, flyerCaption, fl
 import { parseCount } from '../lib/cashCount.js';
 import { remakeLastVideo, startVideo } from '../flows/video.js';
 import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
+import { addBuyerFromText, startAddBuyer, useAsBuyers } from '../flows/buyers.js';
+import { parseBuyerSpec } from '../lib/buyerSpec.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
 import { createOwnerMagicLink } from '../services/webLink.js';
 import { withInterimNotice } from '../lib/interim.js';
@@ -457,6 +459,11 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
       const photo = await downloadFile('raw-images', String(p.path ?? ''));
       return flyerReply(actor, photo, pick.caption, pick.palette !== 0 ? pick.palette : Number(p.palette ?? 0), pick.tag ?? (typeof p.tag === 'string' ? p.tag : undefined), !colourNamed(text) && Number(p.palette ?? 0) === 0);
     }
+    case 'AWAITING_BUYER': {
+      // Waiting for a buyer's name. If what came is not a name but plainly a new sale or expense, drop the question and log it as usual.
+      if (parseBuyerSpec(text).kind === 'invalid' && looksLikeLedgerEntry(text) && !/^(?:cancel|stop|no|skip)$/i.test(text.trim())) { await setSession(actor.phone, 'IDLE', {}); return null; }
+      return addBuyerFromText(actor, text, typeof p.batch_id === 'string' ? p.batch_id : null);
+    }
     case 'AWAITING_VIDEO_DETAILS': {
       // Waiting for video details but they asked for something else ("can you make a flyer"): do not read that as a product name.
       if (wantsFlyerHelp(text)) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text(...(flyersOn() ? FLYER_HELP : FLYERS_OFF)); }
@@ -536,6 +543,9 @@ interface CommandContext { actor: Actor; t: string; upper: string; session: Sess
 export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'undo', match: (c) => c.upper === 'UNDO', capability: 'undo_own_entry',
     run: async (c) => undoAndRespond(c.actor, await latestUndoableBatch(c.actor.business.id, c.actor.user.id)) }),
+  // Name the buyer of a sale that is already recorded: "BUYER Segun Obanla", "BUYER 3 Segun, 2 Mrs Olanrewaju", "that was for Segun". A bare "BUYER" asks who.
+  defineRoute({ id: 'add-buyer', match: (c) => c.t.match(/^(?:buyers?\b[:\s-]*(?:(?:is|are|was|were)\s+)?(.*)|(?:that|it|this)(?:\s+(?:sale|one))?\s+was\s+(?:for|to)\s+(.+))$/i), capability: 'record_sale',
+    run: async (c, m) => { const arg = (m?.[1] ?? m?.[2] ?? '').trim(); return arg ? addBuyerFromText(c.actor, arg, null) : startAddBuyer(c.actor, null); } }),
   defineRoute({ id: 'plans', match: (c) => ['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(c.upper), capability: 'view_subscription', run: (c) => plansMenu(c.actor) }),
   defineRoute({ id: 'dashboard', match: (c) => ['DASHBOARD', 'WEB', 'CHAT', 'LOGIN'].includes(c.upper), capability: 'open_dashboard', run: (c) => dashboardReply(c.actor) }),
   defineRoute({ id: 'starter', match: (c) => c.upper === 'STARTER', capability: 'view_subscription', run: async (c) => {
@@ -768,6 +778,8 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       if (!canTouchBatch(actor, await getBatchRows(a ?? ''))) return reply(actor.phone).text('That entry has expired. Send it again.');
       await setSession(actor.phone, 'AWAITING_TX_EDIT', { batch_id: a });
       return reply(actor.phone).text('✏️ Send the correct version (text or voice note) and I\'ll replace it.');
+    case 'TXB': return startAddBuyer(actor, a ?? null);
+    case 'TXA': return useAsBuyers(actor, a ?? '');
     case 'TXX': return discardPending(actor, a!);
     case 'TXU': return undoAndRespond(actor, a!);
     case 'ACTOK': return confirmAction(actor, redis, a!);

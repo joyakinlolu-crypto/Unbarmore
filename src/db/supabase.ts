@@ -193,7 +193,7 @@ export async function addStaff(businessId: string, phone: string, fullName: stri
 
 export type SessionState =
   | 'IDLE' | 'ONBOARDING_NAME' | 'ONBOARDING_REFERRAL' | 'AWAITING_VIDEO_DETAILS'
-  | 'AWAITING_FLYER_INFO' | 'AWAITING_TX_CONFIRM' | 'AWAITING_TX_EDIT' | 'AWAITING_PAYOUT_DETAILS' | 'AWAITING_SHEET_LINK';
+  | 'AWAITING_FLYER_INFO' | 'AWAITING_TX_CONFIRM' | 'AWAITING_TX_EDIT' | 'AWAITING_PAYOUT_DETAILS' | 'AWAITING_SHEET_LINK' | 'AWAITING_BUYER';
 
 export interface Session {
   phone_number: string;
@@ -213,7 +213,7 @@ export async function touchInbound(phone: string): Promise<void> {
 }
 
 /** Half-finished steps that should not wait forever: a day later, "sold 2 lace 50k" must be a sale, not the details of a video the owner abandoned. */
-export const EXPIRING_STATES: SessionState[] = ['AWAITING_VIDEO_DETAILS', 'AWAITING_FLYER_INFO', 'AWAITING_TX_EDIT'];
+export const EXPIRING_STATES: SessionState[] = ['AWAITING_VIDEO_DETAILS', 'AWAITING_FLYER_INFO', 'AWAITING_TX_EDIT', 'AWAITING_BUYER'];
 export const STATE_TTL_MS = 45 * 60_000;
 export const stateExpired = (state: string, payload: Record<string, unknown>, now = Date.now()): boolean =>
   (EXPIRING_STATES as string[]).includes(state) && typeof payload._at === 'number' && now - payload._at > STATE_TTL_MS;
@@ -286,7 +286,7 @@ export async function claimMessageId(waMessageId: string): Promise<boolean> {
 
 let ledger: boolean | null = null;      // null = not known yet, false = migration 025 not applied
 export const __resetLedgerProbe = (): void => { ledger = null; videoKeyColumn = null; quoteKeyColumn = null; };
-const missingFunction = (e: { code?: string; message?: string } | null | undefined): boolean =>
+export const missingFunction = (e: { code?: string; message?: string } | null | undefined): boolean =>
   !!e && (e.code === 'PGRST202' || e.code === '42883' || /Could not find the function|does not exist/i.test(e.message ?? ''));
 
 /** True when the usage-ledger functions exist (checked once per process with a harmless call). */
