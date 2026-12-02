@@ -17,7 +17,8 @@ import { priceWarning } from './priceWarning.js';
 import { buyerOffer } from './buyerOffer.js';
 import { can, ownerOnlyReply, txCapability } from '../lib/permissions.js';
 import { notifyOwner } from './staffNotices.js';
-import { watDayLabel } from '../lib/money.js';
+import { watDateKey, watDayLabel } from '../lib/money.js';
+import { dayLabel, lagosDay } from '../lib/dateSpec.js';
 
 export const BTN = {
   confirm: (batch: string) => `TXC:${batch}`,
@@ -25,6 +26,7 @@ export const BTN = {
   discard: (batch: string) => `TXX:${batch}`,
   undo: (batch: string) => `TXU:${batch}`,
   buyer: (batch: string) => `TXB:${batch}`,          // 👤 Add buyer: name who bought a sale that is already recorded
+  date: (batch: string) => `TXD:${batch}`,           // 📅 Change date: put entries that are still waiting on the day they really happened
   asBuyers: (pending: string) => `TXA:${pending}`,   // 👥 Use as buyers: these new entries are really the buyers of the last sale
   receipt: (batch: string) => `RCPT:${batch}`,
   marginAccept: (productId: string, price: number) => `MSA:${productId}:${price}`,
@@ -90,7 +92,7 @@ export function canTouchBatch(actor: Pick<Actor, 'business' | 'user' | 'isStaff'
 }
 
 export async function proposeBatch(
-  actor: Actor, source: SourceChannel, drafts: TxnDraft[], opts: { clarification?: string; prefix?: string; occurredAt?: string } = {},
+  actor: Actor, source: SourceChannel, drafts: TxnDraft[], opts: { clarification?: string; prefix?: string; occurredAt?: string; datedBy?: 'sent' | 'said' | 'kept' } = {},
 ): Promise<Reply> {
   const r = reply(actor.phone);
   // Pre-check only (no charge yet): don't walk a user through Confirm just to block them at the end.
@@ -103,7 +105,7 @@ export async function proposeBatch(
 
   const { batchId } = await createPendingBatch(actor, source, drafts, opts.occurredAt);
   r.text(opts.prefix, drafts.length > 1 ? `I got ${drafts.length} entries:` : 'I got:', ...drafts.map(draftLine));
-  if (opts.occurredAt) r.text(`🕒 Dated *${watDayLabel(opts.occurredAt)}*, when you sent it.`);
+  if (opts.occurredAt) r.text(opts.datedBy === 'said' ? `📅 Dated *${dayLabel(opts.occurredAt)}*, as you said.` : opts.datedBy === 'kept' ? `📅 Dated *${dayLabel(opts.occurredAt)}*, same as before.` : `🕒 Dated *${watDayLabel(opts.occurredAt)}*, when you sent it.`);
   const price = await priceWarning(actor.business.id, drafts).catch(() => null);   // a sale priced far from what the item usually sells for
   if (price) r.text('', price);
   const credit = await creditWarning(actor.business.id, drafts, { amounts: can(actor, 'view_debtors') }).catch(() => null);
@@ -115,7 +117,8 @@ export async function proposeBatch(
   r.text('', '_Reply UNDO within 5 min to reverse._')
     .button(BTN.confirm(batchId), '✅ Confirm')
     .button(BTN.edit(batchId), '✏️ Edit');
-  if (offer) r.button(BTN.asBuyers(batchId), '👥 Use as buyers');
+  // Three buttons is the most WhatsApp allows: the buyer shortcut takes the third place when it applies (the day can still be set by typing DATE Monday)
+  r.button(offer ? BTN.asBuyers(batchId) : BTN.date(batchId), offer ? '👥 Use as buyers' : '📅 Change date');
   return r;
 }
 
@@ -200,6 +203,8 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   // The owner sees the day's totals after every entry. Staff get only a confirmation of THEIR entry: no sales, spending or profit of the business.
   if (can(actor, 'view_business_totals')) r.text(`✅ Saved ${rows.length > 1 ? `${rows.length} entries` : ''}`.trim(), await todayLine(actor.business.id));
   else r.text(`✅ Saved ${rows.length > 1 ? `${rows.length} entries` : ''}`.trim(), ...rows.map((t) => `• ${t.description}: ${ngn(Number(t.total_amount_ngn))}`));
+  // Entries for another day do not change today's totals above: say which day they went to, so a catch-up never looks like a lost sale.
+  if (rows[0]?.transaction_date && lagosDay(rows[0].transaction_date) !== watDateKey()) r.text(`📅 Counted on *${dayLabel(rows[0].transaction_date)}*, not today.`);
 
   // Very first entry ever: celebrate and point at the next step (keeps new owners from stalling after one try).
   if (actor.business.tx_logged_this_month === 0 && metered && !actor.isStaff && Date.now() - new Date(actor.business.created_at ?? Date.now()).getTime() < 3 * 86_400_000) {

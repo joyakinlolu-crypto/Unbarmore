@@ -333,13 +333,13 @@ describe('receipt: never assume several sales are one person', () => {
     const r = await customerReceiptReply(actor(), 'batch1');
     expect(body(r)).toContain('2 sales');
     expect(body(r)).toContain('same customer');
-    expect(buttons(r)).toEqual(['RCPT:batch1:one', 'RCPT:batch1:pick']);
+    expect(buttons(r)).toEqual(['RCPT:batch1:one', 'RCPT:batch1:pick', 'RCPT:batch1:all']);
     expect(m.uploadFile).not.toHaveBeenCalled();
     expect(m.consumeQuota).not.toHaveBeenCalled(); // asking costs nothing
   });
   it('two sales to two different named customers → also asks', async () => {
     m.getBatchRows.mockResolvedValueOnce(two({ customer_id: 'c1', customers: { name: 'Mama Tunde' } }, { customer_id: 'c2', customers: { name: 'Bisi' } }));
-    expect(buttons(await customerReceiptReply(actor(), 'batch1'))).toEqual(['RCPT:batch1:one', 'RCPT:batch1:pick']);
+    expect(buttons(await customerReceiptReply(actor(), 'batch1'))).toEqual(['RCPT:batch1:one', 'RCPT:batch1:pick', 'RCPT:batch1:all']);
   });
   it('two sales to the SAME named customer → one receipt, no question', async () => {
     m.getBatchRows.mockResolvedValueOnce(two({ customer_id: 'c1', customers: { name: 'Mama Tunde' } }, { customer_id: 'c1', customers: { name: 'Mama Tunde' } }));

@@ -48,6 +48,8 @@ import { remakeLastVideo, startVideo } from '../flows/video.js';
 import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { addBuyerFromText, startAddBuyer, useAsBuyers } from '../flows/buyers.js';
 import { parseBuyerSpec } from '../lib/buyerSpec.js';
+import { changeDateFromText, startChangeDate } from '../flows/dateChange.js';
+import { FUTURE_TEXT, parseDateSpec, splitDate, TOO_OLD_TEXT } from '../lib/dateSpec.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
 import { createOwnerMagicLink } from '../services/webLink.js';
 import { withInterimNotice } from '../lib/interim.js';
@@ -246,10 +248,19 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
   // batch (metering happens at confirmation), so there is nothing to refund. A voice note the plan can't take
   // must NOT discard the pending entry — the user would lose it for nothing.
   const voiceBlocked = msg.type === 'audio' && !PLANS[actor.business.subscription_tier].voiceNotes;
+  let carriedDate: string | null = null;      // the day of an entry being edited, kept for its replacement
   if (session.current_state === 'AWAITING_TX_EDIT' && (msg.type === 'text' || msg.type === 'audio') && !voiceBlocked) {
     // The batch id was saved from a button: confirm it is this person's own entry (own business; for staff, one they logged) before undoing it.
     const editing = String(session.pending_payload.batch_id ?? '');
-    if (editing && canTouchBatch(actor, await getBatchRows(editing))) await undoBatch(editing);
+    if (editing) {
+      const old = await getBatchRows(editing);
+      if (canTouchBatch(actor, old)) {
+        // The day the owner chose (or the time the message was really sent) must survive an edit: the corrected entry is dated like the one it replaces.
+        const d = old[0]?.transaction_date, c = old[0]?.created_at as string | undefined;
+        if (d && c && Math.abs(Date.parse(d) - Date.parse(c)) > 5 * 60_000) carriedDate = d;
+        await undoBatch(editing);
+      }
+    }
     await setSession(phone, 'IDLE', {});
     session = { ...session, current_state: 'IDLE', pending_payload: {} };
   }
@@ -275,13 +286,13 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
         .button('PLANS', '⭐ See plans');
     }
     const audio = await downloadMedia(msg.audio.id);
-    return runBrain(actor, { audio, sentAt: occurredAt(msg.timestamp) }, session);
+    return runBrain(actor, { audio, sentAt: occurredAt(msg.timestamp), carried: carriedDate }, session);
   }
   if (msg.type === 'document' && msg.document?.mime_type?.startsWith('image/')) {
     const image = await downloadMedia(msg.document.id);
     return runBrain(actor, { image: { ...image, caption: msg.document.caption } }, session);
   }
-  if (text) return runBrain(actor, { text, sentAt: occurredAt(msg.timestamp) }, session);
+  if (text) return runBrain(actor, { text, sentAt: occurredAt(msg.timestamp), carried: carriedDate }, session);
 
   // A reaction (👍 on a message) is not a request: replying would spam the owner and cost a WhatsApp conversation.
   if (msg.type === 'reaction') return null;
@@ -468,6 +479,11 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
       const photo = await downloadFile('raw-images', String(p.path ?? ''));
       return flyerReply(actor, photo, pick.caption, pick.palette !== 0 ? pick.palette : Number(p.palette ?? 0), pick.tag ?? (typeof p.tag === 'string' ? p.tag : undefined), !colourNamed(text) && Number(p.palette ?? 0) === 0);
     }
+    case 'AWAITING_DATE': {
+      // Waiting for a day. If what came is plainly a new sale or expense, drop the question and log it as usual.
+      if (parseDateSpec(text).kind === 'invalid' && looksLikeLedgerEntry(text.slice(0, 300))) { await setSession(actor.phone, 'IDLE', {}); return null; }
+      return changeDateFromText(actor, text, typeof p.batch_id === 'string' ? p.batch_id : null);
+    }
     case 'AWAITING_BUYER': {
       // Waiting for a buyer's name. If what came is not a name but plainly a new sale or expense, drop the question and log it as usual.
       if (parseBuyerSpec(text).kind === 'invalid' && looksLikeLedgerEntry(text) && !/^(?:cancel|stop|no|skip)$/i.test(text.trim())) { await setSession(actor.phone, 'IDLE', {}); return null; }
@@ -555,6 +571,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   // Name the buyer of a sale that is already recorded: "BUYER Segun Obanla", "BUYER 3 Segun, 2 Mrs Olanrewaju", "that was for Segun". A bare "BUYER" asks who.
   defineRoute({ id: 'add-buyer', match: (c) => c.t.match(/^(?:buyers?\b[:\s-]*(?:(?:is|are|was|were)\s+)?(.*)|(?:that|it|this)(?:\s+(?:sale|one))?\s+was\s+(?:for|to)\s+(.+))$/i), capability: 'record_sale',
     run: async (c, m) => { const arg = (m?.[1] ?? m?.[2] ?? '').trim(); return arg ? addBuyerFromText(c.actor, arg, null) : startAddBuyer(c.actor, null); } }),
+  // Put entries that are still waiting for Confirm on the day they really happened: "DATE yesterday", "DATE Monday", "DATE 28 Nov". A bare "DATE" asks which day.
+  defineRoute({ id: 'change-date', match: (c) => c.t.match(/^(?:change\s+)?date(?:\s*(?:to|is|was|:|-)?\s+(.{2,30}))?$/i), capability: 'backdate_entries',
+    run: async (c, m) => { const arg = (m?.[1] ?? '').trim(); return arg ? changeDateFromText(c.actor, arg, null) : startChangeDate(c.actor, null); } }),
   defineRoute({ id: 'plans', match: (c) => ['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(c.upper), capability: 'view_subscription', run: (c) => plansMenu(c.actor) }),
   defineRoute({ id: 'dashboard', match: (c) => ['DASHBOARD', 'WEB', 'CHAT', 'LOGIN'].includes(c.upper), capability: 'open_dashboard', run: (c) => dashboardReply(c.actor) }),
   defineRoute({ id: 'starter', match: (c) => c.upper === 'STARTER', capability: 'view_subscription', run: async (c) => {
@@ -571,8 +590,10 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'close', match: (c) => /^close( the)?( shop)?$|^closing$/i.test(c.t), capability: 'view_day_summary', run: (c) => closeShopReply(c.actor) }),
   defineRoute({ id: 'who-owes', match: (c) => /^who dey owe me\??$/i.test(c.t), capability: 'view_debtors',
     run: async (c) => reply(c.actor.phone).text(await answerQuery(c.actor, { kind: 'debtors' })) }),
-  defineRoute({ id: 'receipt', match: (c) => c.t.match(/^receipt(?:\s+(.{2,40}))?$/i), capability: 'make_receipt', run: async (c, m) => {
-    const who = m[1]?.trim();
+  // "RECEIPT Ada" = Ada's receipt. "RECEIPTS" / "RECEIPT ALL" = one for every buyer of the latest entry (after a catch-up): it counts them and asks before sending.
+  defineRoute({ id: 'receipt', match: (c) => c.t.match(/^(receipts?)(?:\s+(.{2,40}))?$/i), capability: 'make_receipt', run: async (c, m) => {
+    const who = m[2]?.trim();
+    if (!who && /^receipts$/i.test(m[1]!) || who && /^(?:all|everyone|everybody|each|every ?one|all buyers|all of them)$/i.test(who)) return customerReceiptReply(c.actor, await latestReceiptBatch(c.actor), undefined, 'all');
     return customerReceiptReply(c.actor, await latestReceiptBatch(c.actor, who), who);
   } }),
   defineRoute({ id: 'remake-video', match: (c) => c.t.match(/^(?:(yoruba|pidgin|english) video|video (?:in )?(yoruba|pidgin|english)|make (?:it|that|the video) (?:in )?(yoruba|pidgin|english))$/i),
@@ -787,6 +808,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       if (!canTouchBatch(actor, await getBatchRows(a ?? ''))) return reply(actor.phone).text('That entry has expired. Send it again.');
       await setSession(actor.phone, 'AWAITING_TX_EDIT', { batch_id: a });
       return reply(actor.phone).text('✏️ Send the correct version (text or voice note) and I\'ll replace it.');
+    case 'TXD': return startChangeDate(actor, a ?? null);
     case 'TXB': return startAddBuyer(actor, a ?? null);
     case 'TXA': return useAsBuyers(actor, a ?? '');
     case 'TXX': return discardPending(actor, a!);
@@ -794,7 +816,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'ACTOK': return confirmAction(actor, redis, a!);
     case 'ACTNO': return cancelAction(actor, redis, a!);
     case 'ACTUNDO': return undoAction(actor, redis, a!);
-    case 'RCPT': return customerReceiptReply(actor, a!, undefined, b2);
+    case 'RCPT': return customerReceiptReply(actor, a!, undefined, b2, (r, key) => sendReplySafely(r, actor.phone, `bulk:${currentOpScope() ?? randomUUID()}:${a}:${key}`));
     case 'LOGO': {
       if (actor.isStaff) return reply(actor.phone).text('Only the owner can change the logo.');
       const batch = b2 && b2 !== '-' ? b2 : null;
@@ -872,11 +894,23 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
 
 async function runBrain(
   actor: Actor,
-  input: { sentAt?: string | null; text?: string; audio?: { data: Buffer; mimeType: string }; image?: { data: Buffer; mimeType: string; caption?: string } },
+  input: { sentAt?: string | null; carried?: string | null; text?: string; audio?: { data: Buffer; mimeType: string }; image?: { data: Buffer; mimeType: string; caption?: string } },
   session: Session,
 ): Promise<Reply> {
   // Resolve Smart Order Codes to product names so "sold 2 UNB-7K2" logs against the right product.
   let text = input.text;
+  // A day the owner NAMED ("Yesterday: sold 2 honey 7k to Ada", "...on Monday"). Only when the rest is plainly entries to log: "what did I sell yesterday" is a question and stays one.
+  let said: { iso: string | null } | null = null;
+  const sp = text ? splitDate(text) : null;
+  if (text && sp && looksLikeLedgerEntry(sp.rest.slice(0, 300))) {
+    if (actor.isStaff) return ownerOnlyReply(actor, 'backdate_entries');         // a staff member cannot move a sale out of the day it happened
+    if (sp.spec.kind === 'invalid') return reply(actor.phone).text(sp.spec.reason === 'future' ? FUTURE_TEXT : TOO_OLD_TEXT);
+    if (sp.rest.split('\n').slice(1).some((l) => { const o = splitDate(l); return !!o && looksLikeLedgerEntry(o.rest); })) {
+      return reply(actor.phone).text('I see more than one day in that message. Please send one day at a time, each starting with its day, like _Yesterday: sold 2 honey 7k to Ada_, so nothing lands on the wrong day. Nothing was recorded.');
+    }
+    text = sp.rest;
+    said = { iso: sp.spec.today ? null : sp.spec.iso };
+  }
   if (text && /UNB-[A-Z0-9]{3}/i.test(text)) {
     for (const m of text.match(/UNB-[A-Z0-9]{3}/gi) ?? []) {
       const p = await findProductBySku(actor.business.id, m);
@@ -908,7 +942,8 @@ async function runBrain(
         return reply(actor.phone).text(`That's ${brain.transactions.length} items in one message — please send them in batches of ${MAX_LINES_PER_MESSAGE} or fewer so I can check each one.`);
       }
       return proposeBatch(actor, source, linesToDrafts(brain.transactions), {
-        occurredAt: input.sentAt ?? undefined,
+        occurredAt: (said ? said.iso : input.carried ?? input.sentAt) ?? undefined,
+        datedBy: said ? 'said' : input.carried ? 'kept' : 'sent',
         clarification: brain.clarification_needed,
         prefix: brain.transcript ? `🎙️ _"${brain.transcript.slice(0, 200)}"_\n` : undefined,
       });

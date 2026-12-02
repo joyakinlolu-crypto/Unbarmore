@@ -41,6 +41,7 @@ export const ALL_CAPABILITIES = [
   // allowed to staff only while the owner switch is on
   'record_expense', 'record_restock',
   // owner only: absent from STAFF_ALLOWED, so refused to staff
+  'backdate_entries',  // putting entries on an earlier day (a catch-up): the owner only, so a staff member cannot move a sale out of the day it happened
   'view_business_totals', 'view_cost_prices', 'view_profit', 'view_cash', 'view_expenses', 'view_top_products', 'view_top_customers', 'view_debtors', 'chase_debtors', 'set_promise_date', 'record_debts', 'customer_balance', 'view_customers', 'view_lapsed_customers', 'customer_outreach', 'update_customer', 'record_clients', 'view_statement', 'view_day_summary', 'cash_count', 'view_invoices', 'invoice_mark_paid', 'invoice_extend', 'invoice_cancel', 'set_products', 'accept_margin_shield', 'confirm_record_action', 'view_wallet', 'view_subscription', 'buy_credits', 'business_settings', 'manage_staff', 'staff_expense_setting', 'open_dashboard', 'request_data_deletion', 'remake_video', 'view_setup_checklist',
 ] as const;
 /** Every capability the bot knows. A typo fails to compile, and the runtime list lets the tests check every route against it. */
@@ -93,7 +94,7 @@ export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { tra
 
 /** Buttons: the part of the id before the first ":". An id not listed here needs 'unknown_button', which staff never have (true default-deny). */
 const BUTTON_CAPABILITY: Record<string, Capability> = {
-  TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXB: 'record_sale', TXA: 'record_sale', TXU: 'undo_own_entry', RCPT: 'make_receipt',
+  TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXB: 'record_sale', TXA: 'record_sale', TXD: 'backdate_entries', TXU: 'undo_own_entry', RCPT: 'make_receipt',
   HELP: 'use_help', MSK: 'use_help', LOGHOW: 'use_help', VRES: 'make_video', BTN_DEADSTOCK_PROMO: 'make_video',
   ACTOK: 'confirm_record_action', ACTNO: 'confirm_record_action', ACTUNDO: 'confirm_record_action',
   LOGO: 'business_settings', LOGOC: 'business_settings', THEME: 'business_settings', ONB_SKIP: 'business_settings', REFY: 'business_settings',
@@ -108,7 +109,7 @@ export const buttonCapability = (id: string): Capability | 'unknown_button' => B
 
 /** Pending conversation states: what the person is allowed to be in the middle of. Unlisted states are refused to staff. */
 const STATE_CAPABILITY: Record<string, Capability> = {
-  AWAITING_FLYER_INFO: 'make_flyer', AWAITING_VIDEO_DETAILS: 'make_video', AWAITING_TX_EDIT: 'record_sale', AWAITING_TX_CONFIRM: 'record_sale', AWAITING_BUYER: 'record_sale',
+  AWAITING_FLYER_INFO: 'make_flyer', AWAITING_VIDEO_DETAILS: 'make_video', AWAITING_TX_EDIT: 'record_sale', AWAITING_TX_CONFIRM: 'record_sale', AWAITING_BUYER: 'record_sale', AWAITING_DATE: 'backdate_entries',
   AWAITING_PAYOUT_DETAILS: 'view_wallet', AWAITING_SHEET_LINK: 'business_settings', ONBOARDING_REFERRAL: 'business_settings', ONBOARDING_NAME: 'business_settings',
 };
 export const stateCapability = (state: string): Capability | 'unknown_state' | null => (state === 'IDLE' ? null : STATE_CAPABILITY[state] ?? 'unknown_state');

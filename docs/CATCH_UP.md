@@ -1,0 +1,57 @@
+# Catch-up pack: recording a day's sales late
+
+For owners who record sales when they get home: 20 sales at night, from today or yesterday, with the right day, a receipt for each buyer, and correct stock.
+
+## Slice 1: dates (branch `catchup-dates`)
+
+**What the owner can do**
+1. **Say the day in the message:** `Yesterday: sold 2 honey 7k to Ada` · `Sunday - sold …` · `28 Nov, sold …` · `sold 2 honey 7k on Monday` · `… 3 days ago`. A whole list under one day works (`Yesterday:` then one sale per line).
+2. **Fix it on the card:** tap **📅 Change date**, or type `DATE yesterday` / `DATE Monday` / `DATE 28 Nov`. The whole waiting batch moves and the card is shown again.
+3. After **Confirm**, the reply says `📅 Counted on Sunday 6 Dec, not today`, so a catch-up never looks like a lost sale (today's totals do not include it).
+
+**Rules (deliberate)**
+- Midday Lagos time (12:00) for any other day, so a sale can never slip over midnight. "Today" keeps the real time.
+- Up to **14 days back**; future days and older dates are refused with the reason, and nothing is recorded (so a wrong month or year cannot rewrite the books).
+- **One day per message.** Two different days in one message is refused ("send one day at a time").
+- Day-first dates (`5/12` is 5 December).
+- Only **waiting** entries can be re-dated. A confirmed entry has already moved stock and customer totals: `UNDO` (5 minutes) and record again with the day.
+- The day **survives Edit** (the corrected entry keeps it), unless the new message names another day.
+- Dates are read by plain rules, not AI; the date words are removed before the message goes to the AI. Questions that contain a day ("what did I sell yesterday") are left alone: the rest of the message must look like entries to log.
+- **Owner only.** A staff member cannot back-date (command, button, waiting state and message all refused), so a sale cannot be moved out of the day it happened.
+- Voice notes: say the day on the card (📅) because the day is only read from typed text.
+
+**Database change (optional, recommended): migration 029**
+`confirm_batch` used to set a product's price and "last sold" date from every sale in the order they were confirmed. With back-dated sales that let an older sale overwrite today's price and make a product that sold today look unsold (dead-stock list, flyer price). 029 changes only that function: "last sold" never moves backwards and the price comes from the latest-dated sale. Nothing else in the function changes, no table or data is touched, and it is safe to run twice. The bot works without it (the only effect is the price/last-sold issue above). Rollback: re-run `confirm_batch` from `005_true_profit.sql`.
+
+## Slice 2: a receipt for everybody (branch `catchup-receipts`, built on slice 1)
+
+**What the owner can do**
+- After a batch of sales, tap 🧾 Customer Receipt → **📤 Send all**, or type `RECEIPTS` / `RECEIPT ALL`.
+- The bot first **counts, and sends nothing**: "20 sales, 14 buyers and 3 with no name. That is 17 receipts." with **📤 Send all 17**.
+- After that tap, it sends one PDF message per buyer (all of a buyer's lines on one receipt), one per unnamed sale ("Walk-in customer"), one after the other, with a progress line every 5, then a summary.
+
+**Rules**
+- This is the one place a single tap produces many messages (the owner asked for it and tapped it; each receipt is a normal document message inside the owner's 24-hour window).
+- **Plan limit is checked first.** Free plan (3 receipts a month): it says "your plan has 2 free receipts left and this needs 17", offers **Send first 2** and **See plans**. A stale "Send all" tap can never exceed the plan. Receipts already made are sent again without using the allowance. Paid and trial plans are unlimited.
+- If the allowance runs out part-way (another message used it), it stops cleanly and says where.
+- A receipt that fails is named, the others continue, and its allowance is given back. Tapping Send all again does not charge the receipts already made twice.
+- Up to 30 receipts at once (a message holds at most 25 entries); more is refused with a way forward.
+- Staff: only entries they logged; receipts show no total balance (unchanged rules).
+- The "which sale?" list now has pages: 9 sales and a **➡ Next** row per page (a last page that fits in 10 shows all), so no sale is out of reach. Before, only the first 10 of 20 could be chosen.
+
+## Slice 3: name every line quickly (branch `catchup-lines`, built on slice 2)
+
+**What the owner can do**
+- After confirming a batch with unnamed sales, tap **👤 Add buyer** (or type `BUYER`). With 2 or more sales the bot lists them **numbered** (`1. 2 × Honey, ₦14,000 …`) and waits.
+- Reply `1 Ada, 2 Femi, 3 Femi`, or one per line, or a range: `1-5 Ada, 6 Femi`. Also written `1. Ada`, `2) Femi`, `#3 Segun`.
+- A single name for all of them still works (`Ada`).
+- It can be done in several messages: the numbers never move when earlier lines were named (named lines stay in the list with ✅ and the name). After each reply it lists what is still without a name, with its original numbers.
+- When every sale has a buyer it offers **📤 Send receipts** (slice 2).
+
+**Rules**
+- One atomic database call per line (the migration 028 function `attach_sale_buyers`, unchanged): a line that already has a buyer is never overwritten (reported as "Left as they were"), a line that fails is reported and the others still go through, and each customer's total and debt move exactly as if the name had been there from the start.
+- Unreadable answers (a line that does not exist, two different names for one line, a name missing its number, a range written backwards) change nothing, say why, and keep waiting.
+- A sale typed while it waits is logged as a sale, not read as names.
+- Numbers mean the same line every time: pending entries are now stored one millisecond apart in the order typed (before, they shared one timestamp, so their order was not guaranteed). No database change.
+- Staff can only name lines of entries they logged (unchanged).
+- Needs no new migration: it uses 028, already in production.

@@ -310,7 +310,7 @@ describe('new entries that look like the buyers of the last sale are offered as 
   ])('no offer when: %s', async (_n, lines, rows) => {
     owner(); books(rows());
     const reply = await sendBuyers(lines());
-    expect(reply).not.toMatch(/Use as buyers/); expect(buttons(reply).map((b) => b.split(':')[0])).toEqual(['TXC', 'TXE']);
+    expect(reply).not.toMatch(/Use as buyers/); expect(buttons(reply).map((b) => b.split(':')[0])).toEqual(['TXC', 'TXE', 'TXD']);
   });
   it('BOTH features together, the owner\'s exact message: the price warning (cost used as price) AND the buyer offer, and the three buttons', async () => {
     owner(); books();

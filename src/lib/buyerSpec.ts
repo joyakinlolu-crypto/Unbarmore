@@ -17,7 +17,7 @@ const QTY_FIRST = new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*(?:x|×)?\\s*(?:${UNIT}\\b)
 const QTY_LAST = new RegExp(`^(.*?)\\s*(?:[-:=(]\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:${UNIT}\\b)?\\s*\\)?$`, 'i');
 const NOT_A_NAME = new Set(['me', 'myself', 'i', 'customer', 'buyer', 'client', 'somebody', 'someone', 'unknown', 'anybody', 'anyone', 'walk in', 'walkin', 'walk-in', 'them', 'him', 'her', 'it', 'yes', 'ok', 'okay', 'thanks', 'thank you', 'hello', 'hi']);
 
-function cleanName(raw: string): string | null {
+export function cleanName(raw: string): string | null {
   let n = raw.replace(/^(?:to|for)\s+/i, '').replace(/[.,;:!?"'`)(]+$/g, '').replace(/^["'`(]+/g, '').replace(/\s+/g, ' ').trim();
   if (n.length < 2 || n.length > 60) return null;
   if (/\d/.test(n) || /[₦@#$%^*=+<>/\\|~_[\]{}]/.test(n)) return null;                       // amounts, handles and symbols are not names

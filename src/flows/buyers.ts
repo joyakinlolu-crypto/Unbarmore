@@ -2,6 +2,7 @@ import { db, getBatchRows, missingFunction, setSession, undoBatch, upsertCustome
 import { reply, type Reply } from '../services/whatsapp.js';
 import { ngn } from '../lib/money.js';
 import { parseBuyerSpec, type BuyerSpec } from '../lib/buyerSpec.js';
+import { parseLineBuyers } from '../lib/lineBuyers.js';
 import { canTouchBatch } from './ledger.js';
 import { BUYER_WINDOW_MS, describeSale, findUnnamedSaleBatch, OFFER_WINDOW_MS, type SaleBatch, type UnnamedSale } from './buyerOffer.js';
 
@@ -75,6 +76,63 @@ function summary(actor: Actor, names: Map<string, string>, isNew: Set<string>, r
   return r;
 }
 
+
+// ───────────── naming each line of a long batch ("1 Ada, 2 Femi, 3 Femi") ─────────────
+
+interface SaleLine { id: string; no: number; description: string; quantity: number; total: number; customerId: string | null; buyer: string | null }
+
+/**
+ * Every confirmed sale line of a batch, numbered 1, 2, 3 … in the order they were typed. The numbers include lines that already have a buyer, so a number
+ * means the same line every time ("3" never moves because "1" was named), and the owner can name them in several messages.
+ */
+async function saleLines(actor: Actor, batchId: string): Promise<SaleLine[]> {
+  const all = await getBatchRows(batchId);
+  if (!canTouchBatch(actor, all)) return [];
+  return all.filter((r) => r.tx_type === 'sale' && r.status === 'confirmed')
+    .map((r, i) => ({ id: r.id, no: i + 1, description: r.description, quantity: Number(r.quantity), total: Number(r.total_amount_ngn), customerId: r.customer_id, buyer: r.customers?.name ?? null }));
+}
+const lineText = (l: SaleLine) => `${l.no}. ${l.description}, ${ngn(l.total)}${l.buyer ? ` ✅ ${l.buyer}` : l.customerId ? ' ✅' : ''}`;
+const LINES_GUIDE = 'Reply with the number and the name, like *1 Ada, 2 Femi, 3 Femi*. The same buyer for several in a row: *1-5 Ada*. One name for all of them: just the name.';
+const LINE_INVALID: Record<string, (d?: string) => string> = {
+  mixed: () => `Please put a number before every name, like *1 Ada, 2 Femi*, or send just one name for all. ${''}`.trim(),
+  bad_name: (d) => `I could not read "${d ?? ''}" as a name. Reply like *1 Ada, 2 Femi*.`,
+  out_of_range: (d) => `There is no line ${d ?? ''} in that list. Nothing was changed.`,
+  conflict: (d) => `Line ${d ?? ''} has two different names. Nothing was changed.`,
+  bad_range: (d) => `I could not read "${d ?? ''}" as a range, like *1-5 Ada*. Nothing was changed.`,
+};
+
+async function applyLines(actor: Actor, batchId: string, lines: SaleLine[], assign: { line: number; name: string }[]): Promise<Reply> {
+  const names = new Map<string, string>(); const isNew = new Set<string>();
+  const done: { no: number; name: string }[] = []; const skipped: string[] = []; const failed: number[] = [];
+  const ids = new Map<string, string>();                                       // one customer per distinct name, however many lines
+  for (const a of assign) {
+    const line = lines[a.line - 1]!;
+    if (line.customerId) { skipped.push(`${a.line} (already ${line.buyer ?? 'named'})`); continue; }
+    const key = a.name.toLowerCase();
+    let id = ids.get(key);
+    if (!id) { const c = await customerFor(actor, a.name); id = c.id; ids.set(key, id); names.set(id, a.name); if (c.isNew) isNew.add(id); }
+    let res: Awaited<ReturnType<typeof attach>>;
+    try { res = await attach(actor, line.id, [{ customer_id: id, quantity: line.quantity }]); }
+    catch (e) { console.error('[buyers] naming one line failed', String((e as Error)?.message ?? e).slice(0, 160)); failed.push(a.line); continue; }
+    if (res === 'unavailable') return UNAVAILABLE(actor);
+    if (!res.ok) { if (res.reason === 'already_named') skipped.push(`${a.line} (already named)`); else failed.push(a.line); continue; }
+    line.customerId = id; line.buyer = a.name; done.push({ no: a.line, name: a.name });
+  }
+  const left = lines.filter((l) => !l.customerId);
+  const r = reply(actor.phone);
+  if (done.length) r.text(`✅ *${done.length} sale${done.length === 1 ? '' : 's'} named:*`, ...done.map((d) => `${d.no} → ${d.name}`));
+  else r.text('Nothing was named.');
+  if (isNew.size) r.text('', `🆕 New ${isNew.size > 1 ? 'customers' : 'customer'} added: ${[...isNew].map((id) => `*${names.get(id)}*`).join(', ')}.`);
+  if (skipped.length) r.text('', `Left as they were: ${skipped.join(', ')}.`);
+  if (failed.length) r.text('', `⚠️ I could not name: ${failed.join(', ')}. Send them again.`);
+  if (left.length) {
+    r.text('', `*Still without a name (${left.length}):*`, ...left.map(lineText), '', 'Send more like that, or *cancel* when you are done.');
+    return r;
+  }
+  r.text('', 'Every sale now has a buyer, so I can follow each buyer\'s total and tell you when someone has gone quiet.');
+  return r.button(`RCPT:${batchId}:all`, '📤 Send receipts');
+}
+
 /** Applies what the owner typed to the target sale. Never throws on bad input; returns the reply to send. */
 async function applySpec(actor: Actor, target: SaleBatch, spec: BuyerSpec): Promise<Reply> {
   if (spec.kind === 'invalid') return reply(actor.phone).text(INVALID[spec.reason] ?? GUIDE);
@@ -113,6 +171,8 @@ export async function startAddBuyer(actor: Actor, batchId?: string | null): Prom
   const target = await targetBatch(actor, batchId);
   if (!target) return NOTHING(actor);
   await setSession(actor.phone, 'AWAITING_BUYER', { batch_id: target.batchId });
+  const lines = await saleLines(actor, target.batchId);
+  if (lines.length >= 2) return reply(actor.phone).text(`👤 *Who bought these ${lines.length} sales?*`, ...lines.map(lineText), '', LINES_GUIDE, '(Say *cancel* to leave them.)');
   const total = target.rows.reduce((t, r) => t + r.quantity, 0);
   return reply(actor.phone).text('👤 *Who bought it?*', target.rows.length === 1 ? describeSale(target.rows[0]!) : `${target.rows.length} items from that entry`, '', GUIDE, `(A split must add up to ${qtyText(total)}.) Say *cancel* to leave it without a name.`);
 }
@@ -123,6 +183,15 @@ export async function addBuyerFromText(actor: Actor, text: string, batchId?: str
   if (spec.kind === 'invalid' && spec.reason === 'cancel') { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text('OK, I left that sale without a name. Send *BUYER* any time within a day to add one.'); }
   const target = await targetBatch(actor, batchId);
   if (!target) { await setSession(actor.phone, 'IDLE', {}); return NOTHING(actor); }
+  // A long batch: "1 Ada, 2 Femi, 3 Femi" names line by line (the numbers are the ones shown when the owner tapped Add buyer)
+  const lines = await saleLines(actor, target.batchId);
+  const byLine = lines.length >= 2 ? parseLineBuyers(text, lines.length) : null;
+  if (byLine) {
+    if (byLine.kind === 'invalid') return reply(actor.phone).text(LINE_INVALID[byLine.reason]!(byLine.detail), '', LINES_GUIDE);       // keeps waiting: the owner can retype
+    const out = await applyLines(actor, target.batchId, lines, byLine.assign);
+    if (lines.every((l) => l.customerId)) await setSession(actor.phone, 'IDLE', {}); else await setSession(actor.phone, 'AWAITING_BUYER', { batch_id: target.batchId });
+    return out;
+  }
   const out = await applySpec(actor, target, spec);
   const failed = spec.kind === 'invalid';
   if (!failed) await setSession(actor.phone, 'IDLE', {});       // done (or refused for a reason the owner cannot fix by retyping); an unreadable answer keeps waiting
