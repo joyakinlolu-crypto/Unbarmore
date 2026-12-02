@@ -590,8 +590,10 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'close', match: (c) => /^close( the)?( shop)?$|^closing$/i.test(c.t), capability: 'view_day_summary', run: (c) => closeShopReply(c.actor) }),
   defineRoute({ id: 'who-owes', match: (c) => /^who dey owe me\??$/i.test(c.t), capability: 'view_debtors',
     run: async (c) => reply(c.actor.phone).text(await answerQuery(c.actor, { kind: 'debtors' })) }),
-  defineRoute({ id: 'receipt', match: (c) => c.t.match(/^receipt(?:\s+(.{2,40}))?$/i), capability: 'make_receipt', run: async (c, m) => {
-    const who = m[1]?.trim();
+  // "RECEIPT Ada" = Ada's receipt. "RECEIPTS" / "RECEIPT ALL" = one for every buyer of the latest entry (after a catch-up): it counts them and asks before sending.
+  defineRoute({ id: 'receipt', match: (c) => c.t.match(/^(receipts?)(?:\s+(.{2,40}))?$/i), capability: 'make_receipt', run: async (c, m) => {
+    const who = m[2]?.trim();
+    if (!who && /^receipts$/i.test(m[1]!) || who && /^(?:all|everyone|everybody|each|every ?one|all buyers|all of them)$/i.test(who)) return customerReceiptReply(c.actor, await latestReceiptBatch(c.actor), undefined, 'all');
     return customerReceiptReply(c.actor, await latestReceiptBatch(c.actor, who), who);
   } }),
   defineRoute({ id: 'remake-video', match: (c) => c.t.match(/^(?:(yoruba|pidgin|english) video|video (?:in )?(yoruba|pidgin|english)|make (?:it|that|the video) (?:in )?(yoruba|pidgin|english))$/i),
@@ -814,7 +816,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'ACTOK': return confirmAction(actor, redis, a!);
     case 'ACTNO': return cancelAction(actor, redis, a!);
     case 'ACTUNDO': return undoAction(actor, redis, a!);
-    case 'RCPT': return customerReceiptReply(actor, a!, undefined, b2);
+    case 'RCPT': return customerReceiptReply(actor, a!, undefined, b2, (r, key) => sendReplySafely(r, actor.phone, `bulk:${currentOpScope() ?? randomUUID()}:${a}:${key}`));
     case 'LOGO': {
       if (actor.isStaff) return reply(actor.phone).text('Only the owner can change the logo.');
       const batch = b2 && b2 !== '-' ? b2 : null;

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { env } from '../config/env.js';
 import { namedOpRef } from '../lib/opScope.js';
-import { PLANS } from '../config/plans.js';
+import { PLANS, PRICES_NGN } from '../config/plans.js';
 import { consumeQuota, db, getBatchRows, refundQuota, refundUnlessLedgered, setReceiptUrl, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
 import { businessContact } from '../lib/contact.js';
 import { ngn, ngnShort } from '../lib/money.js';
@@ -47,6 +47,8 @@ export async function latestReceiptBatch(actor: Actor, customerName?: string): P
 }
 
 type ReceiptRow = Awaited<ReturnType<typeof getBatchRows>>[number];
+/** Sends one extra WhatsApp message now (the worker's own safe sender). The bulk send is the one place a single tap produces several messages. */
+export type BulkSender = (r: Reply, key: string) => Promise<boolean>;
 const short = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
 const lineTitle = (t: ReceiptRow) => `${t.tx_type === 'debt_repayment' ? 'Payment' : t.description} ${ngnShort(Number(t.tx_type === 'debt_repayment' ? t.amount_paid_ngn : t.total_amount_ngn))}`;
 
@@ -57,7 +59,7 @@ const lineTitle = (t: ReceiptRow) => `${t.tx_type === 'debt_repayment' ? 'Paymen
  * `mode`: undefined = decide; 'one' = all lines on one receipt; 'pick' = let the owner choose a sale; 'L<n>' = just sale number n.
  * Several sales in one message with no single named customer are never assumed to belong to one person: we ask.
  */
-export async function customerReceiptReply(actor: Actor, batchId: string | null, forName?: string, mode?: string): Promise<Reply> {
+export async function customerReceiptReply(actor: Actor, batchId: string | null, forName?: string, mode?: string, send?: BulkSender): Promise<Reply> {
   if (!batchId) {
     return reply(actor.phone).text(forName ? `I can't find a recent sale or payment for "${forName}".` : 'No receipt yet — log a sale first (e.g. "sold 2 lace 50k cash"), then tap 🧾 Customer Receipt.');
   }
@@ -88,16 +90,27 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
     return reply(actor.phone)
       .text(`You logged *${sales.length} sales* in that message.`, 'Are they all for the *same customer*?')
       .button(`RCPT:${batchId}:one`, '✅ Same customer')
-      .button(`RCPT:${batchId}:pick`, '👥 Different customers');
+      .button(`RCPT:${batchId}:pick`, '👥 Different customers')
+      .button(`RCPT:${batchId}:all`, '📤 Send all');
   }
-  if (mode === 'pick') {
+  const pickPage = /^pick(\d*)$/.exec(mode ?? '');
+  if (pickPage) {
     const r = reply(actor.phone).text('Which sale is this receipt for?');
     // the buyer's NAME tells the buttons apart (the amount at the end of a long description used to be cut off, leaving identical buttons)
     const label = (t: (typeof rows)[number], n: number) => short(t.customers?.name ?? lineTitle(t), n);
     if (rows.length <= 3) rows.forEach((t, i) => r.button(`RCPT:${batchId}:L${i}`, `🧾 ${label(t, 17)}`));
-    else r.listMenu('Choose a sale', rows.slice(0, 10).map((t, i) => ({ id: `RCPT:${batchId}:L${i}`, title: label(t, 24), description: short(lineTitle(t), 72) })));
+    else {
+      // WhatsApp lists hold 10 rows. Nine sales and a "next" row per page, except a last page that fits whole (so no sale is ever out of reach).
+      const page = Number(pickPage[1] || 0), { from, to, hasNext } = pickWindow(rows.length, page);
+      const menu = rows.slice(from, to).map((t, k) => ({ id: `RCPT:${batchId}:L${from + k}`, title: label(t, 24), description: short(lineTitle(t), 72) }));
+      if (hasNext) menu.push({ id: `RCPT:${batchId}:pick${page + 1}`, title: `➡ Next ${Math.min(9, rows.length - to)} of ${rows.length - to}`.slice(0, 24), description: `Sales ${to + 1} to ${rows.length}`.slice(0, 72) });
+      r.listMenu(page === 0 ? 'Choose a sale' : `Sales ${from + 1}-${to}`.slice(0, 20), menu);
+    }
     return r;
   }
+  // "Send all": one receipt per buyer. The first tap only COUNTS and checks the plan; nothing is sent until the owner taps the button it shows.
+  const bulk = /^(all|go)(\d+)?$/.exec(mode ?? '');
+  if (bulk) return bulk[1] === 'all' ? bulkPreview(actor, batchId, rows) : bulkSend(actor, batchId, rows, bulk[2] ? Number(bulk[2]) : Infinity, send);
   const line = /^L(\d+)$/.exec(mode ?? '');
   if (line) {
     const one = rows[Number(line[1])];
@@ -147,4 +160,79 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
     if (firstTime) await refundUnlessLedgered(() => refundQuota(actor.business.id, 'pdf_receipts_used_this_month')).catch(() => undefined);
     throw e;
   }
+}
+
+// ───────────── a receipt for everybody (catch-up) ─────────────
+
+/** Where a page of the "which sale?" list starts and ends. Pages hold 9 (the 10th row is "next"); a last page that fits in 10 holds them all. */
+export function pickWindow(total: number, page: number): { from: number; to: number; hasNext: boolean } {
+  const from = Math.min(page * 9, Math.max(0, total - 1)), remaining = total - from;
+  return remaining <= 10 ? { from, to: total, hasNext: false } : { from, to: from + 9, hasNext: true };
+}
+
+export const MAX_BULK_RECEIPTS = 30;
+interface Target { mode: string; label: string; first: boolean }
+
+/**
+ * One receipt per BUYER (all of a named buyer's lines on one receipt) and one per unnamed sale (labelled "Walk-in customer"), in the order they were recorded.
+ * `first` = no receipt was made for it yet, so making it uses one of the plan's monthly receipts.
+ */
+export function bulkTargets(rows: ReceiptRow[]): Target[] {
+  const out: Target[] = []; const seen = new Set<string>();
+  rows.forEach((t, i) => {
+    if (t.customer_id) {
+      if (seen.has(t.customer_id)) return; seen.add(t.customer_id);
+      const mine = rows.filter((x) => x.customer_id === t.customer_id);
+      out.push({ mode: `C${t.customer_id}`, label: t.customers?.name ?? 'Customer', first: !mine.some((x) => x.receipt_pdf_url) });
+    } else out.push({ mode: `L${i}`, label: 'Walk-in customer', first: !t.receipt_pdf_url });
+  });
+  return out;
+}
+
+function receiptRoom(actor: Actor): number {
+  const cap = PLANS[actor.business.subscription_tier].pdf_receipts_used_this_month;
+  return cap < 0 ? Infinity : Math.max(0, cap - Number(actor.business.pdf_receipts_used_this_month ?? 0));
+}
+
+function bulkPreview(actor: Actor, batchId: string, rows: ReceiptRow[]): Reply {
+  const targets = bulkTargets(rows);
+  const sales = rows.filter((t) => t.tx_type === 'sale').length, named = targets.filter((t) => t.mode.startsWith('C')).length, walkIn = targets.length - named;
+  const r = reply(actor.phone);
+  if (targets.length > MAX_BULK_RECEIPTS) return r.text(`That is ${targets.length} receipts. I send up to ${MAX_BULK_RECEIPTS} at a time, so please make the rest one by one (say *RECEIPT Ada*).`);
+  const need = targets.filter((t) => t.first).length, room = receiptRoom(actor);
+  r.text(`📤 *${sales} sale${sales === 1 ? '' : 's'}, ${named} buyer${named === 1 ? '' : 's'}${walkIn ? ` and ${walkIn} with no name (they get a "Walk-in customer" receipt each)` : ''}.*`,
+    `That is *${targets.length} receipt${targets.length === 1 ? '' : 's'}*, one PDF each, sent one after the other. Forward each to its buyer.`);
+  if (need <= room) return r.button(`RCPT:${batchId}:go`, `📤 Send all ${targets.length}`.slice(0, 20));
+  r.text('', `⚠️ Your plan has *${room}* free receipt${room === 1 ? '' : 's'} left this month and this needs *${need}*.`,
+    room > 0 ? `I can send the first ${room} now. Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) has unlimited receipts.` : `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) has unlimited receipts.`);
+  if (room > 0) r.button(`RCPT:${batchId}:go${room}`, `📤 Send first ${room}`.slice(0, 20));
+  return r.button('PLANS', '⭐ See plans');
+}
+
+async function bulkSend(actor: Actor, batchId: string, rows: ReceiptRow[], limit: number, send?: BulkSender): Promise<Reply> {
+  const targets = bulkTargets(rows);
+  if (!send) return reply(actor.phone).text('I could not send those just now. Please try again.');
+  if (targets.length > MAX_BULK_RECEIPTS) return bulkPreview(actor, batchId, rows);
+  const room = receiptRoom(actor), allowFirsts = Math.min(limit, room);
+  let firsts = 0, done = 0; const failed: string[] = []; let stoppedAt: string | null = null; let ran = 0;
+  const todo = targets.filter((t) => { if (!t.first) return true; if (firsts >= allowFirsts) return false; firsts++; return true; });
+  const held = targets.length - todo.length;
+  await send(reply(actor.phone).text(`📤 Sending ${todo.length} receipt${todo.length === 1 ? '' : 's'}…`), 'start');
+  for (const t of todo) {
+    ran++;
+    try {
+      const made = await customerReceiptReply(actor, batchId, undefined, t.mode);
+      if ((made.toPayload() as { type?: string }).type !== 'document') { stoppedAt = t.label; break; }      // the plan ran out, or the entry changed: stop, never half-guess
+      if (await send(made, t.mode)) done++; else failed.push(t.label);
+    } catch (e) {
+      console.error('[receipts] bulk receipt failed', String((e as Error)?.message ?? e).slice(0, 160));
+      failed.push(t.label);
+    }
+    if (ran % 5 === 0 && ran < todo.length) await send(reply(actor.phone).text(`…${ran} of ${todo.length} sent`), `p${ran}`);
+  }
+  const r = reply(actor.phone).text(`✅ *${done} of ${todo.length} receipt${todo.length === 1 ? '' : 's'} sent.* Forward each to its buyer.`);
+  if (failed.length) r.text('', `⚠️ Could not make: ${failed.slice(0, 6).join(', ')}${failed.length > 6 ? ` and ${failed.length - 6} more` : ''}. Tap *Send all* again: the ones already made are not charged twice.`);
+  if (stoppedAt) r.text('', `I stopped at ${stoppedAt}: your free receipts for this month ran out, or that entry changed.`);
+  if (held > 0 || stoppedAt) r.text('', `${held > 0 ? `${held} receipt${held === 1 ? ' was' : 's were'} not sent. ` : ''}Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) has unlimited receipts.`).button('PLANS', '⭐ See plans');
+  return r;
 }

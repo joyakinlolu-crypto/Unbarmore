@@ -22,3 +22,19 @@ For owners who record sales when they get home: 20 sales at night, from today or
 
 **Database change (optional, recommended): migration 029**
 `confirm_batch` used to set a product's price and "last sold" date from every sale in the order they were confirmed. With back-dated sales that let an older sale overwrite today's price and make a product that sold today look unsold (dead-stock list, flyer price). 029 changes only that function: "last sold" never moves backwards and the price comes from the latest-dated sale. Nothing else in the function changes, no table or data is touched, and it is safe to run twice. The bot works without it (the only effect is the price/last-sold issue above). Rollback: re-run `confirm_batch` from `005_true_profit.sql`.
+
+## Slice 2: a receipt for everybody (branch `catchup-receipts`, built on slice 1)
+
+**What the owner can do**
+- After a batch of sales, tap 🧾 Customer Receipt → **📤 Send all**, or type `RECEIPTS` / `RECEIPT ALL`.
+- The bot first **counts, and sends nothing**: "20 sales, 14 buyers and 3 with no name. That is 17 receipts." with **📤 Send all 17**.
+- After that tap, it sends one PDF message per buyer (all of a buyer's lines on one receipt), one per unnamed sale ("Walk-in customer"), one after the other, with a progress line every 5, then a summary.
+
+**Rules**
+- This is the one place a single tap produces many messages (the owner asked for it and tapped it; each receipt is a normal document message inside the owner's 24-hour window).
+- **Plan limit is checked first.** Free plan (3 receipts a month): it says "your plan has 2 free receipts left and this needs 17", offers **Send first 2** and **See plans**. A stale "Send all" tap can never exceed the plan. Receipts already made are sent again without using the allowance. Paid and trial plans are unlimited.
+- If the allowance runs out part-way (another message used it), it stops cleanly and says where.
+- A receipt that fails is named, the others continue, and its allowance is given back. Tapping Send all again does not charge the receipts already made twice.
+- Up to 30 receipts at once (a message holds at most 25 entries); more is refused with a way forward.
+- Staff: only entries they logged; receipts show no total balance (unchanged rules).
+- The "which sale?" list now has pages: 9 sales and a **➡ Next** row per page (a last page that fits in 10 shows all), so no sale is out of reach. Before, only the first 10 of 20 could be chosen.

@@ -252,14 +252,14 @@ describe('typing RECEIPT on a batch with several sales keeps its question, and t
   it('named, different buyers: the "same customer?" question stays (the same person typed two ways would be two customers); choosing "Different" lists them BY NAME', async () => {
     owner(); h.state.tables.transactions = [named(1, 'c-segun', 'Segun Obanla'), named(2, 'c-mrs', 'Mrs Olanrewaju')];
     const q = await say(OWNER, 'RECEIPT');
-    expect(q).toMatch(/same customer/i); expect(btns(q).map((b) => b.id)).toEqual(['RCPT:b1:one', 'RCPT:b1:pick']);
+    expect(q).toMatch(/same customer/i); expect(btns(q).map((b) => b.id)).toEqual(['RCPT:b1:one', 'RCPT:b1:pick', 'RCPT:b1:all']);
     const pick = await press(OWNER, 'RCPT:b1:pick');
     expect(btns(pick).map((b) => b.title)).toEqual(['🧾 Segun Obanla', '🧾 Mrs Olanrewaju']);
   });
   it('unnamed sales still ask "same customer?" (we do not guess who they were for)', async () => {
     owner(); h.state.tables.transactions = [sale(1), sale(2), sale(3)];
     const r = await say(OWNER, 'RECEIPT');
-    expect(r).toMatch(/same customer/i); expect(btns(r).map((b) => b.id)).toEqual(['RCPT:b1:one', 'RCPT:b1:pick']);
+    expect(r).toMatch(/same customer/i); expect(btns(r).map((b) => b.id)).toEqual(['RCPT:b1:one', 'RCPT:b1:pick', 'RCPT:b1:all']);
   });
   it('"Different customers" on three IDENTICAL unnamed sales gives three buttons with different titles (this is what went silent on the owner\'s phone)', async () => {
     owner(); h.state.tables.transactions = [sale(1), sale(2), sale(3)];
