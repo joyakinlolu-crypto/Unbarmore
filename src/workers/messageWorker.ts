@@ -48,6 +48,7 @@ import { remakeLastVideo, startVideo } from '../flows/video.js';
 import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { addBuyerFromText, startAddBuyer, useAsBuyers } from '../flows/buyers.js';
 import { parseBuyerSpec } from '../lib/buyerSpec.js';
+import { exportReply } from '../flows/exportData.js';
 import { changeDateFromText, startChangeDate } from '../flows/dateChange.js';
 import { dateHint, FUTURE_TEXT, parseDateSpec, splitDate, TOO_OLD_TEXT } from '../lib/dateSpec.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
@@ -574,6 +575,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   // Put entries that are still waiting for Confirm on the day they really happened: "DATE yesterday", "DATE Monday", "DATE 28 Nov". A bare "DATE" asks which day.
   defineRoute({ id: 'change-date', match: (c) => c.t.match(/^(?:change\s+)?date(?:\s*(?:to|is|was|:|-)?\s+(.{2,30}))?$/i), capability: 'backdate_entries',
     run: async (c, m) => { const arg = (m?.[1] ?? '').trim(); return arg ? changeDateFromText(c.actor, arg, null) : startChangeDate(c.actor, null); } }),
+  // Take my records out: "EXPORT", "export month", "download my records", "send me my data".
+  defineRoute({ id: 'export', match: (c) => c.t.match(/^(?:export|backup|download|send me|give me|get)(?:\s+(?:all\s+)?(?:of\s+)?(?:my|the))?(?:\s+(?:data|records?|sales|ledger|books|csv|excel|spreadsheet|backup|file))*(?:\s+(?:for\s+)?(?:this\s+|the\s+)?(?:last\s+)?(week|month|all|everything))?$/i), capability: 'export_records',
+    run: (c, m) => { const w = (m?.[1] ?? 'all').toLowerCase(); return exportReply(c.actor, w === 'week' ? 'week' : w === 'month' ? 'month' : 'all'); } }),
   defineRoute({ id: 'plans', match: (c) => ['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(c.upper), capability: 'view_subscription', run: (c) => plansMenu(c.actor) }),
   defineRoute({ id: 'dashboard', match: (c) => ['DASHBOARD', 'WEB', 'CHAT', 'LOGIN'].includes(c.upper), capability: 'open_dashboard', run: (c) => dashboardReply(c.actor) }),
   defineRoute({ id: 'starter', match: (c) => c.upper === 'STARTER', capability: 'view_subscription', run: async (c) => {

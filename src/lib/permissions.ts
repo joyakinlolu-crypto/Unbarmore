@@ -41,6 +41,7 @@ export const ALL_CAPABILITIES = [
   // allowed to staff only while the owner switch is on
   'record_expense', 'record_restock',
   // owner only: absent from STAFF_ALLOWED, so refused to staff
+  'export_records',  // the owner's whole record as a file: customer phone numbers, costs and profit, so the owner only
   'backdate_entries',  // putting entries on an earlier day (a catch-up): the owner only, so a staff member cannot move a sale out of the day it happened
   'view_business_totals', 'view_cost_prices', 'view_profit', 'view_cash', 'view_expenses', 'view_top_products', 'view_top_customers', 'view_debtors', 'chase_debtors', 'set_promise_date', 'record_debts', 'customer_balance', 'view_customers', 'view_lapsed_customers', 'customer_outreach', 'update_customer', 'record_clients', 'view_statement', 'view_day_summary', 'cash_count', 'view_invoices', 'invoice_mark_paid', 'invoice_extend', 'invoice_cancel', 'set_products', 'accept_margin_shield', 'confirm_record_action', 'view_wallet', 'view_subscription', 'buy_credits', 'business_settings', 'manage_staff', 'staff_expense_setting', 'open_dashboard', 'request_data_deletion', 'remake_video', 'view_setup_checklist',
 ] as const;

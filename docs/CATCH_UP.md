@@ -62,3 +62,9 @@ Phone test: "2 days ago" was saved as today because the day reader did not under
 - The reader now also understands number words (*two days ago*), *2days ago*, *a week ago*, *the 5th*, *yesterday evening*, and a day at the end of the message.
 - If the owner still wrote something that talks about a day we could not read (*last week*, *a few days ago*, *Tuesday*), the card says **"Was this sold today?"** and shows the owner's own words. Buttons: **Yes, today** (confirm) and **Change date**. Nothing is guessed.
 - Staff are never asked (they cannot set a day). No code path changes the database.
+
+## Taking your records out (EXPORT)
+
+Owner-only. `EXPORT` sends one spreadsheet file (CSV; opens in Excel and Google Sheets) of every confirmed entry; `EXPORT MONTH` / `EXPORT WEEK` for a smaller one. Also understood: "download my records", "send me my data", "backup".
+Columns: Date, Type, Item, Customer, Customer phone, Qty, Unit price, Total, Paid, Still owed, Paid by, Entered by. Up to 20,000 newest entries per file.
+Safety: staff are refused; only this shop's confirmed entries; names that start with = + - @ are neutralised so a spreadsheet can never run them as formulas; no AI and no plan allowance used; no database change.
