@@ -355,3 +355,41 @@ describe('the day survives an edit, and shows after confirming', () => {
     expect(await press(OWNER, 'TXC:b-pend')).not.toMatch(/Counted on/);
   });
 });
+
+describe('a day we could not read is asked about, never silently set to today', () => {
+  const ask = async (msg: string, who = OWNER) => { h.state.log = []; h.state.routeCalls = []; brain({ intent: 'LOG_TRANSACTION', transactions: [sale(2, 7000, 'Ada')] }); return say(who, msg); };
+
+  it('"two days ago" is now read and dated, with no question', async () => {
+    as('owner'); session('IDLE', {}, OWNER);
+    const reply = await ask('sold 2 honey 7k to Ada two days ago');
+    expect(insertedDates()).toEqual(['2026-12-05T11:00:00.000Z']); expect(reply).toMatch(/Dated \*Saturday 5 Dec\*/); expect(reply).not.toMatch(/Was this sold today/);
+  });
+
+  it('a time word we cannot turn into a day asks "sold today?" and offers both answers', async () => {
+    as('owner'); session('IDLE', {}, OWNER);
+    for (const msg of ['sold 2 honey 7k to Ada last week', 'sold 2 days ago 2 honey 7k to Ada', 'sold 2 honey 7k to Ada a few days ago']) {
+      const reply = await ask(msg);
+      expect(reply, msg).toMatch(/Was this sold today\?/); expect(reply, msg).toMatch(/Yes, today/);
+      expect(buttons(reply).map((b) => b.split(':')[0]), msg).toEqual(['TXC', 'TXE', 'TXD']);
+    }
+  });
+
+  it('it says what the owner wrote, and the Change date button leads to the day question', async () => {
+    as('owner'); session('IDLE', {}, OWNER);
+    const reply = await ask('sold 2 honey 7k to Ada last week');
+    expect(reply).toMatch(/You wrote .{0,2}last week/);
+    h.state.tables.transactions = [pendingRow()];
+    expect(buttons(reply).some((b) => b.startsWith('TXD'))).toBe(true);
+    expect(await press(OWNER, 'TXD:b-pend')).toMatch(/Which day was this/);
+  });
+
+  it('no question for ordinary sales, or when a day was read, or when the owner already chose', async () => {
+    as('owner'); session('IDLE', {}, OWNER);
+    for (const msg of ['sold 2 honey 7k to Ada', 'yesterday: sold 2 honey 7k to Ada', 'sold 1.5 kg honey 7k to Ada']) expect(await ask(msg), msg).not.toMatch(/Was this sold today/);
+  });
+
+  it('staff are never asked (they cannot set a day)', async () => {
+    as('staff', { subscription_tier: 'growth_15k' }); session('IDLE', {}, STAFF);
+    expect(await ask('sold 2 honey 7k to Ada last week', STAFF)).not.toMatch(/Was this sold today/);
+  });
+});
