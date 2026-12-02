@@ -13,6 +13,7 @@ import { cleanDetail } from '../lib/quote.js';
 import { todayLine } from './insights.js';
 import { moneyBack, moneyBackLine } from './moneyBack.js';
 import { creditWarning } from './creditWarning.js';
+import { priceWarning } from './priceWarning.js';
 import { can, ownerOnlyReply, txCapability } from '../lib/permissions.js';
 import { notifyOwner } from './staffNotices.js';
 import { watDayLabel } from '../lib/money.js';
@@ -100,6 +101,8 @@ export async function proposeBatch(
   const { batchId } = await createPendingBatch(actor, source, drafts, opts.occurredAt);
   r.text(opts.prefix, drafts.length > 1 ? `I got ${drafts.length} entries:` : 'I got:', ...drafts.map(draftLine));
   if (opts.occurredAt) r.text(`🕒 Dated *${watDayLabel(opts.occurredAt)}*, when you sent it.`);
+  const price = await priceWarning(actor.business.id, drafts).catch(() => null);   // a sale priced far from what the item usually sells for
+  if (price) r.text('', price);
   const credit = await creditWarning(actor.business.id, drafts, { amounts: can(actor, 'view_debtors') }).catch(() => null);
   if (credit) r.text('', credit);
   if (opts.clarification) r.text('', `⚠️ ${opts.clarification} Tap Edit to fix.`);
