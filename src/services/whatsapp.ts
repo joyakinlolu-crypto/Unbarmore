@@ -127,8 +127,25 @@ export class Reply {
   }
   button(id: string, title: string): this {
     if (this.buttons.length >= 3) throw new Error('WhatsApp allows max 3 reply buttons');
-    this.buttons.push({ id, title: clip(title, 20) });
+    // WhatsApp refuses a message whose reply buttons share a title (the owner then gets silence): "2 × Honey" three times becomes "2 × Honey", "2 × Honey 2", "2 × Honey 3".
+    const taken = new Set(this.buttons.map((b) => b.title.toLowerCase()));
+    let t = clip(title.trim() || '•', 20);
+    for (let n = 2; taken.has(t.toLowerCase()) && n < 10; n++) t = `${clip(title.trim() || '•', 20 - String(n).length - 1)} ${n}`;
+    this.buttons.push({ id, title: t });
     return this;
+  }
+  /** True when this message has buttons or a list (the parts WhatsApp is strict about). */
+  get isInteractive(): boolean { return this.buttons.length > 0 || this.list !== null; }
+  /**
+   * The same message WITHOUT buttons or list, for when WhatsApp refused the interactive version: the owner at least gets the words (and any document) and a line
+   * saying what to do, instead of nothing. Null when there is nothing to fall back from.
+   */
+  plainFallback(): Reply | null {
+    if (!this.isInteractive) return null;
+    const r = new Reply(this.to);
+    r.lines = [...this.lines, '', '⚠️ I could not show the buttons on this message. Send *HELP* and I will guide you, or just type what you want (for example *RECEIPT Ada* for a receipt).'];
+    r.media = this.media; r.replyTo = this.replyTo;
+    return r;
   }
   listMenu(buttonLabel: string, rows: ListRow[]): this {
     this.list = { button: clip(buttonLabel, 20), rows: rows.slice(0, 10) };

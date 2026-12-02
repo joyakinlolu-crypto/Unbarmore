@@ -108,6 +108,15 @@ export async function sendReplySafely(r: Reply, to: string, dedupeKey?: string):
         const transient = /fetch failed|ECONNRESET|ETIMEDOUT|WhatsApp API (429|5\d\d)\b/.test(msg);
         if (!transient || attempt === 2) {
           console.error(`[send] reply to ${to} not delivered (${transient ? 'gave up after retries' : 'permanent error'}): ${msg}`);
+          // WhatsApp refused the message itself (not a network problem): send the words without the buttons rather than leave the person in silence, and tell the admin.
+          const plain = !transient ? r.plainFallback() : null;
+          if (plain) {
+            try {
+              await plain.send();
+              void alertAdmin('worker', 'WhatsApp refused a message with buttons; the text was sent without them', msg.slice(0, 160), { key: `btn:${msg.slice(0, 60)}`, cooldownS: 3600 });
+              return true;
+            } catch (e2) { console.error(`[send] the plain version to ${to} failed too: ${String((e2 as Error)?.message ?? e2)}`); }
+          }
           return false;
         }
         await new Promise((res) => setTimeout(res, 1000 * (attempt + 1) ** 2)); // 1s, 4s

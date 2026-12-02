@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { env } from '../config/env.js';
 import { namedOpRef } from '../lib/opScope.js';
 import { PLANS } from '../config/plans.js';
@@ -75,6 +76,12 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   // One-time question: a logo (or "use my name"). Staff can't change branding, so they skip it.
   if (!actor.isStaff && actor.business.logo_url == null) return logoPrompt(actor.phone, batchId);
 
+  // 'C<customer id>' = just that buyer's lines (the buttons shown right after naming the buyers of a sale)
+  const buyer = /^C([0-9a-f-]{36})$/i.exec(mode ?? '');
+  if (buyer) {
+    rows = rows.filter((t) => t.customer_id === buyer[1]);
+    if (!rows.length) return reply(actor.phone).text('I can\'t find that buyer\'s sale any more. Say *RECEIPT* and I will help.');
+  }
   const sales = rows.filter((t) => t.tx_type === 'sale');
   const sameCustomer = rows.every((t) => t.customer_id && t.customer_id === rows[0]!.customer_id);
   if (!mode && sales.length >= 2 && !sameCustomer) {
@@ -85,8 +92,10 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   }
   if (mode === 'pick') {
     const r = reply(actor.phone).text('Which sale is this receipt for?');
-    if (rows.length <= 3) rows.forEach((t, i) => r.button(`RCPT:${batchId}:L${i}`, `🧾 ${short(lineTitle(t), 17)}`));
-    else r.listMenu('Choose a sale', rows.slice(0, 10).map((t, i) => ({ id: `RCPT:${batchId}:L${i}`, title: short(lineTitle(t), 24), description: t.customers?.name ?? 'No customer name' })));
+    // the buyer's NAME tells the buttons apart (the amount at the end of a long description used to be cut off, leaving identical buttons)
+    const label = (t: (typeof rows)[number], n: number) => short(t.customers?.name ?? lineTitle(t), n);
+    if (rows.length <= 3) rows.forEach((t, i) => r.button(`RCPT:${batchId}:L${i}`, `🧾 ${label(t, 17)}`));
+    else r.listMenu('Choose a sale', rows.slice(0, 10).map((t, i) => ({ id: `RCPT:${batchId}:L${i}`, title: label(t, 24), description: short(lineTitle(t), 72) })));
     return r;
   }
   const line = /^L(\d+)$/.exec(mode ?? '');
@@ -118,7 +127,7 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
     const amountPaid = rows.reduce((a, t) => a + Number(t.amount_paid_ngn), 0);
     const method = rows.find((t) => t.payment_method)?.payment_method ?? '';
     const saleDate = rows[0]!.transaction_date;
-    const receiptNumber = `${new Date(new Date(saleDate).getTime() + 3600_000).toISOString().slice(2, 10).replace(/-/g, '')}-${batchId.slice(0, 4).toUpperCase()}${line ? `-${Number(line[1]) + 1}` : ''}`;
+    const receiptNumber = `${new Date(new Date(saleDate).getTime() + 3600_000).toISOString().slice(2, 10).replace(/-/g, '')}-${batchId.slice(0, 4).toUpperCase()}${line ? `-${Number(line[1]) + 1}` : buyer ? `-${createHash('sha1').update(buyer[1]!.toLowerCase()).digest('hex').slice(0, 5).toUpperCase()}` : ''}`;
     const date = fmtDate(saleDate);
 
     const pdf = await receiptPdf({
