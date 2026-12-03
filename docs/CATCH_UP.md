@@ -98,3 +98,9 @@ Same as customers, owner only: send a CSV or Excel file with a header row like *
 - The preview says how many are new, how many are already on your list, and **how many would change** (the stock, cost or price in the file replaces what I have for those). Cost above price is flagged. Nothing is saved until you tap **Confirm**; **Undo** works for 10 minutes and puts every number back.
 - New products get their own order code (UNB-XXX). A product already on your list keeps its name and code; only the numbers in the file are set, and a blank cell leaves that number alone.
 - This only sets numbers: it is not counted as a sale or a purchase, so profit and cash figures do not change. Saved in chunks of 200; limit 2 MB and 3,000 rows per file.
+
+## Web: Stock tab (Money → Stock)
+Read-only products view in the web app: money sitting in stock (at cost), out of stock / running low (3 or fewer) / not moving (21+ days unsold, same rule as the bot's dead stock), profit % per item (flags selling below cost). Needs-attention items are listed first. Actions are WhatsApp deep links (Restock, `PROMO`, send a product file); no web edits, so the bot stays the single place that changes numbers. No DB change. Files: `web/src/lib/stock.ts`, `web/src/app/(app)/ledger/page.tsx`, `web/src/tests/stock.test.ts`.
+
+## Web: logo + tappable records
+Logo (same file as the app icons) now shows in the app header and on the login page. Each record under Money → Transactions opens on tap (native details element, no JS): what, type, date, customer, total, paid, still owed, plus Receipt, "Get payment reminders" (sends CHASE) and "Something wrong? Tell me" (opens WhatsApp). No DB change.
