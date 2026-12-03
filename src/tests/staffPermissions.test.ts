@@ -630,7 +630,7 @@ const ROUTE_EXAMPLES: Record<string, string> = {
   'flyer-help': 'FLYER', 'make-logo': 'MAKE LOGO', 'cash-count': 'COUNT 85000', 'profit-split': 'SET ASIDE 40 20 40', 'chase': 'CHASE', 'promise-date': 'Femi will pay Friday',
   'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID',
   'withdraw': 'WITHDRAW', 'use-credit': 'USE CREDIT', 'keep-cash': 'KEEP CASH', 'refer-wallet': 'REFER', 'theme': 'THEME', 'rc-number': 'RC 123456',
-  'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'add-buyer': 'BUYER Segun Obanla', 'change-date': 'DATE Monday', 'export': 'EXPORT', 'my-balance': 'MY BALANCE', 'follow-up': 'CLIENTS TO FOLLOW', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
+  'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'add-buyer': 'BUYER Segun Obanla', 'change-date': 'DATE Monday', 'export': 'EXPORT', 'import-photo': 'IMPORT PHOTO', 'my-balance': 'MY BALANCE', 'follow-up': 'CLIENTS TO FOLLOW', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
 };
 const ctxFor = (staff: boolean, raw: string) => { const t = raw.trim(); return { actor: { isStaff: staff, phone: staff ? STAFF : OWNER, user: { id: 'u' }, business: business() } as never, t, upper: t.toUpperCase(), session: {} as never }; };
 const STAFF_ROUTE_IDS = ['undo', 'support', 'receipt', 'calendar', 'flyer-help', 'promo', 'balance', 'greeting', 'help-text', 'menu', 'product-card', 'add-buyer'];   // add-buyer: staff record sales, so they may name the buyer of THEIR OWN sale (entry ownership is enforced and tested in addBuyerRouter.test.ts)

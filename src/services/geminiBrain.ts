@@ -283,6 +283,32 @@ export async function readBankAlert(image: { data: Buffer; mimeType: string }, t
   });
 }
 
+/** A photo of a handwritten or printed LIST (customers, or products with prices). The model only transcribes; the app decides what is saved, after the owner confirms. */
+export const ListPhotoSchema = z.object({
+  kind: z.enum(['customers', 'products', 'other']).describe('customers = names (usually with phone numbers); products = items for sale with prices, costs or stock counts; other = anything else (a person, a product shot, a receipt, a blurry or empty page).'),
+  rows: z.array(z.object({
+    name: z.string().describe('The customer name, or the product name, exactly as written.'),
+    phone: z.string().optional().describe('Phone number exactly as written, digits and spaces only. Omit if there is none or you are not sure of every digit.'),
+    price: z.string().optional().describe('Selling price as written, e.g. "15,000" or "15k". Products only.'),
+    cost: z.string().optional().describe('Buying/cost price as written. Products only.'),
+    quantity: z.string().optional().describe('Stock count as written. Products only.'),
+    amount: z.string().optional().describe('Any money amount written next to a CUSTOMER name (what they owe or paid). Customers only.'),
+  })).max(400),
+});
+export type ListPhoto = z.infer<typeof ListPhotoSchema>;
+
+export async function readListPhoto(image: { data: Buffer; mimeType: string }): Promise<ListPhoto> {
+  return generateStructured({
+    schema: ListPhotoSchema,
+    system:
+      'You transcribe photos of lists kept by Nigerian small-business owners: a notebook page of customer names and phone numbers, or a price/stock list. '
+      + 'Copy ONLY what is written, one row per line, in the order written. Never invent, complete, correct or guess: if a name or a digit is unclear, leave that field out (for a phone number, omit it entirely rather than guess a digit). '
+      + 'Skip headings, dates, page numbers, totals and crossed-out lines. Do not include the same line twice. If the page is not a list of customers or products, set kind to "other" and return no rows.',
+    parts: [{ inlineData: { mimeType: image.mimeType, data: image.data.toString('base64') } }, { text: 'Transcribe this list.' }],
+    temperature: 0,
+  });
+}
+
 // ═════════════════════════ COPYWRITING ═════════════════════════
 
 export async function writeVideoScript(p: {

@@ -170,7 +170,15 @@ export async function proposeClients(actor: Actor, kv: KV, raw: Parameters<typeo
 }
 
 /** A customer list read from a file: same preview-and-confirm as typing names, but a summary instead of every line. */
-export async function proposeImport(actor: Actor, kv: KV, items: ClientItem[], note: { file: string; rows: number; noName: number; badPhone: number }): Promise<Reply> {
+/** A list read from a PHOTO can be wrong (handwriting), so the preview shows what was read, line by line, before anything is saved. */
+const VERIFY_LINES = 15;
+const checkLines = (lines: string[], total: number): string[] => [
+  '*Check this against your page:*', ...lines.map((l) => `• ${l}`), ...(total > lines.length ? [`…and ${total - lines.length} more`] : []),
+  '', '⚠️ Handwriting is easy to misread. If a name or number is wrong, tap Cancel and send a clearer photo.',
+];
+
+
+export async function proposeImport(actor: Actor, kv: KV, items: ClientItem[], note: { file: string; rows: number; noName: number; badPhone: number; verify?: boolean; extra?: string[] }): Promise<Reply> {
   if (!can(actor, 'record_clients')) return ownerOnlyReply(actor, 'record_clients');
   const clean = cleanClients(items.map((i) => ({ name: i.name, phone: i.phone ?? undefined })));
   if (!clean.length) return reply(actor.phone).text('I could not find any customer names in that file.', 'It needs a column with names (and, if you have them, a column with phone numbers).');
@@ -190,13 +198,14 @@ export async function proposeImport(actor: Actor, kv: KV, items: ClientItem[], n
       ...(note.noName ? [`• ${note.noName} row${note.noName === 1 ? '' : 's'} skipped (no name)`] : []),
       ...(note.badPhone ? [`• ${note.badPhone} phone number${note.badPhone === 1 ? '' : 's'} I could not read (those people are added without one)`] : []),
       ...(merged > 0 ? [`• ${merged} repeated name${merged === 1 ? '' : 's'} joined into one`] : []),
-      '', `For example: ${clean.slice(0, 4).map((i) => i.name).join(', ')}${clean.length > 4 ? '…' : ''}`, '',
+      '', ...(note.verify ? checkLines(clean.slice(0, VERIFY_LINES).map((i) => `${i.name}${i.phone ? ` · ${i.phone}` : ''}`), clean.length) : [`For example: ${clean.slice(0, 4).map((i) => i.name).join(', ')}${clean.length > 4 ? '…' : ''}`]), '',
+      ...(note.extra ?? []).flatMap((x) => [x, '']),
       'This only fills your customer list. It does not change any money figures and nobody is messaged.');
   return r.button(`ACTOK:${tk}`, (fresh ? `✅ Add ${fresh} new` : '✅ Update phones')).button(`ACTNO:${tk}`, '✖ Cancel');
 }
 
 /** A product list read from a file: same preview-and-confirm, as a summary. The numbers in the file REPLACE stock, cost and price for products already on the list, so the preview says so. */
-export async function proposeProductImport(actor: Actor, kv: KV, raw: Parameters<typeof cleanProducts>[0], note: { file: string; rows: number; noName: number; unreadable: number; costAbovePrice: number }): Promise<Reply> {
+export async function proposeProductImport(actor: Actor, kv: KV, raw: Parameters<typeof cleanProducts>[0], note: { file: string; rows: number; noName: number; unreadable: number; costAbovePrice: number; verify?: boolean; extra?: string[] }): Promise<Reply> {
   if (!can(actor, 'set_products')) return ownerOnlyReply(actor, 'set_products');
   const items = cleanProducts(raw);
   if (!items.length) return reply(actor.phone).text('I could not find any products with a price, cost or stock count in that file.', 'It needs a column with product names, and at least one of: price, cost, quantity.');
@@ -218,7 +227,8 @@ export async function proposeProductImport(actor: Actor, kv: KV, raw: Parameters
       ...(note.noName ? [`• ${note.noName} row${note.noName === 1 ? '' : 's'} skipped (no name)`] : []),
       ...(note.unreadable ? [`• ${note.unreadable} number${note.unreadable === 1 ? '' : 's'} I could not read (left out)`] : []),
       ...(note.costAbovePrice ? [`• ⚠️ ${note.costAbovePrice} product${note.costAbovePrice === 1 ? '' : 's'} cost more than ${note.costAbovePrice === 1 ? 'it sells' : 'they sell'} for. Check the file first if cost is a *total*, not per piece.`] : []),
-      '', `For example: ${eg}${items.length > 3 ? '…' : ''}`, '',
+      '', ...(note.verify ? checkLines(items.slice(0, VERIFY_LINES).map((i) => `${i.name}${i.price ? ` · ${ngn(i.price)}` : ''}${i.cost ? ` · cost ${ngn(i.cost)}` : ''}${i.quantity !== undefined ? ` · ${i.quantity} in stock` : ''}`), items.length) : [`For example: ${eg}${items.length > 3 ? '…' : ''}`]), '',
+      ...(note.extra ?? []).flatMap((x) => [x, '']),
       'This only sets the numbers. It is not counted as a sale or a purchase, and nobody is messaged.');
   return r.button(`ACTOK:${tk}`, fresh && !changes ? `✅ Add ${fresh} new` : '✅ Confirm').button(`ACTNO:${tk}`, '✖ Cancel');
 }
