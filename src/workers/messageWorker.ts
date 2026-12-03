@@ -71,6 +71,7 @@ import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS
 import { aboutQuestion, firstWinLines, introLines, parseArrival, type Hook } from '../lib/arrival.js';
 import { isSkip, parseAbout, parseHeard, type Heard } from '../lib/onboardingAnswers.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
+import { deliverHeldVideos } from '../flows/videoDelivery.js';
 import { startCreditPurchase, videoLimitReply } from '../flows/videoCredits.js';
 import { closeShopReply } from '../flows/close.js';
 import { AWAIT_LIST_KEY, AWAIT_LIST_TTL_S, importPhotoReply, listPhotoAskReply } from '../flows/importPhoto.js';
@@ -106,7 +107,18 @@ const LOCK_KEY = (phone: string) => `lock:msg:${phone}`;
  * effects twice — e.g. the user's "Hi" becoming their business name. We retry only the HTTP send, and only for
  * transient errors (network, 429, 5xx). Permanent errors (expired token, user not allowed, …) are logged, not thrown.
  */
-export async function sendReplySafely(r: Reply, to: string, dedupeKey?: string): Promise<boolean> {
+export interface SendOutcome {
+  sent: boolean;
+  /** Why it was refused (WhatsApp's own words). null when it was sent, or when an earlier run already sent it (a duplicate is not a failure). */
+  error: string | null;
+  /** WhatsApp's error code, when it gave one. */
+  code: number | null;
+}
+
+/** Same as sendReplySafely, but says WHY a message failed, so callers can alert with the real reason or hold the message for later. */
+export async function sendReplyOutcome(r: Reply, to: string, dedupeKey?: string): Promise<SendOutcome> {
+  let error: string | null = null;
+  let code: number | null = null;
   const deliver = async (): Promise<boolean> => {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -114,9 +126,10 @@ export async function sendReplySafely(r: Reply, to: string, dedupeKey?: string):
         return true;
       } catch (err) {
         const msg = String((err as Error)?.message ?? err);
+        error = msg; code = (err as { code?: number })?.code ?? null;
         const transient = /fetch failed|ECONNRESET|ETIMEDOUT|WhatsApp API (429|5\d\d)\b/.test(msg);
         if (!transient || attempt === 2) {
-          console.error(`[send] reply to ${to} not delivered (${transient ? 'gave up after retries' : 'permanent error'}): ${msg}`);
+          console.error(`[send] reply to ${to} not delivered (${transient ? 'gave up after retries' : 'permanent error'}${code ? `, code ${code}` : ''}): ${msg}`);
           // WhatsApp refused the message itself (not a network problem): send the words without the buttons rather than leave the person in silence, and tell the admin.
           const plain = !transient ? r.plainFallback() : null;
           if (plain) {
@@ -133,13 +146,17 @@ export async function sendReplySafely(r: Reply, to: string, dedupeKey?: string):
     }
     return false;
   };
-  if (!dedupeKey) return deliver();
+  if (!dedupeKey) { const sent = await deliver(); return { sent, error: sent ? null : error, code: sent ? null : code }; }
   // With a key the notification is sent at most once even if the job is retried or re-run after a crash (lib/sendOnce.ts).
   // A send that FAILED releases the key, so the retry can still deliver it.
   try {
     const out = await sendOnce(dedupeKey, async () => { if (!(await deliver())) throw new Error('not delivered'); return true; });
-    return out.sent;
-  } catch { return false; }
+    return { sent: out.sent, error: null, code: null };
+  } catch { return { sent: false, error: error ?? 'not delivered', code }; }
+}
+
+export async function sendReplySafely(r: Reply, to: string, dedupeKey?: string): Promise<boolean> {
+  return (await sendReplyOutcome(r, to, dedupeKey)).sent;
 }
 
 /** True when a failed job will not be retried: it used all its attempts, or BullMQ gave up on it (e.g. its worker kept dying: attemptsMade is then LOWER than attempts). */
@@ -217,6 +234,9 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     const held = await takeHeldNotices(actor.business.id);
     if (held.length) await sendReplySafely(reply(phone).text('👤 *While you were away:*', ...held.flatMap((h) => ['', h])), phone);
   }
+
+  // They just messaged us, so the 24-hour window is open: hand over any finished video WhatsApp refused earlier (before replying to this message).
+  await deliverHeldVideos(actor, sendReplyOutcome);
 
   // The owner asked to set a logo and is now sending it: this photo is the logo, not a product shot.
   const photoId = msg.type === 'image' ? msg.image?.id : msg.type === 'document' && msg.document?.mime_type?.startsWith('image/') ? msg.document.id : null;

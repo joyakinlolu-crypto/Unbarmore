@@ -7,7 +7,10 @@ import { env } from '../config/env.js';
 import { MINI_VIDEO, PLANS } from '../config/plans.js';
 import { db, downloadFile, getBusiness, getProduct, signedUrl, uploadFile } from '../db/supabase.js';
 import { refundVideoCharge } from '../flows/videoCharge.js';
-import { sendReplySafely } from './messageWorker.js';
+import { sendReplyOutcome, sendReplySafely } from './messageWorker.js';
+import { holdVideo } from '../lib/heldVideos.js';
+import { explainSendFailure } from '../lib/sendFailure.js';
+import { videoMessage } from '../lib/videoMessage.js';
 import { settleScopeSafely } from '../lib/ledgerActions.js';
 import { reusableCleaned } from '../lib/cleanedReuse.js';
 import { QUEUE, redisConnection, type VideoJob } from '../lib/queues.js';
@@ -348,28 +351,15 @@ export async function failVideoForGood(a: { videoId: string; businessId: string;
 
 export async function announceVideo(a: { videoId: string; phone: string; business: Awaited<ReturnType<typeof getBusiness>>; product: Awaited<ReturnType<typeof getProduct>>; row: Record<string, unknown>; videoPath: string; bytes: number | null }): Promise<void> {
   const { videoId, phone, business, product, row } = a;
-  const plan = PLANS[business.subscription_tier];
-  const funded = row.credit_funded === true;
-  const mini = !funded && plan.videoLength === 'mini';
-  const price = Number(product.selling_price_ngn) || null;
-  const shopPhone = displayPhone(business.sales_phone ?? business.owner_phone);
-  const r = reply(phone)
-    .video(await signedUrl('videos', a.videoPath, 6 * 3600))
-    .text(
-      `🎬 *${product.name}*${price ? ` — ${ngn(price)}` : ''}`,
-      '',
-      `👉 Post it to your WhatsApp Status and forward it to customers.${shopPhone ? ` Your number *${shopPhone}* is on the video, so they know where to order.` : ''}`,
-      `When someone buys, just tell me: _"sold 1 ${product.name}"_ and I'll log it.`,
-      ...(shopPhone ? [`_Wrong number on it? Reply *MY NUMBER 0803 123 4567* and your next videos will use that one._`] : []),
-      ...(a.bytes !== null ? [`_(${(a.bytes / 1024 / 1024).toFixed(1)}MB — light on data)_`] : []),
-      ...(row.voice_language === 'en-NG' ? ['', '🗣️ Want a Yoruba or Pidgin voice? Reply *YORUBA VIDEO* or *PIDGIN VIDEO*.'] : []),
-      ...(mini ? ['', '🎞️ This is a ~10-second preview. Starter makes full 15–18 second HD ads.'] : []),
-      '', '✏️ Something wrong on it (the name, what it says)? Tap *Fix this video*. Fixing it is free.',
-    ).button(`VFIX:${videoId}`, '✏️ Fix this video');
-  await noteVideoDelivered(phone, videoId);
-  if (!(await sendReplySafely(r, phone, `video-done:${videoId}`))) {
-    void alertAdmin('video', `Video made but the message could not be delivered: ${product.name} · ${business.name} (…${phone.slice(-4)})`, 'The video is saved and settled; it was NOT re-rendered.', { key: `delivery:${videoId}`, cooldownS: 86_400 });
-  }
+  const r = await videoMessage({ phone, videoId, business, product, row, videoPath: a.videoPath, bytes: a.bytes });
+  const out = await sendReplyOutcome(r, phone, `video-done:${videoId}`);
+  if (out.sent) { await noteVideoDelivered(phone, videoId); return; }   // the "fix it free" window only starts once they really HAVE the video
+  if (out.error === null) return;                                       // an earlier run already delivered it: nothing to do
+  // WhatsApp refused it. The video is saved and paid for, so keep it and hand it over the next time they message us (their message opens a new 24-hour window).
+  await holdVideo(phone, videoId);
+  const why = explainSendFailure(out.error, out.code);
+  void alertAdmin('video', `Video made but could not be delivered: ${product.name} · ${business.name} (…${phone.slice(-4)})`,
+    `${why.plain} [${why.kind}${out.code ? ` ${out.code}` : ''}]. It is saved and settled, NOT re-rendered, and will be sent automatically when they next message.`, { key: `delivery:${videoId}`, cooldownS: 86_400 });
 }
 
 /** Cleaned photos from an earlier completed video of the same product made from exactly the same uploaded photos (else none). */
