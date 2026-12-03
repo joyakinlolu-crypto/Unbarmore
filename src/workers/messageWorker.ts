@@ -68,7 +68,8 @@ import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
-import { instantWinLines, parseArrival } from '../lib/arrival.js';
+import { aboutQuestion, firstWinLines, introLines, parseArrival, type Hook } from '../lib/arrival.js';
+import { isSkip, parseAbout, parseHeard, type Heard } from '../lib/onboardingAnswers.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
 import { startCreditPurchase, videoLimitReply } from '../flows/videoCredits.js';
 import { closeShopReply } from '../flows/close.js';
@@ -287,6 +288,13 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
 
   const text = msg.text?.body?.trim() ?? '';
   if (text) {
+    // While a first-time question is open, a hello ("Hi") or a name sentence ("my business name is Ada Fabrics") answers THAT question. They must not
+    // reach the greeting / rename commands first (the rename would save the name but never ask question 2). Everything else (MENU, HELP…) is still a command.
+    if (session.current_state.startsWith('ONBOARDING_') && (isGreeting(text) || (session.current_state === 'ONBOARDING_NAME' && /^(?:my |our )?(?:business|shop)\b|^(?:rename|change)\b/i.test(text)))) {
+      const step = await onState(actor, text, session);
+      if (step) return step;
+      session = { ...session, current_state: 'IDLE', pending_payload: {} };   // they walked away from the questions (real work, or days later)
+    }
     const cmd = await onCommand(actor, text, session);
     if (cmd) return cmd;
     // A sale or expense typed while the bot waits for details of a video or flyer is a RECORD to log, not a product name
@@ -357,9 +365,12 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
       const found = await lookupReferrer(code, biz.id, phone);
       referrer = found.kind === 'found' ? (await linkReferrer(biz, found.referrer.id))?.name ?? null : null;
     }
-    await setSession(phone, 'IDLE', {}, biz.id);
-    await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400);
-    return reply(phone).text(...instantWinLines(arrival.hook, profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code));
+    // They already told us how they heard (a tagged link or a referral code): do not ask again. Otherwise it is question 3.
+    const heardKnown = !!arrival.source || !!referrer || !!code;
+    if (arrival.source) await updateBusiness(biz.id, { heard_from: arrival.source }).catch(() => undefined);   // migration 030 not run yet: skip quietly
+    await setSession(phone, 'ONBOARDING_NAME', { hook: arrival.hook, skipHeard: heardKnown }, biz.id);
+    await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400);   // still unnamed after the questions (they skipped)? the soft name ask keeps going
+    return reply(phone).text(...introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 2 : 3));
   }
 
   if (session.current_state === 'ONBOARDING_NAME') {
@@ -386,18 +397,75 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
   return reply(phone).text('Type your business name to start.');
 }
 
-/** "Who told you about Unbarmore?" — the owner typed a business name, phone number or code. */
-async function referralAnswer(actor: Actor, text: string): Promise<Reply> {
-  const r = reply(actor.phone);
-  if (/^(skip|no|none|nobody|no one|nil|n\/a|-)$/i.test(text.trim())) {
-    await setSession(actor.phone, 'IDLE', {});
-    return welcomeDone(actor.phone, actor.business.name, null);
+// ───────── The three first questions: name → what you sell → how you heard. Every one can be skipped; none can trap a person. ─────────
+const ONBOARDING_MAX_AGE_MS = 48 * 3_600_000;
+const hookOf = (p: Record<string, unknown>): Hook => (p.hook === 'flyer' || p.hook === 'debt' || p.hook === 'quiet' ? p.hook : 'generic');
+const aboutOf = (p: Record<string, unknown>): string | null => (typeof p.about === 'string' && p.about ? p.about : null);
+
+/** true = this person is already doing real work (a sale typed in answer to a question) or left long ago: drop the questions and handle the message normally. */
+async function leaveOnboarding(actor: Actor, text: string, session: Session): Promise<boolean> {
+  const stale = Date.now() - Number(session.pending_payload._at ?? 0) > ONBOARDING_MAX_AGE_MS;
+  if (!stale && !looksLikeLedgerEntry(text)) return false;
+  await setSession(actor.phone, 'IDLE', {});
+  return true;
+}
+
+/** Question 1. */
+async function onboardingName(actor: Actor, text: string, session: Session): Promise<Reply> {
+  const p = session.pending_payload;
+  const skipped = isSkip(text);
+  const name = skipped ? null : extractBusinessName(text);
+  if (!skipped && !name && !p.tries) {
+    await setSession(actor.phone, 'ONBOARDING_NAME', { ...p, tries: 1 });
+    return reply(actor.phone).text('I need just the *short name* of your business, the name customers know you by. It shows on your receipts, e.g. _Ada Fabrics_.').button('ONB_NSKIP', 'Skip for now');
   }
+  return afterName(actor, name, p);
+}
+async function afterName(actor: Actor, name: string | null, p: Record<string, unknown>): Promise<Reply> {
+  if (name) { await updateBusiness(actor.business.id, { name }); await redis.del(UNNAMED_KEY(actor.phone)); }
+  await setSession(actor.phone, 'ONBOARDING_ABOUT', { hook: hookOf(p), skipHeard: !!p.skipHeard });
+  return reply(actor.phone).text(...aboutQuestion(name)).button('ONB_ASKIP', 'Skip');
+}
+
+/** Question 2. */
+async function onboardingAbout(actor: Actor, text: string, session: Session): Promise<Reply> {
+  const p = session.pending_payload;
+  const about = parseAbout(text);
+  if (!about && !isSkip(text) && !p.tries) {
+    await setSession(actor.phone, 'ONBOARDING_ABOUT', { ...p, tries: 1 });
+    return reply(actor.phone).text('Tell me in a few words what you sell or do, e.g. _Ankara and lace_ or _hair and wigs_.').button('ONB_ASKIP', 'Skip');
+  }
+  return afterAbout(actor, about, p);
+}
+async function afterAbout(actor: Actor, about: string | null, p: Record<string, unknown>): Promise<Reply> {
+  if (about) await updateBusiness(actor.business.id, { about_business: about }).catch(() => undefined);   // migration 030 not run yet: skip quietly
+  if (p.skipHeard) return finishOnboarding(actor, null, { ...p, about });
+  await setSession(actor.phone, 'ONBOARDING_REFERRAL', { hook: hookOf(p), about });
+  return reply(actor.phone)
+    .text('*3. How did you hear about Unbarmore?*', 'Tap one, or just type it: _Instagram_, _a friend_, or the *business name or phone number* of the person who told you, so they get thanked.')
+    .button('ONB_SRC:facebook', '📘 Facebook').button('ONB_SRC:radio', '📻 Radio').button('ONB_SKIP', 'Skip');
+}
+
+async function saveHeard(actor: Actor, heard: Heard | 'referral'): Promise<void> {
+  await updateBusiness(actor.business.id, { heard_from: heard }).catch(() => undefined);   // migration 030 not run yet: skip quietly
+}
+
+/** Question 3. Typed: a channel word (Facebook, radio…), "a friend", or the name / phone / code of whoever told them. */
+async function referralAnswer(actor: Actor, text: string, session: Session): Promise<Reply> {
+  const r = reply(actor.phone);
+  const p = session.pending_payload;
+  if (isSkip(text)) return finishOnboarding(actor, null, p);
+  const heard = parseHeard(text);
+  if (heard === 'friend') {
+    await saveHeard(actor, 'friend');
+    return r.text('Lovely! What is their *business name or phone number*? So they get thanked. Or tap Skip.').button('ONB_SKIP', 'Skip');
+  }
+  if (heard) { await saveHeard(actor, heard); return finishOnboarding(actor, null, p); }
   const found = await lookupReferrer(text, actor.business.id, actor.phone);
   if (found.kind === 'found') {
     const ref = await linkReferrer(actor.business, found.referrer.id);
-    await setSession(actor.phone, 'IDLE', {});
-    return welcomeDone(actor.phone, actor.business.name, ref?.name ?? null);
+    await saveHeard(actor, 'referral');
+    return finishOnboarding(actor, ref?.name ?? null, p);
   }
   if (found.kind === 'none') {
     return r.text(`I couldn't find a business called _${text.slice(0, 40)}_ on Unbarmore. Check the spelling, or type their phone number or code. Or tap Skip.`).button('ONB_SKIP', 'Skip');
@@ -413,17 +481,16 @@ async function referralAnswer(actor: Actor, text: string): Promise<Reply> {
 
 const dashLine = (link: string | null) => link ? `📲 *Your dashboard:* ${link}` : '📲 Type *DASHBOARD* any time for your charts.';
 
-/** Last onboarding message: ONE question that decides what we help them remember first. */
-function welcomeDone(phone: string, name: string, referredBy: string | null): Reply {
-  return reply(phone)
-    .text(
-      `🎉 You're in, *${name}*! ${referredBy ? `*${referredBy}* will be thanked for sending you. ` : ''}Your ${TRIAL_DAYS}-day free trial has started.`,
-      '',
-      '*What do you forget most in your business?* Pick one and I\'ll start helping you remember it. Not sure? Just tell me your last sale.',
-    )
-    .button('PAIN_OWE', '💸 Who owes me')
-    .button('PAIN_STOCK', '📦 Stock & prices')
-    .button('PAIN_FOLLOW', '📞 Who to follow up');
+async function finishOnboarding(actor: Actor, referredBy: string | null, p: Record<string, unknown>): Promise<Reply> {
+  await setSession(actor.phone, 'IDLE', {});
+  return welcomeDone(actor.phone, actor.business.name, referredBy, hookOf(p), aboutOf(p));
+}
+
+/** Last onboarding message: the first win for where they came from, or ONE question that decides what we help them remember first. */
+function welcomeDone(phone: string, name: string, referredBy: string | null, hook: Hook = 'generic', about: string | null = null): Reply {
+  const r = reply(phone).text(...firstWinLines(hook, isUnnamed(name) ? null : name, about), ...(referredBy ? ['', `🎁 *${referredBy}* will be thanked for sending you.`] : []));
+  if (hook === 'generic') r.button('PAIN_OWE', '💸 Who owes me').button('PAIN_STOCK', '📦 Stock & prices').button('PAIN_FOLLOW', '📞 Who to follow up');
+  return r;
 }
 
 export type PainKind = 'PAIN_OWE' | 'PAIN_STOCK' | 'PAIN_FOLLOW' | 'PAIN_PROFIT' | 'PAIN_START';
@@ -493,7 +560,10 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
   if (stateNeeds && !can(actor, stateNeeds)) { await setSession(actor.phone, 'IDLE', {}); return ownerOnlyReply(actor, stateNeeds); }
   const p = session.pending_payload;
   switch (session.current_state) {
-    case 'ONBOARDING_REFERRAL': return referralAnswer(actor, text);
+    case 'ONBOARDING_NAME': case 'ONBOARDING_ABOUT': case 'ONBOARDING_REFERRAL': {
+      if (await leaveOnboarding(actor, text, session)) return null;
+      return session.current_state === 'ONBOARDING_NAME' ? onboardingName(actor, text, session) : session.current_state === 'ONBOARDING_ABOUT' ? onboardingAbout(actor, text, session) : referralAnswer(actor, text, session);
+    }
     case 'AWAITING_FLYER_INFO': {
       if (/^(?:cancel|stop|no|nevermind|never mind)$/i.test(text.trim())) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text('OK, cancelled. Send a photo with *flyer* any time.'); }
       const pick = parseFlyerOptions(text);
@@ -906,13 +976,18 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       await updateBusiness(actor.business.id, { studio_theme: theme });
       return reply(actor.phone).text(`✅ New videos will use *${theme.replace('_', ' ')}*.`);
     }
-    case 'ONB_SKIP':
-      await setSession(actor.phone, 'IDLE', {});
-      return welcomeDone(actor.phone, actor.business.name, null);
+    case 'ONB_NSKIP': return afterName(actor, null, session.pending_payload);
+    case 'ONB_ASKIP': return afterAbout(actor, null, session.pending_payload);
+    case 'ONB_SKIP': return finishOnboarding(actor, null, session.pending_payload);
+    case 'ONB_SRC': {
+      const heard = parseHeard(a ?? '');
+      if (heard) await saveHeard(actor, heard);
+      return finishOnboarding(actor, null, session.pending_payload);
+    }
     case 'REFY': {
       const ref = a ? await linkReferrer(actor.business, a) : null;
-      await setSession(actor.phone, 'IDLE', {});
-      return welcomeDone(actor.phone, actor.business.name, ref?.name ?? null);
+      if (ref) await saveHeard(actor, 'referral');
+      return finishOnboarding(actor, ref?.name ?? null, session.pending_payload);
     }
     case 'PAIN_OWE': case 'PAIN_STOCK': case 'PAIN_FOLLOW': case 'PAIN_PROFIT': case 'PAIN_START': return painReply(actor, kind as PainKind);
     case 'BTN_CHASE_DEBT': return chaseDebtsReply(actor);

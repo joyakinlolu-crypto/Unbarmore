@@ -1,0 +1,315 @@
+/** FIRST-TIME USER: the welcome, the three quick questions (name → what you sell → how you heard), the escape hatches, and the team view NEW SHOPS. Through the REAL router (harness copied from importRouter.test.ts). */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  Object.assign(process.env, {
+    SUPABASE_URL: 'http://x.co', SUPABASE_SERVICE_ROLE_KEY: 'x', WHATSAPP_ACCESS_TOKEN: 'x', WHATSAPP_PHONE_NUMBER_ID: 'x',
+    WHATSAPP_DISPLAY_NUMBER: '2348000000000', WHATSAPP_APP_SECRET: 's', WHATSAPP_VERIFY_TOKEN: 'verify-token-123', GEMINI_API_KEY: 'x',
+    REDIS_URL: 'redis://localhost:6379',
+  });
+});
+
+type Entry = { k: 'from' | 'rpc' | 'write'; name: string; op?: string; args?: unknown; eq?: Record<string, unknown> };
+const h = vi.hoisted(() => {
+  const state = {
+    tables: {} as Record<string, Record<string, unknown>[]>,
+    rpcs: {} as Record<string, unknown>,
+    log: [] as Entry[],
+    fetches: [] as { to: string; body: string }[],
+    redis: new Map<string, unknown>(),
+    brain: null as unknown,
+    routeCalls: [] as { business: { owing?: string[] } }[],
+    pdfs: [] as Record<string, unknown>[],
+  };
+  function chain(table: string) {
+    const eq: Record<string, unknown> = {};
+    let op = 'select'; let payload: unknown;
+    const run = (single: boolean) => {
+      if (op !== 'select') state.log.push({ k: 'write', name: table, op, args: payload, eq: { ...eq } });
+      const rows = (state.tables[table] ?? []).filter((r) => Object.entries(eq).every(([c, v]) => !(c in r) || r[c] === v));
+      return { data: single ? (rows[0] ?? null) : rows, error: null, count: rows.length };
+    };
+    const p: any = new Proxy({}, {
+      get(_t, prop: string) {
+        if (prop === 'then') return (res: any, rej: any) => Promise.resolve(run(false)).then(res, rej);
+        if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve(run(true));
+        if (prop === 'eq') return (c: string, v: unknown) => { eq[c] = v; return p; };
+        if (['update', 'insert', 'upsert', 'delete'].includes(prop)) return (a: unknown) => { op = prop; payload = a; return p; };
+        return () => p;
+      },
+    });
+    return p;
+  }
+  const storage = { from: () => ({
+    upload: async () => ({ error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.example/x' }, error: null }),
+    download: async () => ({ data: new Blob([new Uint8Array([1])]), error: null }), list: async () => ({ data: [], error: null }), remove: async () => ({ error: null }),
+  }) };
+  const client = {
+    from: (t: string) => { state.log.push({ k: 'from', name: t }); return chain(t); },
+    rpc: (name: string, args: unknown) => { state.log.push({ k: 'rpc', name, args }); return Promise.resolve({ data: state.rpcs[name] ?? null, error: null }); },
+    storage,
+  };
+  class FakeRedis {
+    on() { return this; }
+    async get(k: string) { return (state.redis.get(k) as string | undefined) ?? null; }
+    async set(k: string, v: unknown, ...a: unknown[]) { if (a.includes('NX') && state.redis.has(k)) return null; state.redis.set(k, String(v)); return 'OK'; }
+    async getdel(k: string) { const v = state.redis.get(k) ?? null; state.redis.delete(k); return v; }
+    async del(...ks: string[]) { ks.forEach((k) => state.redis.delete(k)); return ks.length; }
+    async incr(k: string) { const n = Number(state.redis.get(k) ?? 0) + 1; state.redis.set(k, n); return n; }
+    async expire() { return 1; } async pexpire() { return 1; }
+    async lpush(k: string, ...v: string[]) { const l = (state.redis.get(k) as string[] | undefined) ?? []; l.unshift(...v); state.redis.set(k, l); return l.length; }
+    async rpush(k: string, ...v: string[]) { const l = (state.redis.get(k) as string[] | undefined) ?? []; l.push(...v); state.redis.set(k, l); return l.length; }
+    async ltrim() { return 'OK'; }
+    async lrange(k: string) { return [...((state.redis.get(k) as string[] | undefined) ?? [])]; }
+    multi() { const m: any = { rpush: () => m, pexpire: () => m, lrange: () => m, del: () => m, exec: async () => [] }; return m; }
+  }
+  return { state, client, FakeRedis };
+});
+
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => h.client }));
+vi.mock('ioredis', () => ({ Redis: h.FakeRedis }));
+vi.mock('bullmq', () => ({
+  Queue: class { add = vi.fn(async () => undefined); getJobCounts = vi.fn(async () => ({ waiting: 0, active: 0 })); getJob = vi.fn(async () => undefined); upsertJobScheduler = vi.fn(); },
+  Worker: class { on() { return this; } close() { return Promise.resolve(); } },
+  DelayedError: class DelayedError extends Error {},
+}));
+vi.mock('../services/googleSheets.js', () => ({ appendLedgerRows: async () => undefined, connectSheet: async () => true, extractSheetId: (t: string) => (/docs\.google\.com/.test(t) ? 'sheet1' : null), SHEETS_SERVICE_EMAIL: 'sheets@example.com' }));
+vi.mock('../services/pdfGenerator.js', async (orig) => {
+  const real = await orig<typeof import('../services/pdfGenerator.js')>();
+  return { ...real, receiptPdf: vi.fn(async (a: Record<string, unknown>) => { h.state.pdfs.push(a); return Buffer.from('%PDF'); }) };
+});
+vi.mock('../services/geminiBrain.js', async (orig) => {
+  const real = await orig<typeof import('../services/geminiBrain.js')>();
+  return { ...real, routeMessage: vi.fn(async (input: { business: { owing?: string[] } }) => { h.state.routeCalls.push(input); return h.state.brain; }) };
+});
+
+import { handle } from '../workers/messageWorker.js';
+
+
+// ───────────── helpers ─────────────
+const OWNER = '2348000000001', STAFF = '2348000000002', BID = 'b1';
+const NOW = () => new Date().toISOString();
+
+const business = (over: Record<string, unknown> = {}) => ({
+  id: BID, name: 'Bareeju Farms', owner_phone: OWNER, subscription_tier: 'growth_15k', tx_logged_this_month: 0, rc_number: null, logo_url: 'none',
+  total_value_recovered_ngn: 0, google_sheet_id: null, referral_wallet_ngn: 7777, referral_code: 'UNBAR-TEST', studio_theme: 'clean_minimalist',
+  videos_used_this_month: 0, video_credits: 0, created_at: NOW(), trial_ends_at: NOW(), subscription_expires_at: NOW(), pay_details: null, staff_can_record_expenses_and_restock: false,
+  ...over,
+});
+function as(role: 'owner' | 'staff', biz: Record<string, unknown> = {}) {
+  const b = business(biz);
+  const phone = role === 'owner' ? OWNER : STAFF;
+  h.state.tables.business_users = [{ id: role === 'owner' ? 'u-owner' : 'u-staff', business_id: b.id, phone_number: phone, full_name: role === 'owner' ? 'Bareeju' : 'Ngozi', role, is_active: true, businesses: b }];
+  return phone;
+}
+const sessionRow = (phone: string, state = 'IDLE', payload: Record<string, unknown> = {}, lastInbound = NOW()) => ({ phone_number: phone, business_id: BID, current_state: state, pending_payload: payload, last_inbound_at: lastInbound });
+/** Put one person mid-conversation. Both people always have a session row (the owner's decides whether the free 24h window is open). */
+const session = (state = 'IDLE', payload: Record<string, unknown> = {}, phone = STAFF, ownerLastInbound = NOW()) => {
+  const rows = [sessionRow(OWNER, 'IDLE', {}, ownerLastInbound), sessionRow(STAFF)].filter((r) => r.phone_number !== phone);
+  h.state.tables.whatsapp_sessions = [...rows, sessionRow(phone, state, payload, phone === OWNER ? ownerLastInbound : NOW())];
+};
+let seq = 0;
+const text = (from: string, body: string) => ({ from, id: `m${++seq}`, type: 'text', timestamp: String(Math.floor(Date.now() / 1000)), text: { body } }) as never;
+const tap = (from: string, id: string) => ({ from, id: `m${++seq}`, type: 'interactive', timestamp: String(Math.floor(Date.now() / 1000)), interactive: { type: 'button_reply', button_reply: { id, title: 'x' } } }) as never;
+const out = (r: { toPayload(): Record<string, unknown> } | null) => (r ? JSON.stringify(r.toPayload()) : '');
+const say = async (from: string, body: string) => out(await handle(text(from, body), null));
+const press = async (from: string, id: string) => out(await handle(tap(from, id), null));
+
+/** What the database was asked to do. Identity lookups (who is this, what state are they in) are not "data". */
+const IDENTITY = new Set(['business_users', 'whatsapp_sessions']);
+const dataTouches = () => h.state.log.filter((e) => (e.k === 'from' && !IDENTITY.has(e.name)) || e.k === 'rpc' || (e.k === 'write' && !IDENTITY.has(e.name)));
+const touched = (table: string) => h.state.log.some((e) => e.k === 'from' && e.name === table);
+const rpcCalled = (name: string) => h.state.log.some((e) => e.k === 'rpc' && e.name === name);
+const writes = (table?: string) => h.state.log.filter((e) => e.k === 'write' && (!table || e.name === table));
+const sentTo = (to: string) => h.state.fetches.filter((f) => f.to === to).map((f) => f.body).join('\n');
+const brain = (b: Record<string, unknown>) => { h.state.brain = { language: 'english', ...b }; };
+
+const CUSTOMERS = [{ id: 'c1', business_id: BID, name: 'Mama Tunde', phone_number: '2348031234567', outstanding_debt_ngn: 25000, total_spent_ngn: 90000, debt_since: '2026-10-01T00:00:00Z', name_key: 'mama tunde' }];
+const PRODUCTS = [{ id: 'p1', business_id: BID, name: 'Lace', name_key: 'lace', sku_code: 'UNB-7K2', stock_qty: 10, cost_price_ngn: 15000, selling_price_ngn: 20000, last_sold_at: '2026-01-01T00:00:00Z' }];
+
+beforeEach(() => {
+  h.state.tables = {}; h.state.rpcs = {}; h.state.log = []; h.state.fetches = []; h.state.redis.clear(); h.state.brain = null; h.state.routeCalls = []; h.state.pdfs = [];
+  h.state.rpcs = { consume_quota: true, confirm_batch: 1, undo_batch: true, refund_quota: null, ledger_summary: [{ revenue_ngn: '987654', cash_in_ngn: '500000', expenses_ngn: '100000', restock_ngn: '0', debt_collected_ngn: '40000', net_profit_ngn: '777777', tx_count: '3', cogs_ngn: '10', true_gross_ngn: '1', unpriced_revenue_ngn: '0' }] };
+  session();
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+    const b = JSON.parse(init.body); h.state.fetches.push({ to: b.to, body: init.body });
+    return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'wamid.1' }] }) };
+  }));
+});
+
+
+// ───────────── the scenarios ─────────────
+const NEWBIE = '2348099999999';
+const buttonIds = (r: string) => [...r.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]!);
+const sessionWrites = () => writes('whatsapp_sessions').map((w) => (w.args as { current_state: string; pending_payload: Record<string, unknown> }));
+const lastState = () => sessionWrites().at(-1)?.current_state;
+const bizUpdates = () => writes('businesses').filter((w) => w.op === 'update').map((w) => w.args as Record<string, unknown>);
+/** Put the person mid-questions: they already have a shop (created on their first message) and sit at `state`. */
+const midway = (state: string, payload: Record<string, unknown> = {}, biz: Record<string, unknown> = { name: 'My Business' }) => {
+  as('owner', biz);
+  session(state, { hook: 'generic', skipHeard: false, _at: Date.now(), ...payload }, OWNER);
+};
+
+describe('first contact: explain, then ask ONE thing', () => {
+  it('a plain "Hi" gets what Unbarmore is and question 1, not a flyer or a debt task', async () => {
+    h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
+    const r = await say(NEWBIE, 'Hi');
+    expect(r).toContain('Welcome to *Unbarmore*');
+    expect(r).toContain('who owes you');
+    expect(r).toContain('14 days free');
+    expect(r).toContain('3 quick questions');
+    expect(r).toContain('1. What is your business name?');
+    expect(r).not.toMatch(/Send ONE product photo|flyer Ankara|Femi owes/);
+    expect(lastState()).toBe('ONBOARDING_NAME');
+    expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'generic', skipHeard: false });
+  });
+
+  it('a flyer link is remembered for AFTER the questions, and a tagged link means "how did you hear" is already known', async () => {
+    h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
+    const r = await say(NEWBIE, 'Make a flyer for me #fb-flyer');
+    expect(r).toContain('2 quick questions');
+    expect(r).not.toMatch(/Send ONE product photo/);
+    expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'flyer', skipHeard: true });
+    expect(bizUpdates().some((u) => u.signup_source === 'fb-flyer')).toBe(true);
+  });
+});
+
+describe('question 1: business name', () => {
+  it('saves the name (even from a sentence) and asks question 2', async () => {
+    midway('ONBOARDING_NAME');
+    const r = await say(OWNER, 'My business name is Ada Fabrics. We sell lace.');
+    expect(bizUpdates().some((u) => u.name === 'Ada Fabrics')).toBe(true);
+    expect(r).toContain('Ada Fabrics');
+    expect(r).toContain('2. What do you sell or do?');
+    expect(buttonIds(r)).toContain('ONB_ASKIP');
+    expect(lastState()).toBe('ONBOARDING_ABOUT');
+  });
+  it('"Hi" at this question is NOT swallowed by the greeting: it asks again once, with a Skip', async () => {
+    midway('ONBOARDING_NAME');
+    const r = await say(OWNER, 'Hi');
+    expect(r).toContain('short name');
+    expect(buttonIds(r)).toContain('ONB_NSKIP');
+    expect(r).not.toContain('Hello, *My Business*');
+    expect(lastState()).toBe('ONBOARDING_NAME');
+    expect(bizUpdates().some((u) => 'name' in u)).toBe(false);
+  });
+  it('a second unusable answer moves on instead of trapping them; they stay unnamed (the soft ask continues later)', async () => {
+    midway('ONBOARDING_NAME', { tries: 1 });
+    const r = await say(OWNER, 'ok');
+    expect(r).toContain('2. What do you sell or do?');
+    expect(bizUpdates().some((u) => 'name' in u)).toBe(false);
+    expect(lastState()).toBe('ONBOARDING_ABOUT');
+  });
+  it('typing skip, or tapping Skip for now, moves on', async () => {
+    midway('ONBOARDING_NAME');
+    expect(await say(OWNER, 'skip')).toContain('2. What do you sell or do?');
+    midway('ONBOARDING_NAME');
+    expect(await press(OWNER, 'ONB_NSKIP')).toContain('2. What do you sell or do?');
+  });
+});
+
+describe('question 2: what you sell', () => {
+  it.each([['Ankara and lace', 'Ankara and lace'], ['I dey sell pure honey', 'pure honey'], ['we deal in hair and wigs', 'hair and wigs']])('"%s" is saved as "%s", then question 3 with buttons', async (said, saved) => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
+    const r = await say(OWNER, said);
+    expect(bizUpdates().some((u) => u.about_business === saved)).toBe(true);
+    expect(r).toContain('3. How did you hear about Unbarmore?');
+    expect(buttonIds(r)).toEqual(['ONB_SRC:facebook', 'ONB_SRC:radio', 'ONB_SKIP']);
+    expect(lastState()).toBe('ONBOARDING_REFERRAL');
+  });
+  it('when the link already told us how they heard, question 3 is skipped and they land on the first win', async () => {
+    midway('ONBOARDING_ABOUT', { skipHeard: true, hook: 'flyer' }, { name: 'Ada Fabrics' });
+    const r = await say(OWNER, 'Ankara and lace');
+    expect(r).not.toContain('3. How did you hear');
+    expect(r).toContain("You're all set, *Ada Fabrics*");
+    expect(r).toContain('*Ankara and lace* business');
+    expect(r).toContain('flyer Ankara gown 15k');
+    expect(lastState()).toBe('IDLE');
+  });
+  it('skip is fine: nothing is saved and the next question still comes', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
+    const r = await press(OWNER, 'ONB_ASKIP');
+    expect(r).toContain('3. How did you hear');
+    expect(bizUpdates().some((u) => 'about_business' in u)).toBe(false);
+  });
+});
+
+describe('question 3: how you heard (the one that went missing)', () => {
+  it.each([['ONB_SRC:facebook', 'facebook'], ['ONB_SRC:radio', 'radio']])('tapping %s records %s and shows the first win', async (id, heard) => {
+    midway('ONBOARDING_REFERRAL', { about: 'Ankara and lace' }, { name: 'Ada Fabrics' });
+    const r = await press(OWNER, id);
+    expect(bizUpdates().some((u) => u.heard_from === heard)).toBe(true);
+    expect(r).toContain("You're all set, *Ada Fabrics*");
+    expect(r).toContain('What do you forget most');
+    expect(buttonIds(r)).toEqual(['PAIN_OWE', 'PAIN_STOCK', 'PAIN_FOLLOW']);
+    expect(lastState()).toBe('IDLE');
+  });
+  it.each([['Instagram', 'instagram'], ['i saw you on tiktok', 'tiktok'], ['radio', 'radio']])('typing "%s" records %s', async (said, heard) => {
+    midway('ONBOARDING_REFERRAL', {}, { name: 'Ada Fabrics' });
+    await say(OWNER, said);
+    expect(bizUpdates().some((u) => u.heard_from === heard)).toBe(true);
+    expect(lastState()).toBe('IDLE');
+  });
+  it('"a friend" asks WHICH friend, so they can be thanked, and waits', async () => {
+    midway('ONBOARDING_REFERRAL', {}, { name: 'Ada Fabrics' });
+    const r = await say(OWNER, 'a friend told me');
+    expect(r).toContain('business name or phone number');
+    expect(buttonIds(r)).toContain('ONB_SKIP');
+    expect(bizUpdates().some((u) => u.heard_from === 'friend')).toBe(true);
+    expect(lastState()).not.toBe('IDLE');
+  });
+  it('Skip, typed or tapped, finishes without recording anything', async () => {
+    midway('ONBOARDING_REFERRAL', {}, { name: 'Ada Fabrics' });
+    expect(await say(OWNER, 'skip')).toContain("You're all set");
+    midway('ONBOARDING_REFERRAL', {}, { name: 'Ada Fabrics' });
+    expect(await press(OWNER, 'ONB_SKIP')).toContain("You're all set");
+    expect(bizUpdates().some((u) => 'heard_from' in u)).toBe(false);
+  });
+});
+
+describe('nobody is trapped', () => {
+  it('a sale typed in answer to a question is real work: the questions are dropped and the name is NOT "sold 2 lace…"', async () => {
+    midway('ONBOARDING_NAME');
+    brain({ intent: 'CHAT', reply_text: 'ok' });
+    await say(OWNER, 'sold 2 lace 50k cash').catch(() => '');
+    expect(bizUpdates().some((u) => 'name' in u)).toBe(false);
+    expect(lastState()).toBe('IDLE');
+  });
+  it('someone who comes back after two days is not interrogated mid-way', async () => {
+    midway('ONBOARDING_ABOUT', { _at: Date.now() - 3 * 86_400_000 }, { name: 'Ada Fabrics' });
+    brain({ intent: 'CHAT', reply_text: 'ok' });
+    await say(OWNER, 'Good evening, I want to record my stock').catch(() => '');
+    expect(bizUpdates().some((u) => 'about_business' in u)).toBe(false);
+    expect(lastState()).toBe('IDLE');
+  });
+  it('typing MENU in the middle still works (commands run before the questions)', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
+    expect(await say(OWNER, 'MENU')).not.toContain('2. What do you sell');
+  });
+  it('staff can never answer the owner\'s onboarding questions', async () => {
+    as('staff');
+    session('ONBOARDING_ABOUT', { hook: 'generic', _at: Date.now() }, STAFF);
+    expect(await say(STAFF, 'Ankara and lace')).toMatch(/owner/i);
+    expect(bizUpdates().some((u) => 'about_business' in u)).toBe(false);
+  });
+});
+
+describe('the team can see who signed up', () => {
+  it('NEW SHOPS lists name, what they sell, how they heard, and whether they have started', async () => {
+    const { newShopsReply } = await import('../flows/sources.js');
+    h.state.tables.businesses = [
+      { id: 'b1', name: 'Ada Fabrics', owner_phone: '2348031111111', created_at: new Date(Date.now() - 2 * 3_600_000).toISOString(), signup_source: 'radio', about_business: 'Ankara and lace', heard_from: 'radio', subscription_tier: 'trial' },
+      { id: 'b2', name: 'My Business', owner_phone: '2348032222222', created_at: new Date().toISOString(), signup_source: null, about_business: null, heard_from: null, subscription_tier: 'trial' },
+      { id: 'b3', name: 'Fake Test', owner_phone: '2349000000555', created_at: new Date().toISOString(), signup_source: null, about_business: null, heard_from: null, subscription_tier: 'trial' },
+    ];
+    h.state.tables.transactions = [{ business_id: 'b1', status: 'confirmed' }];
+    const text = JSON.stringify((await newShopsReply('2348000000000')).toPayload());
+    expect(text).toContain('Ada Fabrics');
+    expect(text).toContain('Ankara and lace');
+    expect(text).toContain('via radio');
+    expect(text).toContain('has logged');
+    expect(text).toContain('not told yet');
+    expect(text).toContain('not logged yet');
+    expect(text).not.toContain('Fake Test');
+  });
+});

@@ -5,6 +5,7 @@
  * Decides (1) which channel to record and (2) which first win to hand them. Pure.
  */
 import { extractSource } from './source.js';
+import { TRIAL_DAYS } from '../config/plans.js';
 
 export type Hook = 'flyer' | 'debt' | 'quiet' | 'generic';
 export interface Arrival { source: string | null; hook: Hook }
@@ -22,11 +23,38 @@ export function parseArrival(text: string): Arrival {
   return { source, hook };
 }
 
-/** First reply for a brand-new shop: a welcome and ONE small thing to do, never a form. Result in about 30 seconds. */
-export function instantWinLines(hook: Hook, firstName: string | null, referralSaved: boolean): string[] {
-  const hi = `👋 Welcome to *Unbarmore*${firstName ? `, ${firstName}` : ''}! You have 14 days free, no card.${referralSaved ? ' 🎁 Your friend\'s referral is saved.' : ''}`;
-  const tail = ['', '_Your business name? Tell me any time: "my business is Ada Fabrics". It shows on your flyers and receipts._'];
-  if (hook === 'debt') return [hi, '', '💸 *Let\'s get your debts on the record, now.* Send a voice note or type who owes you:', '_Femi owes me 14k, Kalu 28k, Mama Tunde 9k_', '', 'Then say *CHASE* and I write a polite reminder for each one, ready to send.', ...tail];
-  if (hook === 'quiet') return [hi, '', '📞 *Let\'s bring quiet customers back, now.* Send me 3 customers who stopped buying, with their numbers:', '_add my customers: Femi 08031234567, Kalu 08051234567, Ada 08091234567_', '', 'Then say *WIN BACK* and I write a come-back message for each one. You tap send.', ...tail];
-  return [hi, '', '🖼️ *Your first flyer, in about 30 seconds.* Send ONE product photo with this as the caption:', '_flyer Ankara gown 15k_', '', 'Got a debt on your mind instead? Just tell me: _Femi owes me 14k_.', ...tail];
+/**
+ * FIRST message from a brand-new person: say what Unbarmore IS in three lines, then ask ONE thing (the business name).
+ * Nothing here asks them to do work yet: the three quick questions (name, what you sell, how you heard) come first, so every shop is known
+ * before it is sent to a flyer or a video. Pure.
+ */
+export function introLines(firstName: string | null, referralSaved: boolean, questions: 2 | 3): string[] {
+  return [
+    `👋 Welcome to *Unbarmore*${firstName ? `, ${firstName}` : ''}!`,
+    'I am your business assistant on WhatsApp. Talk to me or send a voice note, and I will:',
+    '💰 record your sales and expenses, and show what you *really* make',
+    '💸 tell you who owes you, and write the reminders',
+    '🖼️ turn your product photos into flyers and sales videos',
+    '',
+    `You get *${TRIAL_DAYS} days free*, no card.${referralSaved ? ' 🎁 Your friend\'s referral is saved.' : ''}`,
+    `First, ${questions} quick questions (about a minute) so I set this up for *your* business.`,
+    '',
+    '*1. What is your business name?*',
+    '_e.g. Ada Fabrics_',
+  ];
+}
+
+/** Question 2. Free text, in their own words: nobody is forced into a category list. */
+export const aboutQuestion = (name: string | null): string[] => [
+  `${name ? `Nice, *${name}*! 🙌 ` : ''}*2. What do you sell or do?*`,
+  'Say it your own way, e.g. _Ankara and lace_, _hair and wigs_, _cakes and small chops_.',
+];
+
+/** Last onboarding step: ONE first win, matched to the link they came from (or to what they said they sell). Pure. */
+export function firstWinLines(hook: Hook, name: string | null, about: string | null): string[] {
+  const hi = `🎉 You're all set${name ? `, *${name}*` : ''}!${about ? ` I'll help your *${about}* business make more and lose less.` : ''}`;
+  if (hook === 'debt') return [hi, '', '💸 *Let\'s get your debts on the record, now.* Send a voice note or type who owes you:', '_Femi owes me 14k, Kalu 28k, Mama Tunde 9k_', '', 'Then say *CHASE* and I write a polite reminder for each one, ready to send.'];
+  if (hook === 'quiet') return [hi, '', '📞 *Let\'s bring quiet customers back, now.* Send me 3 customers who stopped buying, with their numbers:', '_add my customers: Femi 08031234567, Kalu 08051234567, Ada 08091234567_', '', 'Then say *WIN BACK* and I write a come-back message for each one. You tap send.'];
+  if (hook === 'flyer') return [hi, '', '🖼️ *Your first flyer, in about 30 seconds.* Send ONE product photo with this as the caption:', '_flyer Ankara gown 15k_', '', 'Got a debt on your mind instead? Just tell me: _Femi owes me 14k_.'];
+  return [hi, '', '*What do you forget most in your business?* Pick one and I\'ll start helping you remember it. Not sure? Just tell me your last sale.'];
 }
