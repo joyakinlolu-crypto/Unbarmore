@@ -72,7 +72,7 @@ async function Transactions(bid: string, o: { q: string; type: string | null; pa
         {o.type && <input type="hidden" name="type" value={o.type} />}
       </form>
       <div className="no-scrollbar flex gap-2 overflow-x-auto text-sm">
-        {([['All', null], ...Object.entries(TYPES)] as [string, string | null][]).map(([label, t]) => (
+        {([['All', null], ...Object.entries(TYPES).map(([key, label]) => [label, key])] as [string, string | null][]).map(([label, t]) => (
           <Link key={label} href={o.qs({ type: t, page: null })} className={`shrink-0 rounded-full border px-4 py-2.5 ${o.type === t ? 'border-royal bg-royal text-white' : 'border-slate-200 text-slate-600'}`}>{label}</Link>
         ))}
       </div>

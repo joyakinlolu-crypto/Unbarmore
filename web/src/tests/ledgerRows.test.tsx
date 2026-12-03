@@ -27,4 +27,15 @@ describe('Money rows', () => {
     expect(html.match(/Get payment reminders/g)).toHaveLength(1);
     expect(html.match(/\/api\/receipt\//g)).toHaveLength(1);
   });
+
+  it('filter buttons show friendly names and link to the real type codes, and the chosen one is highlighted', async () => {
+    const { default: Ledger } = await import('@/app/(app)/ledger/page');
+    const html = renderToStaticMarkup(await Ledger({ searchParams: Promise.resolve({ type: 'expense' }) }));
+    for (const [label, code] of [['Sales', 'sale'], ['Expenses', 'expense'], ['Restock', 'restock'], ['Repayments', 'debt_repayment']]) {
+      expect(html).toMatch(new RegExp(`href="/ledger\\?type=${code}"[^>]*>${label}</a>`));
+    }
+    expect(html).not.toMatch(/>sale<|>expense<|>debt_repayment</);
+    expect(html).toMatch(/bg-royal text-white[^>]*>Expenses</);
+    expect(html).toMatch(/href="\/ledger\??"[^>]*>All</);
+  });
 });

@@ -107,3 +107,6 @@ Logo (same file as the app icons) now shows in the app header and on the login p
 
 ## Web: UX pass 1
 Overview now leads with Today, then who owes you, then a slim "got back for you" strip (hidden until there is something to show; the big empty hero is gone). A floating green "Log" button on every page opens the bot. Loading skeleton while pages fetch (`(app)/loading.tsx`). Bigger tap targets (Remind, filter chips). No DB change.
+
+## Web fix: Money filter buttons
+The All / Sales / Expenses / Restock / Repayments buttons had labels and codes swapped (showed "sale", "debt_repayment" and linked to an unknown type, so tapping did nothing). Fixed; test pins labels, links and highlight.
