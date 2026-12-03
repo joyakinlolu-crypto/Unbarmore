@@ -71,6 +71,8 @@ import { instantWinLines, parseArrival } from '../lib/arrival.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
 import { startCreditPurchase, videoLimitReply } from '../flows/videoCredits.js';
 import { closeShopReply } from '../flows/close.js';
+import { AWAIT_LIST_KEY, AWAIT_LIST_TTL_S, importPhotoReply, listPhotoAskReply } from '../flows/importPhoto.js';
+import { isListPhotoCaption } from '../lib/listPhoto.js';
 import { AWAIT_LOGO_KEY, AWAIT_LOGO_TTL_S, logoAskReply, saveLogo, useNameAsLogo } from '../flows/branding.js';
 import { customerReceiptReply, latestReceiptBatch } from '../flows/receipts.js';
 import {
@@ -227,6 +229,19 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
       return keep !== '-' ? customerReceiptReply(actor, keep) : reply(phone).text('✅ *Your logo is saved.* It now appears at the top of your receipts, invoices and statements.', 'Wrong picture? Send *LOGO* and try again.');
     }
   }
+
+  // A photo of a LIST (customers, prices): after IMPORT PHOTO, or when the caption says so. It stays open for a few minutes so a second page works too.
+  if (photoId && !actor.isStaff) {
+    const caption = (msg.type === 'image' ? msg.image?.caption : msg.document?.caption) ?? '';
+    if ((await redis.get(AWAIT_LIST_KEY(phone))) !== null || isListPhotoCaption(caption)) {
+      await redis.set(AWAIT_LIST_KEY(phone), '1', 'EX', AWAIT_LIST_TTL_S);
+      let image;
+      try { image = await downloadMedia(photoId); } catch { return reply(phone).text('I couldn\'t open that photo. Please send it again.'); }
+      return importPhotoReply(actor, redis, image);
+    }
+  }
+  // Anything that is not a photo (a word, a tap) ends "the next photos are lists": product photos for a video must never be swallowed.
+  if (!photoId) await redis.del(AWAIT_LIST_KEY(phone));
 
   // Images are debounced (3–5 product photos arrive as separate webhooks within milliseconds).
   if (msg.type === 'image' && msg.image) {
@@ -625,6 +640,10 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     } }),
   defineRoute({ id: 'buy-videos', match: (c) => /^(?:buy|get|more|extra)\s+(?:extra\s+)?videos?$|^video credits?$|^extra videos?$/i.test(c.t), capability: 'buy_credits', run: (c) => videoLimitReply(c.actor, 'ask') }),
   defineRoute({ id: 'my-number', match: (c) => c.t.match(/^(?:my|sales|shop|video) (?:whatsapp )?number(?:\s+(.+))?$/i), capability: 'business_settings', run: (c, m) => setSalesNumber(c.actor, m[1]?.trim()) }),
+  defineRoute({ id: 'import-photo', match: (c) => /^(?:import\s+(?:from\s+)?photo|photo\s+import|read\s+my\s+(?:notebook|book)|(?:import|add|load)\s+(?:my\s+)?(?:customers?|clients?|products?|list)\s+from\s+(?:a\s+|my\s+)?(?:photo|picture|pic|notebook|book))$/i.test(c.t), capability: 'record_clients', run: async (c) => {
+    await redis.set(AWAIT_LIST_KEY(c.actor.phone), '1', 'EX', AWAIT_LIST_TTL_S);
+    return listPhotoAskReply(c.actor.phone);
+  } }),
   defineRoute({ id: 'logo', match: (c) => c.upper === 'LOGO', capability: 'business_settings', run: async (c) => {
     await redis.set(AWAIT_LOGO_KEY(c.actor.phone), '-', 'EX', AWAIT_LOGO_TTL_S);
     return logoAskReply(c.actor.phone);

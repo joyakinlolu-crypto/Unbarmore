@@ -17,7 +17,7 @@ const SHEET_NAME = /\.(csv|xlsx|xls|txt)$/i;
 export const isSheetDocument = (d: { mime_type?: string; filename?: string } | undefined): boolean =>
   !!d && !d.mime_type?.startsWith('image/') && (SHEET_NAME.test(d.filename ?? '') || (!!d.mime_type && SHEET_MIME.test(d.mime_type) && !/pdf|word|zip/i.test(d.mime_type) && !d.filename));
 
-const HOW = 'Customers: a column of names, and of phone numbers if you have them. Products: a header row like *Product, Price, Cost, Quantity*. In Excel or Google Sheets: *File → Download → CSV*.';
+const HOW = 'Customers: a column of names, and of phone numbers if you have them. Products: a header row like *Product, Price, Cost, Quantity*. In Excel or Google Sheets: *File → Download → CSV*. Only have a notebook? Send *IMPORT PHOTO*, then a photo of the page.';
 const WHY: Record<string, string[]> = {
   too_big: ['That file is too big for me (the limit is 2 MB).', 'Split it into smaller files and send them one by one.'],
   too_many_rows: [`That file has more than ${MAX_ROWS.toLocaleString('en-NG')} rows.`, 'Split it into smaller files and send them one by one.'],
