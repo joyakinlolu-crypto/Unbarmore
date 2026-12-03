@@ -43,3 +43,33 @@ export async function sourcesReply(phone: string, days = 30): Promise<Reply> {
     '_"Logged something" means at least one confirmed sale or expense. Send *LINKS* for tagged links; *direct* = no tag._',
   );
 }
+
+const ago = (iso: string) => {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  return m < 60 ? `${m}m ago` : m < 2880 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+};
+
+/** ADMIN: NEW SHOPS [n]. The last n signups (default 15): who they are, what they sell, how they heard, and whether they have started using it. */
+export async function newShopsReply(phone: string, n = 15): Promise<Reply> {
+  const limit = Math.min(40, Math.max(1, Math.round(n)));
+  const cols = 'id, name, owner_phone, created_at, signup_source, about_business, heard_from, subscription_tier';
+  type Row = Record<string, unknown>;
+  let res: { data: Row[] | null; error: unknown } = await db.from('businesses').select(cols).order('created_at', { ascending: false }).limit(limit + 10);
+  let profile = true;
+  if (res.error) { profile = false; res = await db.from('businesses').select('id, name, owner_phone, created_at, signup_source, subscription_tier').order('created_at', { ascending: false }).limit(limit + 10); }
+  if (res.error) return reply(phone).text('Could not read the shops list right now. Try again in a minute.');
+  const shops = (res.data ?? []).filter((b) => !String(b.owner_phone).startsWith('2349000000')).slice(0, limit);   // not the fake test numbers
+  if (!shops.length) return reply(phone).text('🆕 No signups yet.');
+  const { data: tx } = await db.from('transactions').select('business_id').in('business_id', shops.map((b) => b.id as string)).eq('status', 'confirmed').limit(5000);
+  const logged = new Set((tx ?? []).map((t) => t.business_id as string));
+  const lines = shops.map((b) => {
+    const row = b;
+    const about = (row.about_business as string | null) ?? null;
+    const via = (row.heard_from as string | null) ?? (row.signup_source as string | null) ?? 'not said';
+    return `*${b.name}* · ${about ?? '_not told yet_'}\n   ${b.owner_phone} · via ${via} · ${ago(b.created_at as string)} · ${logged.has(b.id as string) ? '✅ has logged' : 'not logged yet'}`;
+  });
+  return reply(phone).text(
+    `🆕 *Newest ${shops.length} shops*`, '', ...lines, '',
+    profile ? '_Send *SOURCES* for the channel totals._' : '_What-they-sell and how-they-heard are not saved yet: run migration 030 in Supabase._',
+  );
+}

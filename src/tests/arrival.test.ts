@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { instantWinLines, parseArrival } from '../lib/arrival.js';
+import { aboutQuestion, firstWinLines, introLines, parseArrival } from '../lib/arrival.js';
 import { PLANS } from '../config/plans.js';
 import { SOURCE_SUGGESTIONS, sourceLink, extractSource } from '../lib/source.js';
 import { isUnnamed } from '../lib/businessName.js';
@@ -43,16 +43,42 @@ describe('the ready-made links', () => {
   });
 });
 
-describe('instant win: no form first', () => {
-  it('every first reply asks for one thing to send, and does not open with a name form', () => {
-    for (const hook of ['flyer', 'debt', 'quiet', 'generic'] as const) {
-      const body = instantWinLines(hook, 'Ada', false).join('\n');
-      expect(body).toContain('Welcome to *Unbarmore*');
-      expect(body.split('\n').filter((l) => l.startsWith('*What is your business name')).length).toBe(0);
-      expect(body.toLowerCase()).toMatch(/send|tell|voice/);
-    }
-    expect(instantWinLines('flyer', null, false).join('\n')).toContain('flyer Ankara gown 15k');
-    expect(instantWinLines('debt', null, false).join('\n')).toContain('owes me');
+describe('the first message explains Unbarmore, then asks ONE thing', () => {
+  const intro = introLines('Ada', false, 3).join('\n');
+  it('says what it is and what the person gets, with no outside explanation needed', () => {
+    expect(intro).toContain('Welcome to *Unbarmore*, Ada');
+    expect(intro).toMatch(/record your sales and expenses/);
+    expect(intro).toMatch(/who owes you/);
+    expect(intro).toMatch(/flyers and sales videos/);
+    expect(intro).toMatch(/14 days free/);
+  });
+  it('asks only the business name, and does not push a flyer, video or debt task yet', () => {
+    expect(intro).toContain('*1. What is your business name?*');
+    expect(intro).not.toMatch(/Send ONE product photo|flyer Ankara|owes me 14k/);
+    expect(intro.match(/\*\d\. /g)).toHaveLength(1);
+  });
+  it('tells the truth about how many questions there are, and mentions a saved referral', () => {
+    expect(introLines(null, false, 3).join('\n')).toContain('3 quick questions');
+    expect(introLines(null, true, 2).join('\n')).toContain('2 quick questions');
+    expect(introLines(null, true, 2).join('\n')).toContain('referral is saved');
+    expect(introLines(null, false, 3).join('\n')).not.toContain('referral is saved');
+  });
+  it('question 2 invites any wording, with examples', () => {
+    expect(aboutQuestion('Ada Fabrics').join('\n')).toMatch(/Ada Fabrics.*\n?.*2\. What do you sell or do/s);
+    expect(aboutQuestion(null).join('\n')).toContain('your own way');
+  });
+});
+
+describe('the first win comes AFTER the questions, matched to where they came from', () => {
+  it('each link gets its own task, and a plain hello gets the "what do you forget most" choice', () => {
+    expect(firstWinLines('flyer', 'Ada', null).join('\n')).toContain('flyer Ankara gown 15k');
+    expect(firstWinLines('debt', 'Ada', null).join('\n')).toContain('owes me');
+    expect(firstWinLines('quiet', 'Ada', null).join('\n')).toContain('WIN BACK');
+    expect(firstWinLines('generic', 'Ada', null).join('\n')).toContain('What do you forget most');
+  });
+  it('shows back what they said they sell, and never names a shop "My Business"', () => {
+    expect(firstWinLines('generic', 'Ada Fabrics', 'Ankara and lace').join('\n')).toContain('*Ankara and lace* business');
+    expect(firstWinLines('generic', null, null).join('\n')).toContain("You're all set!");
   });
   it('the placeholder name is recognised', () => { expect(isUnnamed('My Business')).toBe(true); expect(isUnnamed('Ada Fabrics')).toBe(false); });
 });

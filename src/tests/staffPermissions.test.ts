@@ -231,7 +231,7 @@ describe('what staff CAN still do by typing', () => {
 // ═════════════════ 3. buttons ═════════════════
 const OWNER_ONLY_BUTTONS = [
   'BTN_EXPORT_PDF', 'BTN_CHASE_DEBT', 'WINBACK', 'QPAID:q1', 'QPM:q1:cash:100', 'QEXT:q1', 'QCAN:q1', 'MSA:p1:99999', 'PAY:starter_5k:monthly', 'PLANS', 'BOOST1', 'BOOST2', 'BUYV1', 'BUYV3',
-  'WITHDRAW', 'PAYOUT', 'THEME:luxury_boutique', 'ACTOK:tk1', 'ACTNO:tk1', 'ACTUNDO:tk1', 'DASHLINK', 'LOGO:ask', 'LOGOC:1', 'PAIN_OWE', 'PAIN_PROFIT', 'ONB_SKIP', 'REFY:b2', 'SOMETHING_NEW:1',
+  'WITHDRAW', 'PAYOUT', 'THEME:luxury_boutique', 'ACTOK:tk1', 'ACTNO:tk1', 'ACTUNDO:tk1', 'DASHLINK', 'LOGO:ask', 'LOGOC:1', 'PAIN_OWE', 'PAIN_PROFIT', 'ONB_SKIP', 'ONB_NSKIP', 'ONB_ASKIP', 'ONB_SRC:radio', 'REFY:b2', 'SOMETHING_NEW:1',
 ];
 describe('buttons: every callback is checked like its command', () => {
   it.each(OWNER_ONLY_BUTTONS)('%s is refused to staff and touches nothing', async (id) => {
