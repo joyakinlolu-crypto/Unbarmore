@@ -25,7 +25,9 @@ vi.hoisted(() => {
 
 import { startFakeApi, type FakeApi } from './helpers/fakeApi.js';
 import { pgAvailable, pgRpc, startScratchPg, type ScratchPg } from './helpers/pgScratch.js';
-import { processVideo } from '../workers/videoWorker.js';
+import { announceVideo, processVideo } from '../workers/videoWorker.js';
+import { getBusiness, getProduct } from '../db/supabase.js';
+import { isRecentVideo } from '../lib/videoFix.js';
 import { __resetLedgerProbe } from '../db/supabase.js';
 
 const port = (globalThis as { __PORT?: number }).__PORT!;
@@ -100,4 +102,31 @@ describe.skipIf(!want || !pgAvailable() || !hasFfmpeg)('video job end to end (re
     expect(await state(`${t.scope}:incl`)).toBe('charged'); expect(await counter(t.biz)).toBe(1);
     expect(api.sent.filter((m) => m.to === t.phone).length).toBe(0);
   }, 300_000);
+
+  it('a FREE REMAKE (owner fixed the name) that cannot be made on its last attempt: the first video stays valid, NOTHING is refunded, and the owner is told once', async () => {
+    if (realKey) return;
+    const t = await setup(1);
+    const row = api.tables.video_jobs!.find((r) => r.id === t.vid)!;
+    Object.assign(row, { status: 'queued', final_video_url: `${t.biz}/${t.vid}.mp4` });          // what fixLastVideo does: a delivered video put back in the queue
+    await pg.sql(`SELECT settle_scope('${t.scope}')`).catch(() => undefined);
+    const before = await state(`${t.scope}:incl`);
+    (t.job as unknown as { data: Record<string, unknown> }).data.redo = true;
+    await expect(processVideo(t.job)).rejects.toThrow();
+    expect(row.status).toBe('completed');                                                        // not "failed": the first video is still the owner's
+    expect(await state(`${t.scope}:incl`)).toBe(before); expect(await state(`${t.scope}:incl`)).not.toBe('refunded');
+    expect(await counter(t.biz)).toBe(1);                                                        // the charge for the first video was not given back
+    expect(api.sent.filter((m) => m.to === t.phone && /could not remake that video/.test(JSON.stringify(m.body))).length).toBe(1);
+    expect(api.sent.filter((m) => m.to === t.phone && /failed to render/.test(JSON.stringify(m.body))).length).toBe(0);
+  }, 300_000);
+
+  it('the delivered video carries a "Fix this video" button, and the owner is remembered as having just received a video', async () => {
+    const t = await setup(1);
+    const row = api.tables.video_jobs!.find((r) => r.id === t.vid)!;
+    await announceVideo({ videoId: t.vid, phone: t.phone, business: await getBusiness(t.biz), product: await getProduct(row.product_id as string), row, videoPath: `${t.biz}/${t.vid}.mp4`, bytes: 1_000_000 });
+    const msg = api.sent.find((m) => m.to === t.phone && m.body.type === 'interactive');
+    expect(msg, 'the video message is interactive (it has a button)').toBeTruthy();
+    expect(JSON.stringify(msg!.body)).toContain(`VFIX:${t.vid}`);
+    expect(JSON.stringify(msg!.body)).toMatch(/Fix this video/);
+    expect(await isRecentVideo(t.phone)).toBe(true);
+  }, 120_000);
 });

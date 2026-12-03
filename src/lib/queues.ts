@@ -39,4 +39,8 @@ export interface VideoJob {
   videoId: string;
   businessId: string;
   phone: string;
+  /** A free remake of a video that was already made and paid for (the owner fixed its name). Nothing is charged, and if it cannot be made the first video stays valid. */
+  redo?: boolean;
+  /** A few words the owner said about the product when fixing it; the script may use them and nothing else. */
+  about?: string | null;
 }

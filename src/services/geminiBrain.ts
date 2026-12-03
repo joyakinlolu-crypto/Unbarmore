@@ -324,6 +324,10 @@ export async function writeVideoScript(p: {
   voice?: 'english' | 'pidgin' | 'yoruba';
   /** ~10-second preview (trial / free plan). */
   mini?: boolean;
+  /** The first product photo, so the writer can SEE what the product is instead of guessing from its name. */
+  photo?: { data: Buffer; mimeType: string };
+  /** Words the owner said about the product (when fixing a video). The only source of facts besides the name and the photo. */
+  about?: string | null;
 }): Promise<VideoScript> {
   const mini = !!p.mini;
   const voice = p.voice ?? (p.pidgin ? 'pidgin' : 'english');
@@ -334,15 +338,17 @@ export async function writeVideoScript(p: {
     system:
       (mini
         ? `You write 8–10 second vertical video ads for Nigerian Instagram/WhatsApp Status sellers. The voiceover is ${MINI_VIDEO.words} words, no more: a 2-second hook, the product and price, then a closing call to action: "Message us on WhatsApp to order" (the phone number is shown on screen; never say any phone number, code or digits aloud). `
-        : 'You write 15–18 second vertical video ads for Nigerian Instagram/WhatsApp Status sellers. The voiceover is 28–32 words, no more (the voice speaks about two words a second). Hook in the first 2 seconds, one concrete benefit, price, a nudge to act now, then a closing call to action: "Message us on WhatsApp to order" (the phone number is shown on screen; never say any phone number, code or digits aloud). ') +
+        : 'You write 15–18 second vertical video ads for Nigerian Instagram/WhatsApp Status sellers. The voiceover is 28–32 words, no more (the voice speaks about two words a second). Hook in the first 2 seconds, the product, price, a nudge to act now, then a closing call to action: "Message us on WhatsApp to order" (the phone number is shown on screen; never say any phone number, code or digits aloud). ') +
       (voice === 'yoruba'
         ? 'LANGUAGE: write the voiceover AND the 3 captions in Yoruba with correct tone marks and diacritics (ẹ, ọ, ṣ, à, á…), Nigerian market-seller tone. Yoruba number words are easy to get wrong, so say the product name and the price in ENGLISH words inside the Yoruba sentence (e.g. "seventeen thousand five hundred naira"), never as digits and never in Yoruba number words. The call to action is the Yoruba for "Message us on WhatsApp to order". Set pidgin=false. '
         : '') +
-      'Never invent facts the owner did not give you: no customer counts ("500 happy customers"), no ratings, no "limited stock" or "few pieces left", no discounts, no delivery promises beyond the given delivery text. Natural Nigerian tone. Do not name any city or state unless the owner gave one in the delivery text. No hashtags. No emojis in voiceover. Numbers written as words a TTS voice reads well (e.g. "fifteen thousand naira").',
-    parts: [{
+      'WHAT THE PRODUCT IS: you know only its name, the price, and (when attached) its photo and the owner\'s own words in "about". NEVER guess what it is made of, what it is for or what it does: no "skincare", "healthy", "natural", "organic", "glowing skin", no health, beauty or cure claims, unless the owner wrote it in "about" or it is clearly readable on the product label in the photo. If the photo plainly shows what it is (a jar of honey, a bag of rice, a dress) you may name it plainly. If you cannot tell, say nothing about its use: talk about the name, the quality of the look, the price and how to order. A wrong guess makes the owner pay for a video they cannot post. '
+      + 'Never invent facts the owner did not give you: no customer counts ("500 happy customers"), no ratings, no "limited stock" or "few pieces left", no discounts, no delivery promises beyond the given delivery text. Natural Nigerian tone. Do not name any city or state unless the owner gave one in the delivery text. No hashtags. No emojis in voiceover. Numbers written as words a TTS voice reads well (e.g. "fifteen thousand naira").',
+    parts: [...(p.photo ? [{ inlineData: { mimeType: p.photo.mimeType, data: p.photo.data.toString('base64') } }] : []), {
       text: JSON.stringify({
         business: p.businessName,
         product: p.productName,
+        about: p.about ?? null,
         price_ngn: p.priceNgn,
         delivery: p.deliveryInfo,
         style: p.clearance ? '48-HOUR CLEARANCE FLASH SALE — strong urgency, ends in 48 hours' : 'standard product ad',
