@@ -91,3 +91,10 @@ Owner only. Send a **CSV or Excel (.xlsx)** file in WhatsApp: a column of names,
 ## Buyer's phone number, typed with the name
 
 When naming a buyer (the *Add buyer* button, `BUYER …`, or the numbered list), the owner can add the number: *Segun Obanla 08031234567*, *Ada (0803 123 4567)*, or one per buyer: *1 Ada 0803…, 2 Femi 0805…*. The number is saved on that customer so they can be messaged and followed up. A number already saved is never overwritten (the owner is told how to change it); a number with no name asks for the name. Only Nigerian mobile numbers are recognised, so quantities and prices are never read as phones. The "no customer name" receipt question now says the same.
+
+## Bring your products in (send a file)
+
+Same as customers, owner only: send a CSV or Excel file with a header row like **Product, Price, Cost, Quantity** (also: Item, Selling Price, Cost Price, Buying Price, SP, CP, Qty, Stock, In Stock; any order; prices like ₦15,000, 15000 or 15k). A file with price/cost/quantity columns is read as products, anything with names and phones as customers.
+- The preview says how many are new, how many are already on your list, and **how many would change** (the stock, cost or price in the file replaces what I have for those). Cost above price is flagged. Nothing is saved until you tap **Confirm**; **Undo** works for 10 minutes and puts every number back.
+- New products get their own order code (UNB-XXX). A product already on your list keeps its name and code; only the numbers in the file are set, and a blank cell leaves that number alone.
+- This only sets numbers: it is not counted as a sale or a purchase, so profit and cash figures do not change. Saved in chunks of 200; limit 2 MB and 3,000 rows per file.
