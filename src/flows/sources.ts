@@ -2,6 +2,7 @@ import { env } from '../config/env.js';
 import { db } from '../db/supabase.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { SOURCE_SUGGESTIONS, sourceLink, summariseSources } from '../lib/source.js';
+import { isPromoterTag, promoterLink, promoterPaste, promoterTag } from '../lib/promoter.js';
 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '0%');
 
@@ -71,5 +72,45 @@ export async function newShopsReply(phone: string, n = 15): Promise<Reply> {
   return reply(phone).text(
     `🆕 *Newest ${shops.length} shops*`, '', ...lines, '',
     profile ? '_Send *SOURCES* for the channel totals._' : '_What-they-sell and how-they-heard are not saved yet: run migration 030 in Supabase._',
+  );
+}
+
+/** ADMIN: PROMOTER <name>. That person's own tagged link and a ready-to-paste message. */
+export function promoterPackReply(phone: string, name: string): Reply {
+  const tag = promoterTag(name);
+  if (!tag) return reply(phone).text('I need a name with at least 2 letters, e.g. _PROMOTER Ada_.');
+  const link = promoterLink(env.WHATSAPP_DISPLAY_NUMBER, tag);
+  return reply(phone).text(
+    `📣 *Promoter pack for ${name.trim().slice(0, 40)}* (tag *${tag}*)`,
+    '',
+    '*1. Their link* (every shop that starts from it is counted for them):',
+    link,
+    '',
+    '*2. Message to paste on WhatsApp Status, in groups, or to a friend:*',
+    '',
+    promoterPaste(link),
+    '',
+    `_See results any time: send *PROMOTERS*. Same name again = same link._`,
+  );
+}
+
+/** ADMIN: PROMOTERS [days]. Who brought how many shops, and how many of those started using it or pay. Best first. */
+export async function promotersReply(phone: string, days = 30): Promise<Reply> {
+  const d = Math.min(365, Math.max(1, Math.round(days)));
+  const since = new Date(Date.now() - d * 86_400_000).toISOString();
+  const { data, error } = await db.from('businesses').select('id, signup_source, subscription_tier, referred_by_business_id, owner_phone').gte('created_at', since).like('signup_source', 'p-%').limit(20000);
+  if (error) return reply(phone).text('Sources are not set up yet. Run migration 017 in Supabase first.');
+  const shops = (data ?? []).filter((b) => isPromoterTag(b.signup_source as string) && !String(b.owner_phone).startsWith('2349000000'));
+  if (!shops.length) return reply(phone).text(`📣 No shop has come from a promoter link in the last ${d} days yet. Send *PROMOTER Ada* to make a link.`);
+  const { data: tx } = await db.from('transactions').select('business_id').in('business_id', shops.map((b) => b.id as string)).eq('status', 'confirmed').limit(50000);
+  const logged = new Set((tx ?? []).map((t) => t.business_id as string));
+  const stats = summariseSources(shops.map((b) => ({
+    source: b.signup_source as string, referred: false,
+    paid: ['starter_5k', 'growth_15k'].includes(b.subscription_tier as string), active: logged.has(b.id as string),
+  })));
+  return reply(phone).text(
+    `📣 *Promoters (last ${d} days)*`, '',
+    ...stats.map((s) => `*${s.source}*: ${s.signups} signed up · ${s.active} started using it · ${s.paid} paying`),
+    '', '_"Started using it" = at least one confirmed sale or expense. Paying shops are what to reward._',
   );
 }
