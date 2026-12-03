@@ -14,15 +14,16 @@ const store = vi.hoisted(() => ({
 vi.mock('../db/supabase.js', () => {
   const table = (name: 'customers' | 'products') => {
     const filters: ((r: any) => boolean)[] = [];
-    let op: 'select' | 'update' | 'delete' = 'select'; let patch: any = null;
+    let op: 'select' | 'update' | 'delete' | 'insert' = 'select'; let patch: any = null;
     const run = () => {
       const rows = store[name].filter((r) => filters.every((f) => f(r)));
       if (op === 'update') rows.forEach((r) => Object.assign(r, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined))));
       if (op === 'delete') store[name] = store[name].filter((r) => !rows.includes(r));
+      if (op === 'insert') { const made = (patch as any[]).map((p) => ({ id: `${name[0]}${++store.seq}`, name_key: String(p.name).trim().replace(/\s+/g, ' ').toLowerCase(), outstanding_debt_ngn: 0, debt_since: null, debt_due_date: null, ...p })); store[name].push(...made); return { data: made, error: null }; }
       return { data: rows, error: null };
     };
     const q: any = {
-      select: () => q, update: (p: any) => { op = 'update'; patch = p; return q; }, delete: () => { op = 'delete'; return q; },
+      select: () => q, insert: (rows: any[]) => { op = 'insert'; patch = rows; return q; }, update: (p: any) => { op = 'update'; patch = p; return q; }, delete: () => { op = 'delete'; return q; },
       eq: (c: string, v: any) => { filters.push((r) => r[c] === v); return q; },
       in: (c: string, vs: any[]) => { filters.push((r) => vs.includes(r[c])); return q; },
       single: () => Promise.resolve({ data: run().data[0] ?? null, error: null }),
