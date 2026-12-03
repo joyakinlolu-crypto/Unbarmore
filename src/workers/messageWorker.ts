@@ -44,7 +44,8 @@ import { addressReply, createQuote, payDetailsReply, quoteCancel, quoteExtend, q
 import { parseAddressCommand, parsePayDetailsCommand, parseQuoteCommand } from '../lib/quote.js';
 import { FLYER_HELP, FLYER_PER_DAY, aiPosterReply, colourNamed, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, isFlyerCaption, stripAiWord, wantsAiPoster, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
 import { parseCount } from '../lib/cashCount.js';
-import { remakeLastVideo, startVideo } from '../flows/video.js';
+import { askVideoFix, remakeLastVideo, startVideo, videoFixHook } from '../flows/video.js';
+import { isWaitingForFix, stopWaitingForFix } from '../lib/videoFix.js';
 import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { addBuyerFromText, startAddBuyer, useAsBuyers } from '../flows/buyers.js';
 import { parseBuyerSpec } from '../lib/buyerSpec.js';
@@ -245,6 +246,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
 
   // Images are debounced (3–5 product photos arrive as separate webhooks within milliseconds).
   if (msg.type === 'image' && msg.image) {
+    await stopWaitingForFix(phone);   // new photos mean a new video: a name typed next is for that one, not a fix
     await redis.set(`img_seen:${phone}`, String(Date.now()), 'EX', 90);   // when the last photo arrived (the next batch waits for a quiet moment)
     await redis.multi()
       .rpush(IMG_KEY(phone), JSON.stringify({ mediaId: msg.image.id, caption: msg.image.caption ?? '', mime: msg.image.mime_type }))
@@ -293,6 +295,8 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
       await setSession(phone, 'IDLE', {});
       session = { ...session, current_state: 'IDLE', pending_payload: {} };
     }
+    const fixed = await videoFixHook(actor, text, session.current_state);
+    if (fixed) return fixed;
     const stateful = await onState(actor, text, session);
     if (stateful) return stateful;
   }
@@ -303,6 +307,8 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
         .text(`🎙️ *Speak a full day's sales & expenses in one voice note* — that's Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo). On the free plan you can get a *Boost* for a few days (send *BOOST*).`, 'On the free plan, just type it: _"sold 2 lace 50k transfer"_')
         .button('PLANS', '⭐ See plans');
     }
+    // Waiting for the right product name to fix a video: a voice note cannot be turned into a name safely, so ask for it typed (not sent to the AI, which used to mistake it for a stock entry).
+    if (await isWaitingForFix(phone)) return reply(phone).text('🎙️ Please *type* the right product name (a few words), like _Premium honey 500ml_, and I will remake the video.');
     const audio = await downloadMedia(msg.audio.id);
     return runBrain(actor, { audio, sentAt: occurredAt(msg.timestamp), carried: carriedDate }, session);
   }
@@ -872,6 +878,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       if (a === 'more' || !a) return helpPicker(actor.phone);
       return helpTopicReply(actor, a);
     case 'VRES': return recordVideoResult(actor, a, b2);
+    case 'VFIX': return askVideoFix(actor);
     case 'MSA': return acceptMarginShield(actor, a!, Number(b2));
     case 'MSK': return reply(actor.phone).text('👍 Price unchanged. I\'ll keep watching your costs.');
     case 'BOOST1': case 'BOOST2': return startBoostPurchase(actor, kind as BoostPackId);

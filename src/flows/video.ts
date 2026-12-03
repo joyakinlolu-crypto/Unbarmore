@@ -11,6 +11,9 @@ import { ngn } from '../lib/money.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import type { Voice } from '../lib/videoCaption.js';
 import { env } from '../config/env.js';
+import { FIX_COMMAND, FIX_FREE_LIMIT, isRecentVideo, isWaitingForFix, parseFix, saysWrong, stopWaitingForFix, takeFreeFix, waitForFix } from '../lib/videoFix.js';
+import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
+import { can } from '../lib/permissions.js';
 
 type VideoRequest = { productName: string; priceNgn: number | null; deliveryInfo: string | null; rawPaths: string[]; clearance?: boolean; pidgin?: boolean; voice?: Voice };
 
@@ -199,4 +202,83 @@ export async function remakeLastVideo(actor: Actor, voice: Voice): Promise<Reply
     deliveryInfo: (last.delivery_info as string | null) === 'null' ? null : (last.delivery_info as string | null),
     rawPaths: last.raw_image_urls as string[], voice,
   });
+}
+
+// ═════════════════════════ FIX A VIDEO (free) ═════════════════════════
+
+const ASK_FIX = (phone: string) => reply(phone).text(
+  '✏️ *What is it really called?*',
+  'Send the right name, and a few words about it if you like. I remake the video, no photos needed, and it is free.',
+  '_e.g. "Premium honey 500ml, pure honey from Ado"_');
+
+/** The owner tapped "Fix this video" (or said FIX VIDEO with no name): ask for the right name; the next typed message is it. */
+export async function askVideoFix(actor: Actor): Promise<Reply> {
+  await waitForFix(actor.phone);
+  return ASK_FIX(actor.phone);
+}
+
+/**
+ * Remake the owner's latest video with the right product name (and what they said about it), from the photos already uploaded and cleaned.
+ * It re-uses the SAME paid video: nothing is charged, twice per video at most. If the remake cannot be made, the first video stays valid.
+ */
+export async function fixLastVideo(actor: Actor, fix: { name: string; about: string | null }): Promise<Reply> {
+  const b = actor.business;
+  const { data: last } = await db.from('video_jobs').select('id, product_id, status')
+    .eq('business_id', b.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (!last) return reply(actor.phone).text('I do not have a video of yours to fix yet. Send 2–5 product photos and I will make one.');
+  if (last.status === 'queued' || last.status === 'processing') return reply(actor.phone).text('⏳ Your video is still being made. When it arrives, tap *Fix this video* if anything is wrong.');
+  if (last.status !== 'completed') return reply(actor.phone).text('That video did not finish (and it did not count against you). Send the photos again and I will make it.');
+  const id = last.id as string;
+  const n = await takeFreeFix(id);
+  if (n === null) {
+    return reply(actor.phone).text(`I have already fixed that video ${FIX_FREE_LIMIT} times. To change it again, send the photos with the right name and price: that makes a new video, which counts like any other.`);
+  }
+
+  // The product: if it is the same one, keep it; if the name changed, rename it (it was named wrong), unless the owner already has a product with the new name.
+  const { data: product } = await db.from('products').select('id, name').eq('id', last.product_id).maybeSingle();
+  let productId = last.product_id as string;
+  if (!product || nameKeyOf(product.name as string) !== nameKeyOf(fix.name)) {
+    const { data: existing } = await db.from('products').select('id').eq('business_id', b.id).eq('name_key', nameKeyOf(fix.name)).maybeSingle();
+    if (existing) productId = existing.id as string;
+    else if (product) await db.from('products').update({ name: fix.name, updated_at: new Date().toISOString() }).eq('id', product.id);
+    else productId = (await upsertProduct(b.id, fix.name)).id;
+  }
+
+  // Back into the queue. Claimed with the status check, so a double tap remakes it once. created_at restarts so the 3-hour "stuck video" clean-up does not cancel (and refund) a remake that is rendering.
+  const claimed = await db.from('video_jobs').update({ status: 'queued', product_id: productId, error_message: null, created_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'completed').select('id');
+  if (!claimed.data?.length) return reply(actor.phone).text('⏳ That video is already being remade.');
+  await videoQueue.add('render', { videoId: id, businessId: b.id, phone: actor.phone, redo: true, about: fix.about } satisfies VideoJob, { jobId: `video-${id}-fix${n}` });
+  const ahead = await videoQueue.getJobCounts('waiting', 'active').then((c) => Math.max(0, (c.waiting ?? 0) + (c.active ?? 0) - 1)).catch(() => 0);
+  return reply(actor.phone).text(`🔧 Remaking your video as *${fix.name}*.`, '🆓 Free: no video used. Your first video stays yours until the new one arrives.', etaLine(ahead, Number(process.env.VIDEO_CONCURRENCY) || 1));
+}
+const nameKeyOf = (n: string) => n.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Typed words that mean "fix my video": FIX VIDEO [name], the right name after tapping Fix, or (for 30 minutes after a video arrives) "it is Premium Honey, not skin care".
+ * null when the message is not about that, so everything else carries on as before.
+ */
+export async function videoFixHook(actor: Actor, text: string, state: string): Promise<Reply | null> {
+  if (!can(actor, 'make_video')) return null;                                  // whoever may not make videos may not fix them
+  const t = text.trim();
+  const cmd = FIX_COMMAND.exec(t);
+  if (cmd) {
+    const fix = parseFix(t);
+    return fix ? fixLastVideo(actor, fix) : askVideoFix(actor);
+  }
+  if (state !== 'IDLE') return null;                                           // mid-way through something else (video details, a pending edit): a typed word belongs to that
+  if (await isWaitingForFix(actor.phone)) {
+    if (/^(?:never\s*mind|nevermind|cancel|stop|forget\s*it|leave\s*it|no\s*thanks?|it(?:'s|\s+is)\s+fine|ok(?:ay)?\s+(?:leave|never))\b/i.test(t)) { await stopWaitingForFix(actor.phone); return reply(actor.phone).text('👍 Okay, I left your video as it is.'); }
+    if (looksLikeLedgerEntry(t)) return null;                                  // a sale or expense typed meanwhile is a record, not a name
+    const fix = parseFix(t);
+    if (!fix) return reply(actor.phone).text('I could not use that as a name. Send just the product name (a few words), like _Premium honey 500ml_.');
+    await stopWaitingForFix(actor.phone);
+    return fixLastVideo(actor, fix);
+  }
+  if (await isRecentVideo(actor.phone)) {
+    const fix = parseFix(t, { requireIsPhrase: true });
+    if (fix) return fixLastVideo(actor, fix);
+    if (saysWrong(t)) return askVideoFix(actor);
+  }
+  return null;
 }

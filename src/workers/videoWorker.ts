@@ -19,6 +19,7 @@ import { writeVideoScript, type VideoScript } from '../services/geminiBrain.js';
 import { enhanceProductPhoto, type StudioTheme } from '../services/imageStudio.js';
 import { synthesizeVoiceover } from '../services/ttsService.js';
 import { reply } from '../services/whatsapp.js';
+import { noteVideoDelivered } from '../lib/videoFix.js';
 import { alertAdmin, noteGeminiError } from '../lib/alerts.js';
 
 const W = 1080;
@@ -276,7 +277,10 @@ export async function processVideo(job: Job<VideoJob>): Promise<void> {
     // Step 2 — script + Nigerian voiceover
     const price = Number(product.selling_price_ngn) || null;
     const shopPhone = displayPhone(business.sales_phone ?? business.owner_phone);
+    // The writer looks at the first photo (the cleaned one when there is one) so it describes what the product IS instead of guessing from its name.
+    const firstPhoto = await fs.readFile(localImages[0]!).then((data) => ({ data, mimeType: /\.png$/i.test(localImages[0]!) ? 'image/png' : 'image/jpeg' }), () => undefined);
     const script: VideoScript = await writeVideoScript({
+      photo: firstPhoto, about: job.data.about ?? null,
       businessName: business.name, productName: product.name, priceNgn: price, deliveryInfo: row.delivery_info as string | null,
       clearance: row.is_clearance as boolean, pidgin: row.voice_language === 'pidgin', voice: row.voice_language === 'yoruba' ? 'yoruba' : row.voice_language === 'pidgin' ? 'pidgin' : 'english', mini,
     });
@@ -313,7 +317,11 @@ export async function processVideo(job: Job<VideoJob>): Promise<void> {
     void alertAdmin('video', `Video ${final ? 'FAILED (gave up)' : 'failed (will retry)'}: ${product.name} · ${business.name} (…${phone.slice(-4)})`,
       String(err).split('\n')[0] ?? '', { key: `${videoId}:${job.attemptsMade}`, cooldownS: 3600 });
     void noteGeminiError('video', err);
-    if (final) await failVideoForGood({ videoId, businessId, phone, productName: product.name, creditFunded: row.credit_funded === true });
+    if (final && job.data.redo) {
+      // A free remake that could not be made: the first video was already delivered and paid for, so it stays valid, nothing is refunded, and the owner is told.
+      await db.from('video_jobs').update({ status: 'completed', error_message: null }).eq('id', videoId);
+      await sendReplySafely(reply(phone).text('😓 I could not remake that video just now. Your first video is still fine to post.', 'Try *FIX VIDEO* again in a few minutes.'), phone, `video-fix-failed:${videoId}`);
+    } else if (final) await failVideoForGood({ videoId, businessId, phone, productName: product.name, creditFunded: row.credit_funded === true });
     throw err;
   } finally {
     await fs.rm(workDir, { recursive: true, force: true });
@@ -356,7 +364,9 @@ export async function announceVideo(a: { videoId: string; phone: string; busines
       ...(a.bytes !== null ? [`_(${(a.bytes / 1024 / 1024).toFixed(1)}MB — light on data)_`] : []),
       ...(row.voice_language === 'en-NG' ? ['', '🗣️ Want a Yoruba or Pidgin voice? Reply *YORUBA VIDEO* or *PIDGIN VIDEO*.'] : []),
       ...(mini ? ['', '🎞️ This is a ~10-second preview. Starter makes full 15–18 second HD ads.'] : []),
-    );
+      '', '✏️ Something wrong on it (the name, what it says)? Tap *Fix this video*. Fixing it is free.',
+    ).button(`VFIX:${videoId}`, '✏️ Fix this video');
+  await noteVideoDelivered(phone, videoId);
   if (!(await sendReplySafely(r, phone, `video-done:${videoId}`))) {
     void alertAdmin('video', `Video made but the message could not be delivered: ${product.name} · ${business.name} (…${phone.slice(-4)})`, 'The video is saved and settled; it was NOT re-rendered.', { key: `delivery:${videoId}`, cooldownS: 86_400 });
   }
