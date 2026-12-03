@@ -110,3 +110,6 @@ Overview now leads with Today, then who owes you, then a slim "got back for you"
 
 ## Web fix: Money filter buttons
 The All / Sales / Expenses / Restock / Repayments buttons had labels and codes swapped (showed "sale", "debt_repayment" and linked to an unknown type, so tapping did nothing). Fixed; test pins labels, links and highlight.
+
+## Web: Customers tab upgrade
+Money → Customers: search by name or phone; filter buttons Everyone / Owing you / Gone quiet (30+ days, same rule as WIN BACK) with counts; owing sorted by biggest debt, quiet by biggest past spender; per-person WhatsApp button now opens a message that fits (debt reminder / win-back / thank-you); "Add phone number" for people without one; "get messages for all" buttons (CHASE / WIN BACK); "Download all customers (CSV)" (`/api/customers/export`, login required, Excel-safe, formula-injection guard). No DB change. Files: `web/src/lib/customers.ts`, `web/src/lib/csv.ts`, `web/src/app/api/customers/export/route.ts`.
