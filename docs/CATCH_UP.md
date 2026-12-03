@@ -104,3 +104,6 @@ Read-only products view in the web app: money sitting in stock (at cost), out of
 
 ## Web: logo + tappable records
 Logo (same file as the app icons) now shows in the app header and on the login page. Each record under Money → Transactions opens on tap (native details element, no JS): what, type, date, customer, total, paid, still owed, plus Receipt, "Get payment reminders" (sends CHASE) and "Something wrong? Tell me" (opens WhatsApp). No DB change.
+
+## Web: UX pass 1
+Overview now leads with Today, then who owes you, then a slim "got back for you" strip (hidden until there is something to show; the big empty hero is gone). A floating green "Log" button on every page opens the bot. Loading skeleton while pages fetch (`(app)/loading.tsx`). Bigger tap targets (Remind, filter chips). No DB change.

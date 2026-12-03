@@ -1,3 +1,4 @@
+import { MessageCircle } from 'lucide-react';
 import InstallBanner from '@/components/InstallBanner';
 import Nav from '@/components/Nav';
 import { requireSession } from '@/lib/auth';
@@ -20,7 +21,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const daysLeft = endIso ? Math.ceil((new Date(endIso).getTime() - Date.now()) / 86_400_000) : null;
   const showLeft = daysLeft !== null && daysLeft >= 0 && daysLeft <= 14;
   return (
-    <div className="mx-auto min-h-dvh max-w-2xl pb-20">
+    <div className="mx-auto min-h-dvh max-w-2xl pb-28">
       {session.viewingAs && (
         <form action={exitViewAs.bind(null, business.id)} className="sticky top-0 z-30 flex items-center justify-between gap-3 bg-amber-400 px-4 py-2 text-sm font-semibold text-amber-950">
           <span>👁 Admin view: this is {business.name} as its owner sees it. Read-only.</span>
@@ -41,6 +42,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </header>
       <InstallBanner />
       {children}
+      <a href={`https://wa.me/${botNumber()}?text=${encodeURIComponent('Hi')}`} target="_blank" rel="noopener" aria-label="Log a sale or expense on WhatsApp"
+        className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-20 flex h-14 items-center gap-2 rounded-full bg-[#25D366] px-5 text-sm font-bold text-white shadow-lg shadow-emerald-900/25 active:scale-95">
+        <MessageCircle size={20} aria-hidden /> Log
+      </a>
       <Nav />
     </div>
   );

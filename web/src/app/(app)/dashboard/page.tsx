@@ -54,16 +54,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   return (
     <main className="space-y-4 p-3">
-      <section className="rounded-3xl bg-gradient-to-br from-royal to-accent p-5 text-white">
-        <p className="text-sm text-blue-100">Money Unbarmore got back for you</p>
-        {recovered > 0
-          ? <>
-              <p className="mt-1 text-4xl font-extrabold tracking-tight">{ngn(recovered)}</p>
-              <p className="mt-1 text-xs text-blue-100">{[collectedEver > 0 ? `${ngn(collectedEver)} collected from customers` : '', protectedMargin > 0 ? `${ngn(protectedMargin)} margin protected` : ''].filter(Boolean).join(' + ')}</p>
-            </>
-          : <p className="mt-2 text-base font-medium leading-snug">Chase your first debt and every naira you get back shows up here.</p>}
-      </section>
-
       {steps.length > 0 && stepsDone < steps.length && (
         <section className="rounded-3xl border border-royal/20 bg-blue-50 p-4" aria-label="Getting started">
           <h2 className="font-semibold text-royal">Getting started: {stepsDone} of {steps.length} done</h2>
@@ -82,6 +72,24 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </section>
       )}
 
+      <section className="rounded-3xl border border-slate-100 p-4 shadow-sm" aria-label="Today">
+        <h2 className="mb-3 font-semibold">Today</h2>
+        {todayCount > 0 ? (
+          <>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div><p className="text-xs text-slate-500">Money in</p><p className="text-lg font-bold text-profit">{ngn(todayIn)}</p></div>
+              <div><p className="text-xs text-slate-500">Money out</p><p className="text-lg font-bold text-alert">{ngn(todayOut)}</p></div>
+              <div><p className="text-xs text-slate-500">Cash left</p><p className={`text-lg font-bold ${todayIn - todayOut >= 0 ? 'text-profit' : 'text-alert'}`}>{ngn(todayIn - todayOut)}</p></div>
+            </div>
+            <p className="mt-2 text-center text-xs text-slate-500">
+              {tv.stockBought > 0 ? `Includes ${ngn(tv.stockBought)} stock bought. ` : ''}{tv.basis === 'true' ? 'Profit' : 'Sales minus spending'}: <b className={tv.profit >= 0 ? 'text-profit' : 'text-alert'}>{profitPhrase(tv)}</b>{tv.basis === 'true' && tv.stockBought > 0 ? ' (stock counts as a cost once sold)' : ''}
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-slate-500">Nothing logged yet today. Sold something? A quick voice note is enough.</p>
+        )}
+      </section>
+
       {topDebtors.length > 0 && (
         <section className="rounded-3xl border border-alert/20 bg-rose-50 p-4" aria-label="Money owed to you">
           <p className="text-sm text-slate-600">Customers owe you</p>
@@ -95,8 +103,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <li key={d.name} className="flex items-center justify-between gap-3 py-2 text-sm">
                   <span className="min-w-0 truncate">{d.name}<b className="ml-2">{ngn(amt)}</b></span>
                   {link
-                    ? <a href={waLink(link, msg)} target="_blank" rel="noopener" aria-label={`Remind ${d.name} on WhatsApp`} className="shrink-0 rounded-full bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white">Remind</a>
-                    : <a href={waLink(bot, `${d.name}'s number is `)} target="_blank" rel="noopener" className="shrink-0 text-xs font-semibold text-royal underline">Add number</a>}
+                    ? <a href={waLink(link, msg)} target="_blank" rel="noopener" aria-label={`Remind ${d.name} on WhatsApp`} className="inline-flex min-h-10 shrink-0 items-center rounded-full bg-[#25D366] px-4 text-xs font-semibold text-white">Remind</a>
+                    : <a href={waLink(bot, `${d.name}'s number is `)} target="_blank" rel="noopener" className="inline-flex min-h-10 shrink-0 items-center text-xs font-semibold text-royal underline">Add number</a>}
                 </li>
               );
             })}
@@ -105,26 +113,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </section>
       )}
 
-      <PushPrompt />
+      {recovered > 0 && (
+        <section className="flex items-center gap-3 rounded-2xl bg-gradient-to-br from-royal to-accent px-4 py-3 text-white" aria-label="Money recovered">
+          <span className="text-2xl" aria-hidden>💪</span>
+          <div className="min-w-0">
+            <p className="text-lg font-extrabold leading-tight">{ngn(recovered)} <span className="text-sm font-medium text-blue-100">got back for you</span></p>
+            <p className="truncate text-xs text-blue-100">{[collectedEver > 0 ? `${ngn(collectedEver)} collected from customers` : '', protectedMargin > 0 ? `${ngn(protectedMargin)} margin protected` : ''].filter(Boolean).join(' + ')}</p>
+          </div>
+        </section>
+      )}
 
-      <section className="rounded-3xl border border-slate-100 p-4 shadow-sm" aria-label="Today">
-        <h2 className="mb-3 font-semibold">Today</h2>
-        {todayCount > 0 ? (
-          <>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div><p className="text-xs text-slate-500">Money in</p><p className="font-bold text-profit">{ngn(todayIn)}</p></div>
-              <div><p className="text-xs text-slate-500">Money out</p><p className="font-bold text-alert">{ngn(todayOut)}</p></div>
-              <div><p className="text-xs text-slate-500">Cash left</p><p className={`font-bold ${todayIn - todayOut >= 0 ? 'text-profit' : 'text-alert'}`}>{ngn(todayIn - todayOut)}</p></div>
-            </div>
-            <p className="mt-2 text-center text-xs text-slate-500">
-              {tv.stockBought > 0 ? `Includes ${ngn(tv.stockBought)} stock bought. ` : ''}{tv.basis === 'true' ? 'Profit' : 'Sales minus spending'}: <b className={tv.profit >= 0 ? 'text-profit' : 'text-alert'}>{profitPhrase(tv)}</b>{tv.basis === 'true' && tv.stockBought > 0 ? ' (stock counts as a cost once sold)' : ''}
-            </p>
-          </>
-        ) : (
-          <p className="text-sm text-slate-500">Nothing logged yet today. Sold something? A quick voice note is enough.</p>
-        )}
-        <a href={waLink(bot, 'Hi')} className="mt-3 flex items-center justify-center rounded-xl bg-mist py-2.5 text-sm font-semibold text-royal">Log a sale on WhatsApp</a>
-      </section>
+      <PushPrompt />
 
       <section className="grid grid-cols-2 gap-3" aria-label="This month">
         <Kpi label="Sales this month" value={ngn(revenue)} />
