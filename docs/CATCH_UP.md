@@ -80,3 +80,10 @@ Safety: staff are refused; only this shop's confirmed entries; names that start 
 ## Receipt with no customer name: ask first
 
 Tapping *Customer Receipt* on a sale with no buyer name no longer makes the receipt straight away. It says "This receipt has no customer name", with **👤 Add buyer** and **🧾 Receipt anyway**. Nothing is made and no receipt allowance is used until the owner chooses. "Send all" is unchanged (it already says how many have no name, and it counts as the owner's choice).
+## Bring your customers in (send a file)
+
+Owner only. Send a **CSV or Excel (.xlsx)** file in WhatsApp: a column of names, and a column of phone numbers if you have them (headers like Name, Customer Name, Full Name, Phone, Mobile, WhatsApp, or first name + surname, or no header at all). I show what I read (new / already on your list / with phone / skipped / unreadable phones) and nothing is saved until you tap **Add**. **Undo** works for 10 minutes. Nobody is messaged and no money figure changes.
+- People already on your list are never duplicated or renamed; a phone number in the file is added or updated for them (Undo restores the old one).
+- Limits: 2 MB, 3,000 rows per file. Bigger lists: send in parts. An old `.xls` file or a product list gets a plain explanation.
+- Saved in chunks of 200, so a big file does not time out.
+- Not built yet: products, debts from a file, and reading a photo of a notebook page.

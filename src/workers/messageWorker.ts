@@ -49,6 +49,7 @@ import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { addBuyerFromText, startAddBuyer, useAsBuyers } from '../flows/buyers.js';
 import { parseBuyerSpec } from '../lib/buyerSpec.js';
 import { balanceMenu, BALANCE_ASK, clarifyAnswer, FOLLOW_UP_ASK, followUpMenu } from '../flows/clarify.js';
+import { importFileReply, isSheetDocument } from '../flows/importFile.js';
 import { exportReply } from '../flows/exportData.js';
 import { changeDateFromText, startChangeDate } from '../flows/dateChange.js';
 import { dateHint, FUTURE_TEXT, parseDateSpec, splitDate, TOO_OLD_TEXT } from '../lib/dateSpec.js';
@@ -305,6 +306,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     await imageBatchQueue.add('unsupported', { phone }, { delay: 7000, deduplication: { id: `unsupp:${phone}`, ttl: 7000 } });
     return null;
   }
+  if (msg.type === 'document' && msg.document && isSheetDocument(msg.document)) return importFileReply(actor, redis, msg.document, downloadMedia);
   if (msg.type === 'video' || msg.type === 'document' || msg.type === 'sticker') {
     return reply(phone).text('I can\'t open that kind of file yet. Send product *photos*, a voice note, or type it: _"sold 3 Ankara 45k cash"_');
   }

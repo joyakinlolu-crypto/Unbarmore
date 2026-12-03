@@ -169,12 +169,78 @@ export async function proposeClients(actor: Actor, kv: KV, raw: Parameters<typeo
     .button(`ACTNO:${tk}`, '✖ Cancel');
 }
 
+/** A customer list read from a file: same preview-and-confirm as typing names, but a summary instead of every line. */
+export async function proposeImport(actor: Actor, kv: KV, items: ClientItem[], note: { file: string; rows: number; noName: number; badPhone: number }): Promise<Reply> {
+  if (!can(actor, 'record_clients')) return ownerOnlyReply(actor, 'record_clients');
+  const clean = cleanClients(items.map((i) => ({ name: i.name, phone: i.phone ?? undefined })));
+  if (!clean.length) return reply(actor.phone).text('I could not find any customer names in that file.', 'It needs a column with names (and, if you have them, a column with phone numbers).');
+  const have = new Set<string>();
+  for (const part of chunks(clean)) {
+    const { data } = await db.from('customers').select('name_key').eq('business_id', actor.business.id).in('name_key', part.map((i) => nameKey(i.name)));
+    for (const c of data ?? []) have.add(c.name_key as string);
+  }
+  const tk = token();
+  await kv.set(key(actor.phone, tk), JSON.stringify({ kind: 'clients', businessId: actor.business.id, items: clean } satisfies Pending), 'EX', PENDING_TTL_S);
+  const fresh = clean.filter((i) => !have.has(nameKey(i.name))).length;
+  const withPhone = clean.filter((i) => i.phone).length;
+  const merged = note.rows - note.noName - clean.length;
+  const r = reply(actor.phone)
+    .text(`📥 *I read ${clean.length} customer${clean.length === 1 ? '' : 's'} from ${note.file.slice(0, 40)}*`,
+      `• ${fresh} new`, `• ${clean.length - fresh} already on your list (nothing changes for them except a missing phone number)`, `• ${withPhone} with a phone number`,
+      ...(note.noName ? [`• ${note.noName} row${note.noName === 1 ? '' : 's'} skipped (no name)`] : []),
+      ...(note.badPhone ? [`• ${note.badPhone} phone number${note.badPhone === 1 ? '' : 's'} I could not read (those people are added without one)`] : []),
+      ...(merged > 0 ? [`• ${merged} repeated name${merged === 1 ? '' : 's'} joined into one`] : []),
+      '', `For example: ${clean.slice(0, 4).map((i) => i.name).join(', ')}${clean.length > 4 ? '…' : ''}`, '',
+      'This only fills your customer list. It does not change any money figures and nobody is messaged.');
+  return r.button(`ACTOK:${tk}`, (fresh ? `✅ Add ${fresh} new` : '✅ Update phones')).button(`ACTNO:${tk}`, '✖ Cancel');
+}
+
 // ═════════════════════════ CONFIRM / CANCEL / UNDO ═════════════════════════
 
 type Undo =
   | { kind: 'debts'; rows: { id: string; added: number; prevSince: string | null; prevDue: string | null }[] }
   | { kind: 'products'; rows: { id: string; created: boolean; prev: { stock: number; cost: number; price: number } }[] }
   | { kind: 'clients'; rows: { id: string; created: boolean; prevPhone: string | null }[] };
+
+const CHUNK = 200;
+const chunks = <T,>(a: T[], n = CHUNK): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_v, i) => a.slice(i * n, (i + 1) * n));
+
+/**
+ * Save a customer list in chunks (a file can hold thousands, so one-by-one would time out).
+ * Someone already on the list is never duplicated or renamed; a phone number given for them is added or updated, and what it was before is remembered for Undo.
+ */
+async function applyClients(businessId: string, items: ClientItem[], undoRows: { id: string; created: boolean; prevPhone: string | null }[]) {
+  const stats = { created: 0, existing: 0, phones: 0 };
+  for (const part of chunks(items)) {
+    const { data } = await db.from('customers').select('id, name_key, phone_number').eq('business_id', businessId).in('name_key', part.map((i) => nameKey(i.name)));
+    const have = new Map((data ?? []).map((c) => [c.name_key as string, c as { id: string; phone_number: string | null }]));
+    const fresh = part.filter((i) => !have.has(nameKey(i.name)));
+    if (fresh.length) {
+      const ins = await db.from('customers').insert(fresh.map((i) => ({ business_id: businessId, name: normName(i.name), phone_number: i.phone }))).select('id, name_key');
+      if (!ins.error && ins.data) {
+        for (const c of ins.data) undoRows.push({ id: c.id as string, created: true, prevPhone: null });
+        stats.created += ins.data.length;
+      } else {
+        for (const i of fresh) {                                           // somebody was added at the same moment: save one at a time instead
+          const id = await upsertCustomer(businessId, i.name);
+          if (i.phone) await db.from('customers').update({ phone_number: i.phone }).eq('id', id).eq('business_id', businessId);
+          undoRows.push({ id, created: true, prevPhone: null }); stats.created++;
+        }
+      }
+    }
+    for (const i of part) {
+      const ex = have.get(nameKey(i.name)); if (!ex) continue;
+      stats.existing++;
+      const prevPhone = ex.phone_number ?? null;                         // read BEFORE it is overwritten
+      if (i.phone && i.phone !== prevPhone) {
+        await db.from('customers').update({ phone_number: i.phone }).eq('id', ex.id).eq('business_id', businessId);
+        stats.phones++;
+      }
+      undoRows.push({ id: ex.id, created: false, prevPhone });
+    }
+  }
+  return stats;
+}
 
 export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<Reply> {
   if (!can(actor, 'confirm_record_action')) return ownerOnlyReply(actor, 'confirm_record_action');   // owner only: checked before anything is read or written
@@ -207,16 +273,13 @@ export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<R
 
   if (p.kind === 'clients') {
     const undo: Undo = { kind: 'clients', rows: [] };
-    for (const c of p.items) {
-      const { data: ex } = await db.from('customers').select('id, phone_number').eq('business_id', actor.business.id).eq('name_key', nameKey(c.name)).maybeSingle();
-      const prevPhone = (ex?.phone_number as string | null) ?? null; // read BEFORE we overwrite it
-      const id = ex?.id ?? (await upsertCustomer(actor.business.id, c.name));
-      if (c.phone) await db.from('customers').update({ phone_number: c.phone }).eq('id', id).eq('business_id', actor.business.id);
-      undo.rows.push({ id: id as string, created: !ex, prevPhone });
-    }
+    const stats = await applyClients(actor.business.id, p.items, undo.rows);
     await kv.set(undoKey(actor.phone, undoToken), JSON.stringify(undo), 'EX', UNDO_TTL_S);
+    const n = p.items.length;
     return reply(actor.phone)
-      .text(`✅ ${p.items.length} ${p.items.length === 1 ? 'customer' : 'customers'} on your list.`, '', 'Say *MY CLIENTS* to see them, or *WIN BACK* when some go quiet.')
+      .text(n > MAX_RECORD_LINES
+        ? `✅ *${stats.created} new ${stats.created === 1 ? 'customer' : 'customers'} added.*${stats.existing ? ` ${stats.existing} already on your list${stats.phones ? ` (${stats.phones} got a phone number)` : ''}.` : ''}`
+        : `✅ ${n} ${n === 1 ? 'customer' : 'customers'} on your list.`, '', 'Say *MY CLIENTS* to see them, or *WIN BACK* when some go quiet.')
       .button(`ACTUNDO:${undoToken}`, '↩️ Undo');
   }
 
@@ -259,10 +322,16 @@ export async function undoAction(actor: Actor, kv: KV, tk: string): Promise<Repl
     return reply(actor.phone).text('↩️ Done. Those debts are removed.');
   }
   if (u.kind === 'clients') {
-    for (const r of u.rows) {
-      if (r.created) { const del = await db.from('customers').delete().eq('id', r.id).eq('business_id', actor.business.id); if (!del.error) continue; }
-      await db.from('customers').update({ phone_number: r.prevPhone }).eq('id', r.id).eq('business_id', actor.business.id);
+    const made = u.rows.filter((r) => r.created);
+    for (const part of chunks(made)) {
+      const del = await db.from('customers').delete().eq('business_id', actor.business.id).in('id', part.map((r) => r.id));
+      if (!del.error) continue;
+      for (const r of part) {                                              // one of them is already used by a sale: delete the rest, keep that one
+        const one = await db.from('customers').delete().eq('id', r.id).eq('business_id', actor.business.id);
+        if (one.error) await db.from('customers').update({ phone_number: r.prevPhone }).eq('id', r.id).eq('business_id', actor.business.id);
+      }
     }
+    for (const r of u.rows.filter((x) => !x.created)) await db.from('customers').update({ phone_number: r.prevPhone }).eq('id', r.id).eq('business_id', actor.business.id);
     return reply(actor.phone).text('↩️ Done. Your customer list is back as it was.');
   }
   for (const r of u.rows) {
