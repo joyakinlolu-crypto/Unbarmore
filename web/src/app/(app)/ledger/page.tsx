@@ -4,6 +4,7 @@ import { requireSession } from '@/lib/auth';
 import { ngn, waLink, waNumber, watDate } from '@/lib/format';
 import { db } from '@/lib/supabase';
 import { botNumber } from '@/lib/whatsapp';
+import { asFilter, countOf, customerRows, pick, type CustomerFilter } from '@/lib/customers';
 import { marginPct, sortStock, stockState, stockSummary, type StockRow } from '@/lib/stock';
 
 export const metadata = { title: 'Money' };
@@ -18,7 +19,7 @@ interface Row {
   balance_due_ngn: string; payment_method: string | null; transaction_date: string; receipt_pdf_url: string | null; customers: { name: string } | null;
 }
 
-export default async function Ledger({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; type?: string; page?: string }> }) {
+export default async function Ledger({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; type?: string; page?: string; filter?: string }> }) {
   const { business: b } = await requireSession();
   const sp = await searchParams;
   const debtorsTab = sp.tab === 'debtors';
@@ -45,7 +46,7 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
       <a href={`/api/export?month=${month}`} className="flex items-center justify-center gap-2 rounded-xl bg-royal py-3 text-sm font-semibold text-white">
         <FileText size={16} /> Download this month’s statement (PDF)
       </a>
-      {stockTab ? await Stock(b.id) : customersTab ? await Customers(b.id, b.name) : debtorsTab ? await Debtors(b.id, b.name) : await Transactions(b.id, { q, type, page, qs })}
+      {stockTab ? await Stock(b.id) : customersTab ? await Customers(b.id, b.name, { q, filter: asFilter(sp.filter) }) : debtorsTab ? await Debtors(b.id, b.name) : await Transactions(b.id, { q, type, page, qs })}
     </main>
   );
 }
@@ -165,48 +166,71 @@ async function Debtors(bid: string, bizName: string) {
   );
 }
 
-async function Customers(bid: string, bizName: string) {
+async function Customers(bid: string, bizName: string, o: { q: string; filter: CustomerFilter }) {
   const [cs, tx] = await Promise.all([
-    db.from('customers').select('id, name, phone_number, total_spent_ngn, outstanding_debt_ngn').eq('business_id', bid).order('total_spent_ngn', { ascending: false }).limit(300),
-    db.from('transactions').select('customer_id, transaction_date').eq('business_id', bid).eq('tx_type', 'sale').eq('status', 'confirmed').not('customer_id', 'is', null).order('transaction_date', { ascending: false }).limit(5000),
+    db.from('customers').select('id, name, phone_number, total_spent_ngn, outstanding_debt_ngn').eq('business_id', bid).order('total_spent_ngn', { ascending: false }).limit(1000),
+    db.from('transactions').select('customer_id, transaction_date').eq('business_id', bid).eq('tx_type', 'sale').eq('status', 'confirmed').not('customer_id', 'is', null).order('transaction_date', { ascending: false }).limit(10000),
   ]);
   const last = new Map<string, string>();
   for (const t of tx.data ?? []) if (!last.has(t.customer_id as string)) last.set(t.customer_id as string, t.transaction_date as string);
-  const list = cs.data ?? [];
+  const all = customerRows((cs.data ?? []).map((c) => ({
+    id: c.id as string, name: c.name as string, phone_number: (c.phone_number as string | null) ?? null,
+    total_spent_ngn: Number(c.total_spent_ngn), outstanding_debt_ngn: Number(c.outstanding_debt_ngn),
+  })), last);
+  const n = countOf(all);
+  const list = pick(all, o.filter, o.q);
   const bot = botNumber();
-  const daysAgo = (iso?: string) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000) : null);
-  const quiet = list.filter((c) => { const d = daysAgo(last.get(c.id as string)); return d !== null && d >= 30; }).length;
+  const href = (filter: CustomerFilter) => `/ledger?${new URLSearchParams({ tab: 'customers', ...(filter !== 'all' ? { filter } : {}), ...(o.q ? { q: o.q } : {}) })}`;
 
-  if (!list.length) {
+  if (!all.length) {
     return (
       <div className="space-y-3 py-8 text-center">
-        <p className="text-slate-500">No customers on your list yet. Name the buyer when you log a sale, or send me a list on WhatsApp.</p>
+        <p className="text-slate-500">No customers on your list yet. Name the buyer when you log a sale, or send me your customer list (Excel or CSV) on WhatsApp.</p>
         <a href={waLink(bot, 'add my customers: Femi 08031234567, Kalu 08051234567')} target="_blank" rel="noopener" className="inline-block rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-white">Add customers on WhatsApp</a>
       </div>
     );
   }
+  const chips: [CustomerFilter, string, number][] = [['all', 'Everyone', n.all], ['owing', 'Owing you', n.owing], ['quiet', 'Gone quiet', n.quiet]];
   return (
     <>
-      <p className="text-sm text-slate-500">{list.length} customer{list.length > 1 ? 's' : ''}{quiet > 0 && <> · <b className="text-alert">{quiet} gone quiet (30+ days)</b></>}</p>
-      {quiet > 0 && <a href={waLink(bot, 'WIN BACK')} target="_blank" rel="noopener" className="flex items-center justify-center rounded-xl bg-[#25D366] py-2.5 text-sm font-semibold text-white">Get win-back messages on WhatsApp</a>}
-      <ul className="space-y-2">
-        {list.map((c) => {
-          const d = daysAgo(last.get(c.id as string));
-          const gone = d !== null && d >= 30;
-          const first = String(c.name).split(' ')[0];
-          const msg = gone ? `Hello ${first}, it's been a while! 🙏 We miss you at ${bizName}. Come see what's new, or just reply to this message.` : `Hello ${first}, thank you for shopping with ${bizName}! 🙏 We really appreciate you.`;
-          return (
-            <li key={c.id as string} className="flex items-center gap-3 rounded-2xl border border-slate-100 p-3">
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{c.name as string}{gone && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">QUIET {d}d</span>}</p>
-                <p className="text-xs text-slate-500">{ngn(Number(c.total_spent_ngn))} spent · {d === null ? 'no purchase yet' : d < 1 ? 'bought today' : `last bought ${d} day${d === 1 ? '' : 's'} ago`}{Number(c.outstanding_debt_ngn) > 0 && <> · <span className="text-alert">owes {ngn(Number(c.outstanding_debt_ngn))}</span></>}</p>
-              </div>
-              <a href={waLink(waNumber(c.phone_number as string | null), msg)} target="_blank" rel="noopener" aria-label={`Message ${c.name} on WhatsApp`} className="grid h-10 w-10 place-items-center rounded-full bg-[#25D366] text-white"><MessageCircle size={18} /></a>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="text-center text-xs text-slate-400">The green button opens WhatsApp with a message ready. No number saved? WhatsApp lets you pick the contact.</p>
+      <form action="/ledger" className="relative">
+        <Search size={16} className="absolute left-3.5 top-3.5 text-slate-400" />
+        <input name="q" defaultValue={o.q} placeholder="Search name or phone number" className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-3 text-base outline-none focus:border-accent" />
+        <input type="hidden" name="tab" value="customers" />
+        {o.filter !== 'all' && <input type="hidden" name="filter" value={o.filter} />}
+      </form>
+      <div className="no-scrollbar flex gap-2 overflow-x-auto text-sm">
+        {chips.map(([f, label, count]) => (
+          <Link key={f} href={href(f)} className={`shrink-0 rounded-full border px-4 py-2.5 ${o.filter === f ? 'border-royal bg-royal text-white' : 'border-slate-200 text-slate-600'}`}>{label} · {count}</Link>
+        ))}
+      </div>
+      {o.filter === 'quiet' && n.quiet > 0 && <a href={waLink(bot, 'WIN BACK')} target="_blank" rel="noopener" className="flex items-center justify-center rounded-xl bg-[#25D366] py-3 text-sm font-semibold text-white">Get win-back messages for all {n.quiet} on WhatsApp</a>}
+      {o.filter === 'owing' && n.owing > 0 && <a href={waLink(bot, 'CHASE')} target="_blank" rel="noopener" className="flex items-center justify-center rounded-xl bg-[#25D366] py-3 text-sm font-semibold text-white">Get payment reminders for all {n.owing} on WhatsApp</a>}
+
+      {list.length === 0 ? <p className="py-10 text-center text-sm text-slate-400">{o.q ? 'Nobody matches that search.' : o.filter === 'owing' ? 'Nobody owes you. 🎉' : o.filter === 'quiet' ? 'Nobody has gone quiet. 🎉' : 'No customers yet.'}</p> : (
+        <ul className="space-y-2">
+          {list.map((c) => {
+            const first = c.name.split(' ')[0];
+            const msg = c.owing
+              ? `Hello ${first}, this is ${bizName}. A small reminder about your balance of ${ngn(c.outstanding_debt_ngn)}. Please send it when you can, or tell me the day you will. Thank you 🙏`
+              : c.quiet ? `Hello ${first}, it's been a while! 🙏 We miss you at ${bizName}. Come see what's new, or just reply to this message.`
+              : `Hello ${first}, thank you for shopping with ${bizName}! 🙏 We really appreciate you.`;
+            const link = waNumber(c.phone_number);
+            return (
+              <li key={c.id} className="flex items-center gap-3 rounded-2xl border border-slate-100 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{c.name}{c.quiet && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">QUIET {c.daysSince}d</span>}</p>
+                  <p className="text-xs text-slate-500">{ngn(c.total_spent_ngn)} spent · {c.daysSince === null ? 'no purchase yet' : c.daysSince < 1 ? 'bought today' : `last bought ${c.daysSince} day${c.daysSince === 1 ? '' : 's'} ago`}{c.owing && <> · <span className="text-alert">owes {ngn(c.outstanding_debt_ngn)}</span></>}</p>
+                  {!link && <a href={waLink(bot, `${c.name}'s number is `)} target="_blank" rel="noopener" className="text-xs font-semibold text-royal underline">Add phone number</a>}
+                </div>
+                <a href={waLink(link, msg)} target="_blank" rel="noopener" aria-label={`Message ${c.name} on WhatsApp`} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#25D366] text-white"><MessageCircle size={18} /></a>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <a href="/api/customers/export" className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 py-3 text-sm font-semibold text-royal"><Download size={16} /> Download all customers (CSV)</a>
+      <p className="text-center text-xs text-slate-400">The green button opens WhatsApp with a message ready. Want to add or update many customers? Send an Excel or CSV file to the bot.</p>
     </>
   );
 }
