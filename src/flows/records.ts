@@ -195,6 +195,34 @@ export async function proposeImport(actor: Actor, kv: KV, items: ClientItem[], n
   return r.button(`ACTOK:${tk}`, (fresh ? `✅ Add ${fresh} new` : '✅ Update phones')).button(`ACTNO:${tk}`, '✖ Cancel');
 }
 
+/** A product list read from a file: same preview-and-confirm, as a summary. The numbers in the file REPLACE stock, cost and price for products already on the list, so the preview says so. */
+export async function proposeProductImport(actor: Actor, kv: KV, raw: Parameters<typeof cleanProducts>[0], note: { file: string; rows: number; noName: number; unreadable: number; costAbovePrice: number }): Promise<Reply> {
+  if (!can(actor, 'set_products')) return ownerOnlyReply(actor, 'set_products');
+  const items = cleanProducts(raw);
+  if (!items.length) return reply(actor.phone).text('I could not find any products with a price, cost or stock count in that file.', 'It needs a column with product names, and at least one of: price, cost, quantity.');
+  const have = new Map<string, { stock_qty: number; cost_price_ngn: number; selling_price_ngn: number }>();
+  for (const part of chunks(items)) {
+    const { data } = await db.from('products').select('name_key, stock_qty, cost_price_ngn, selling_price_ngn').eq('business_id', actor.business.id).in('name_key', part.map((i) => nameKey(i.name)));
+    for (const r of data ?? []) have.set(r.name_key as string, r as never);
+  }
+  const tk = token();
+  await kv.set(key(actor.phone, tk), JSON.stringify({ kind: 'products', businessId: actor.business.id, items } satisfies Pending), 'EX', PENDING_TTL_S);
+  const fresh = items.filter((i) => !have.has(nameKey(i.name))).length;
+  const changes = items.filter((i) => { const o = have.get(nameKey(i.name)); return o && ((i.quantity !== undefined && i.quantity !== Number(o.stock_qty)) || (i.price !== undefined && i.price !== Number(o.selling_price_ngn)) || (i.cost !== undefined && i.cost !== Number(o.cost_price_ngn))); }).length;
+  const eg = items.slice(0, 3).map((i) => `${i.name}${i.price ? ` ${ngn(i.price)}` : ''}${i.quantity !== undefined ? ` (${i.quantity} in stock)` : ''}`).join(', ');
+  const r = reply(actor.phone)
+    .text(`📦 *I read ${items.length} product${items.length === 1 ? '' : 's'} from ${note.file.slice(0, 40)}*`,
+      `• ${fresh} new`,
+      `• ${items.length - fresh} already on your list${changes ? `: *${changes} would change* (the stock, cost or price in the file REPLACES what I have)` : ' (nothing would change)'}`,
+      `• ${items.filter((i) => i.price !== undefined).length} with a price · ${items.filter((i) => i.cost !== undefined).length} with a cost · ${items.filter((i) => i.quantity !== undefined).length} with a stock count`,
+      ...(note.noName ? [`• ${note.noName} row${note.noName === 1 ? '' : 's'} skipped (no name)`] : []),
+      ...(note.unreadable ? [`• ${note.unreadable} number${note.unreadable === 1 ? '' : 's'} I could not read (left out)`] : []),
+      ...(note.costAbovePrice ? [`• ⚠️ ${note.costAbovePrice} product${note.costAbovePrice === 1 ? '' : 's'} cost more than ${note.costAbovePrice === 1 ? 'it sells' : 'they sell'} for. Check the file first if cost is a *total*, not per piece.`] : []),
+      '', `For example: ${eg}${items.length > 3 ? '…' : ''}`, '',
+      'This only sets the numbers. It is not counted as a sale or a purchase, and nobody is messaged.');
+  return r.button(`ACTOK:${tk}`, fresh && !changes ? `✅ Add ${fresh} new` : '✅ Confirm').button(`ACTNO:${tk}`, '✖ Cancel');
+}
+
 // ═════════════════════════ CONFIRM / CANCEL / UNDO ═════════════════════════
 
 type Undo =
@@ -242,6 +270,50 @@ async function applyClients(businessId: string, items: ClientItem[], undoRows: {
   return stats;
 }
 
+const SKU_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const newSku = (used: Set<string>) => { for (;;) { const c = `UNB-${Array.from({ length: 3 }, () => SKU_CHARS[crypto.randomInt(SKU_CHARS.length)]).join('')}`; if (!used.has(c)) { used.add(c); return c; } } };
+
+/**
+ * Save a product list in chunks. A product already on the list keeps its code and name; only the numbers given in the list are set
+ * (stock, cost, price), and what they were before is remembered for Undo. None of this is a sale or a purchase.
+ */
+async function applyProducts(businessId: string, items: ProductItem[], undoRows: { id: string; created: boolean; prev: { stock: number; cost: number; price: number } }[]) {
+  const stats = { created: 0, updated: 0 };
+  const used = new Set<string>();
+  for (const part of chunks(items)) {
+    const { data } = await db.from('products').select('id, name_key, stock_qty, cost_price_ngn, selling_price_ngn').eq('business_id', businessId).in('name_key', part.map((i) => nameKey(i.name)));
+    const have = new Map((data ?? []).map((r) => [r.name_key as string, r as Record<string, any>]));
+    const fresh = part.filter((i) => !have.has(nameKey(i.name)));
+    if (fresh.length) {
+      const ins = await db.from('products').insert(fresh.map((i) => ({ business_id: businessId, name: normName(i.name), sku_code: newSku(used), stock_qty: i.quantity ?? 0, cost_price_ngn: i.cost ?? 0, selling_price_ngn: i.price ?? 0 }))).select('id, name_key');
+      if (!ins.error && ins.data) {
+        for (const r of ins.data) undoRows.push({ id: r.id as string, created: true, prev: { stock: 0, cost: 0, price: 0 } });
+        stats.created += ins.data.length;
+      } else {
+        for (const i of fresh) {                                           // a code or a name clashed: save one at a time, which retries with a new code
+          const prod = await upsertProduct(businessId, i.name);
+          await db.from('products').update({ stock_qty: i.quantity ?? Number(prod.stock_qty ?? 0), cost_price_ngn: i.cost ?? Number(prod.cost_price_ngn ?? 0), selling_price_ngn: i.price ?? Number(prod.selling_price_ngn ?? 0) }).eq('id', prod.id).eq('business_id', businessId);
+          undoRows.push({ id: prod.id as string, created: true, prev: { stock: 0, cost: 0, price: 0 } }); stats.created++;
+        }
+      }
+    }
+    const old = part.filter((i) => have.has(nameKey(i.name)));
+    for (const grp of chunks(old, 10)) {
+      await Promise.all(grp.map(async (i) => {
+        const ex = have.get(nameKey(i.name))!;
+        const prev = { stock: Number(ex.stock_qty ?? 0), cost: Number(ex.cost_price_ngn ?? 0), price: Number(ex.selling_price_ngn ?? 0) };
+        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (i.quantity !== undefined) patch.stock_qty = i.quantity;
+        if (i.cost !== undefined) { patch.cost_price_ngn = i.cost; patch.previous_cost_price_ngn = prev.cost > 0 ? prev.cost : null; }
+        if (i.price !== undefined) patch.selling_price_ngn = i.price;
+        await db.from('products').update(patch).eq('id', ex.id).eq('business_id', businessId);
+        undoRows.push({ id: ex.id as string, created: false, prev }); stats.updated++;
+      }));
+    }
+  }
+  return stats;
+}
+
 export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<Reply> {
   if (!can(actor, 'confirm_record_action')) return ownerOnlyReply(actor, 'confirm_record_action');   // owner only: checked before anything is read or written
   const raw = await kv.getdel(key(actor.phone, tk)); // atomic: a double-tap can only apply once
@@ -284,20 +356,11 @@ export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<R
   }
 
   const undo: Undo = { kind: 'products', rows: [] };
-  for (const i of p.items) {
-    const { data: ex } = await db.from('products').select('id, stock_qty, cost_price_ngn, selling_price_ngn').eq('business_id', actor.business.id).eq('name_key', nameKey(i.name)).maybeSingle();
-    const prod = ex ?? (await upsertProduct(actor.business.id, i.name));
-    const prev = { stock: Number(prod.stock_qty ?? 0), cost: Number(prod.cost_price_ngn ?? 0), price: Number(prod.selling_price_ngn ?? 0) };
-    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (i.quantity !== undefined) patch.stock_qty = i.quantity;
-    if (i.cost !== undefined) { patch.cost_price_ngn = i.cost; patch.previous_cost_price_ngn = prev.cost > 0 ? prev.cost : null; }
-    if (i.price !== undefined) patch.selling_price_ngn = i.price;
-    await db.from('products').update(patch).eq('id', prod.id);
-    undo.rows.push({ id: prod.id as string, created: !ex, prev });
-  }
+  const stats = await applyProducts(actor.business.id, p.items, undo.rows);
   await kv.set(undoKey(actor.phone, undoToken), JSON.stringify(undo), 'EX', UNDO_TTL_S);
+  const many = p.items.length > MAX_RECORD_LINES;
   return reply(actor.phone)
-    .text(`✅ Updated ${p.items.length} ${p.items.length === 1 ? 'product' : 'products'}: ${p.items.map((i) => i.name).join(', ')}.`)
+    .text(many ? `✅ *${stats.created} new ${stats.created === 1 ? 'product' : 'products'} added*${stats.updated ? `, ${stats.updated} updated` : ''}.` : `✅ Updated ${p.items.length} ${p.items.length === 1 ? 'product' : 'products'}: ${p.items.map((i) => i.name).join(', ')}.`)
     .button(`ACTUNDO:${undoToken}`, '↩️ Undo');
 }
 
@@ -334,10 +397,15 @@ export async function undoAction(actor: Actor, kv: KV, tk: string): Promise<Repl
     for (const r of u.rows.filter((x) => !x.created)) await db.from('customers').update({ phone_number: r.prevPhone }).eq('id', r.id).eq('business_id', actor.business.id);
     return reply(actor.phone).text('↩️ Done. Your customer list is back as it was.');
   }
-  for (const r of u.rows) {
-    if (r.created) { const del = await db.from('products').delete().eq('id', r.id).eq('business_id', actor.business.id); if (!del.error) continue; }
-    await db.from('products').update({ stock_qty: r.prev.stock, cost_price_ngn: r.prev.cost, selling_price_ngn: r.prev.price, updated_at: new Date().toISOString() }).eq('id', r.id).eq('business_id', actor.business.id);
+  for (const part of chunks(u.rows.filter((r) => r.created))) {
+    const del = await db.from('products').delete().eq('business_id', actor.business.id).in('id', part.map((r) => r.id));
+    if (!del.error) continue;
+    for (const r of part) {                                                // one of them is already used by a sale or video: delete the rest, put that one back
+      const one = await db.from('products').delete().eq('id', r.id).eq('business_id', actor.business.id);
+      if (one.error) await db.from('products').update({ stock_qty: r.prev.stock, cost_price_ngn: r.prev.cost, selling_price_ngn: r.prev.price, updated_at: new Date().toISOString() }).eq('id', r.id).eq('business_id', actor.business.id);
+    }
   }
+  for (const r of u.rows.filter((x) => !x.created)) await db.from('products').update({ stock_qty: r.prev.stock, cost_price_ngn: r.prev.cost, selling_price_ngn: r.prev.price, updated_at: new Date().toISOString() }).eq('id', r.id).eq('business_id', actor.business.id);
   return reply(actor.phone).text('↩️ Done. Your products are back as they were.');
 }
 

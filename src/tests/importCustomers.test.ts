@@ -181,7 +181,7 @@ describe('sending a file to the bot', () => {
     expect(downloaded).toBe(false); expect(body(r)).toMatch(/owner/i); expect(h.customers).toHaveLength(0);
   });
   it('bad files get a plain explanation and change nothing', async () => {
-    for (const [content, name, expected] of [[Buffer.from('PK\x03\x04garbage'), 'a.xlsx', /could not open/], [Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), 'a.xls', /old Excel/], ['Item,Price\nRice,5', 'p.csv', /products/], ['', 'n.csv', /could not find customer names/]] as const) {
+    for (const [content, name, expected] of [[Buffer.from('PK\x03\x04garbage'), 'a.xlsx', /could not open/], [Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), 'a.xls', /old Excel/], ['Price,Qty\n5,6', 'p.csv', /column with product names/], ['', 'n.csv', /could not find customer names/]] as const) {
       const f = file(content as never, name);
       expect(body(await importFileReply(actor(), kv, f.doc, f.fetch)), name).toMatch(expected);
     }
