@@ -270,7 +270,7 @@ describe('typing RECEIPT on a batch with several sales keeps its question, and t
   });
   it('and choosing one of them makes that sale\'s receipt', async () => {
     owner(); h.state.tables.transactions = [sale(1), sale(2, { description: '9 × Rice', total_amount_ngn: 9000, amount_paid_ngn: 9000, quantity: 9 }), sale(3)];
-    await press(OWNER, 'RCPT:b1:L1'); expect(pdfLines()).toEqual(['9 × Rice']);
+    await press(OWNER, 'RCPT:b1:L1+anon'); expect(pdfLines()).toEqual(['9 × Rice']);
   });
   it('one buyer for all lines: a single receipt, no question (as before)', async () => {
     owner(); h.state.tables.transactions = [named(1, 'c-segun', 'Segun Obanla'), named(2, 'c-segun', 'Segun Obanla')];

@@ -9,7 +9,7 @@ import { displayPhone, maskPhone } from '../lib/phone.js';
 import { receiptPdf } from '../services/pdfGenerator.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { loadLogo, logoPrompt } from './branding.js';
-import { canTouchBatch, quotaReply } from './ledger.js';
+import { BTN, canTouchBatch, quotaReply } from './ledger.js';
 import { can } from '../lib/permissions.js';
 
 export interface ReceiptLine { description: string; quantity: number; unitPrice: number | null; amount: number }
@@ -63,6 +63,9 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   if (!batchId) {
     return reply(actor.phone).text(forName ? `I can't find a recent sale or payment for "${forName}".` : 'No receipt yet — log a sale first (e.g. "sold 2 lace 50k cash"), then tap 🧾 Customer Receipt.');
   }
+  // "+anon" on the mode means the owner already heard "no buyer name" and chose to go ahead.
+  const anonOk = mode === 'anon' || /\+anon$/.test(mode ?? '');
+  if (anonOk) mode = mode === 'anon' ? undefined : mode!.replace(/\+anon$/, '');
   const all = await getBatchRows(batchId);
   // Own business only, and a staff member only for entries THEY logged: a receipt carries the customer's remaining balance, so it is not a way to look up other people's sales.
   if (!canTouchBatch(actor, all)) return reply(actor.phone).text('I can\'t find that entry any more.');
@@ -116,6 +119,14 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
     const one = rows[Number(line[1])];
     if (!one) return reply(actor.phone).text('I can\'t find that sale. Say RECEIPT to try again.');
     rows = [one];
+  }
+
+  // A receipt with no buyer cannot be followed up later (no history, no chasing, no thanking). Ask once; "Receipt anyway" goes ahead.
+  if (!anonOk && !rows.some((t) => t.customers?.name)) {
+    return reply(actor.phone)
+      .text('👤 *This receipt has no customer name.*', 'With a name, you can follow up on them later: their history, what they owe, and a thank-you or win-back message.', 'Add the buyer, or make the receipt as it is.')
+      .button(BTN.buyer(batchId), '👤 Add buyer')
+      .button(`RCPT:${batchId}:${mode ? `${mode}+anon` : 'anon'}`, '🧾 Receipt anyway');
   }
 
   const firstTime = !rows.some((t) => t.receipt_pdf_url);
@@ -221,7 +232,7 @@ async function bulkSend(actor: Actor, batchId: string, rows: ReceiptRow[], limit
   for (const t of todo) {
     ran++;
     try {
-      const made = await customerReceiptReply(actor, batchId, undefined, t.mode);
+      const made = await customerReceiptReply(actor, batchId, undefined, `${t.mode}+anon`);
       if ((made.toPayload() as { type?: string }).type !== 'document') { stoppedAt = t.label; break; }      // the plan ran out, or the entry changed: stop, never half-guess
       if (await send(made, t.mode)) done++; else failed.push(t.label);
     } catch (e) {
