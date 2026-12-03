@@ -347,7 +347,7 @@ describe('receipt: never assume several sales are one person', () => {
   });
   it('"Same customer" → ONE receipt with both lines', async () => {
     m.getBatchRows.mockResolvedValueOnce(two());
-    const p = (await customerReceiptReply(actor(), 'batch1', undefined, 'one')).toPayload() as any;
+    const p = (await customerReceiptReply(actor(), 'batch1', undefined, 'one+anon')).toPayload() as any;
     expect(p.type).toBe('document');
     expect(p.document.caption).toContain('2 × Lace');
     expect(p.document.caption).toContain('1 × Ankara');
@@ -360,7 +360,7 @@ describe('receipt: never assume several sales are one person', () => {
   });
   it('picking one sale → a receipt for THAT sale only, with its own number', async () => {
     m.getBatchRows.mockResolvedValueOnce(two());
-    const p = (await customerReceiptReply(actor(), 'batch1', undefined, 'L1')).toPayload() as any;
+    const p = (await customerReceiptReply(actor(), 'batch1', undefined, 'L1+anon')).toPayload() as any;
     expect(p.document.caption).toContain('1 × Ankara');
     expect(p.document.caption).not.toContain('Lace');
     expect(p.document.filename).toMatch(/-2\.pdf$/);
@@ -373,7 +373,7 @@ describe('receipt: never assume several sales are one person', () => {
   });
   it('a single sale never triggers the question', async () => {
     m.getBatchRows.mockResolvedValueOnce([two()[0]]);
-    expect((await customerReceiptReply(actor(), 'batch1')).toPayload()).toMatchObject({ type: 'document' });
+    expect((await customerReceiptReply(actor(), 'batch1', undefined, 'anon')).toPayload()).toMatchObject({ type: 'document' });
   });
 });
 
@@ -394,5 +394,29 @@ describe('receipt: logo', () => {
     m.getBatchRows.mockResolvedValueOnce([row({ status: 'confirmed', logged_by_user_id: 'u1' })]);   // a staff member can only make receipts for entries they logged
     const a = { ...(actor({ logo_url: null }) as object), isStaff: true } as never;
     expect((await customerReceiptReply(a, 'batch1')).toPayload()).toMatchObject({ type: 'document' });
+  });
+});
+
+describe('receipt with no customer name: ask first', () => {
+  const two = (a: Record<string, unknown> = {}, b: Record<string, unknown> = {}) => [
+    row({ status: 'confirmed', customer_id: null, customers: null, description: '2 × Lace', total_amount_ngn: 50000, amount_paid_ngn: 50000, ...a }),
+    row({ status: 'confirmed', customer_id: null, customers: null, description: '1 × Ankara', total_amount_ngn: 15000, amount_paid_ngn: 15000, ...b }),
+  ];
+  const buttons = (r: { toPayload(): any }) => (r.toPayload() as any).interactive.action.buttons.map((x: any) => x.reply.id);
+  it('asks to add the buyer or go ahead; makes NO receipt and uses NO allowance until the owner chooses', async () => {
+    m.getBatchRows.mockResolvedValueOnce([two()[0]]);
+    const r = await customerReceiptReply(actor(), 'batch1');
+    expect(body(r)).toMatch(/no customer name/); expect(buttons(r)).toEqual(['TXB:batch1', 'RCPT:batch1:anon']);
+    expect(r.toPayload()).not.toMatchObject({ type: 'document' }); expect(m.consumeQuota).not.toHaveBeenCalled();
+  });
+  it('"Receipt anyway" keeps the sale it was for (a picked line stays picked)', async () => {
+    m.getBatchRows.mockResolvedValueOnce(two());
+    expect(buttons(await customerReceiptReply(actor(), 'batch1', undefined, 'L1'))).toEqual(['TXB:batch1', 'RCPT:batch1:L1+anon']);
+    m.getBatchRows.mockResolvedValueOnce(two());
+    expect((await customerReceiptReply(actor(), 'batch1', undefined, 'L1+anon')).toPayload()).toMatchObject({ type: 'document' });
+  });
+  it('a named buyer gets the receipt straight away, no question', async () => {
+    m.getBatchRows.mockResolvedValueOnce([two({ customer_id: 'c1', customers: { name: 'Mama Tunde' } })[0]]);
+    expect((await customerReceiptReply(actor(), 'batch1')).toPayload()).toMatchObject({ type: 'document' });
   });
 });

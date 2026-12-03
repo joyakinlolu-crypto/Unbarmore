@@ -46,7 +46,7 @@ beforeEach(() => {
 
 describe('receipt PDF allowance', () => {
   it('a receipt that is made keeps its charge and refunds nothing', async () => {
-    await customerReceiptReply(actor, 'BATCH1');
+    await customerReceiptReply(actor, 'BATCH1', undefined, 'anon');
     expect(m.consume).toHaveBeenCalledTimes(1); expect(m.refund).not.toHaveBeenCalled();
   });
   for (const [name, arrange] of [
@@ -56,13 +56,13 @@ describe('receipt PDF allowance', () => {
   ] as const) {
     it(`${name}: the allowance is given back and the error still reaches the queue`, async () => {
       arrange();
-      await expect(customerReceiptReply(actor, 'BATCH1')).rejects.toThrow();
+      await expect(customerReceiptReply(actor, 'BATCH1', undefined, 'anon')).rejects.toThrow();
       expect(refunds('pdf_receipts_used_this_month')).toBe(1);
     });
   }
   it('a receipt that was already made (no charge) is never refunded when it fails', async () => {
     m.batchRows.mockResolvedValue([{ ...saleRow, receipt_pdf_url: 'old.pdf' }]); m.pdf.mockRejectedValue(new Error('pdf failed'));
-    await expect(customerReceiptReply(actor, 'BATCH1')).rejects.toThrow();
+    await expect(customerReceiptReply(actor, 'BATCH1', undefined, 'anon')).rejects.toThrow();
     expect(m.consume).not.toHaveBeenCalled(); expect(m.refund).not.toHaveBeenCalled();
   });
 });

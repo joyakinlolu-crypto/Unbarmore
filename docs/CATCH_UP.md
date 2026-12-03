@@ -76,3 +76,7 @@ Safety: staff are refused; only this shop's confirmed entries; names that start 
 - Owner only. No AI call, no database change.
 - A buyer the AI wrote as "Unknown", "N/A", "customer", "walk-in" is no longer saved as a customer: the sale simply has no buyer.
 - A shop whose saved name is a greeting (e.g. "Hi") no longer shows "Hi:" as the title of its figures; it shows "Your business:". (To fix the name itself: *RENAME BUSINESS Your Shop Name*.)
+
+## Receipt with no customer name: ask first
+
+Tapping *Customer Receipt* on a sale with no buyer name no longer makes the receipt straight away. It says "This receipt has no customer name", with **👤 Add buyer** and **🧾 Receipt anyway**. Nothing is made and no receipt allowance is used until the owner chooses. "Send all" is unchanged (it already says how many have no name, and it counts as the owner's choice).
