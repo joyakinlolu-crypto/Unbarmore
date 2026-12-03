@@ -87,3 +87,7 @@ Owner only. Send a **CSV or Excel (.xlsx)** file in WhatsApp: a column of names,
 - Limits: 2 MB, 3,000 rows per file. Bigger lists: send in parts. An old `.xls` file or a product list gets a plain explanation.
 - Saved in chunks of 200, so a big file does not time out.
 - Not built yet: products, debts from a file, and reading a photo of a notebook page.
+
+## Buyer's phone number, typed with the name
+
+When naming a buyer (the *Add buyer* button, `BUYER …`, or the numbered list), the owner can add the number: *Segun Obanla 08031234567*, *Ada (0803 123 4567)*, or one per buyer: *1 Ada 0803…, 2 Femi 0805…*. The number is saved on that customer so they can be messaged and followed up. A number already saved is never overwritten (the owner is told how to change it); a number with no name asks for the name. Only Nigerian mobile numbers are recognised, so quantities and prices are never read as phones. The "no customer name" receipt question now says the same.
