@@ -101,3 +101,6 @@ Same as customers, owner only: send a CSV or Excel file with a header row like *
 
 ## Web: Stock tab (Money → Stock)
 Read-only products view in the web app: money sitting in stock (at cost), out of stock / running low (3 or fewer) / not moving (21+ days unsold, same rule as the bot's dead stock), profit % per item (flags selling below cost). Needs-attention items are listed first. Actions are WhatsApp deep links (Restock, `PROMO`, send a product file); no web edits, so the bot stays the single place that changes numbers. No DB change. Files: `web/src/lib/stock.ts`, `web/src/app/(app)/ledger/page.tsx`, `web/src/tests/stock.test.ts`.
+
+## Web: logo + tappable records
+Logo (same file as the app icons) now shows in the app header and on the login page. Each record under Money → Transactions opens on tap (native details element, no JS): what, type, date, customer, total, paid, still owed, plus Receipt, "Get payment reminders" (sends CHASE) and "Something wrong? Tell me" (opens WhatsApp). No DB change.

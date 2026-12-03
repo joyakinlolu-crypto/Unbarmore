@@ -28,7 +28,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </form>
       )}
       <header className="sticky top-0 z-10 flex items-center justify-between bg-royal px-4 py-3 pt-[max(env(safe-area-inset-top),0.75rem)] text-white">
-        <span className="truncate font-semibold">{business.name}</span>
+        <span className="flex min-w-0 items-center gap-2.5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="Unbarmore" width={32} height={32} className="h-8 w-8 shrink-0 rounded-lg" />
+          <span className="truncate font-semibold">{business.name}</span>
+        </span>
         <span className="flex shrink-0 items-center gap-2">
           <a href={`https://wa.me/${botNumber()}?text=${encodeURIComponent('HELP')}`} target="_blank" rel="noopener"
             className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-semibold text-white" aria-label="Get help on WhatsApp">Help</a>

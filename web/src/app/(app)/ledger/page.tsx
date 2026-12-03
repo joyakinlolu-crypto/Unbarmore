@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Download, FileText, MessageCircle, Search } from 'lucide-react';
+import { ChevronDown, Download, FileText, MessageCircle, Search } from 'lucide-react';
 import { requireSession } from '@/lib/auth';
 import { ngn, waLink, waNumber, watDate } from '@/lib/format';
 import { db } from '@/lib/supabase';
@@ -83,17 +83,39 @@ async function Transactions(bid: string, o: { q: string; type: string | null; pa
             const out = r.tx_type === 'expense' || r.tx_type === 'restock';
             const due = Number(r.balance_due_ngn);
             return (
-              <li key={r.id} className="flex items-center gap-3 p-3">
-                <span className="text-xl" aria-hidden>{ICON[r.tx_type]}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px] font-medium">{r.description}</p>
-                  <p className="truncate text-xs text-slate-500">{watDate(r.transaction_date)}{r.customers?.name ? ` · ${r.customers.name}` : ''}{r.payment_method ? ` · ${r.payment_method}` : ''}</p>
-                  {r.tx_type === 'sale' && due > 0 && <p className="text-xs font-medium text-alert">Owes {ngn(due)}</p>}
-                </div>
-                <div className="text-right">
-                  <p className={`font-semibold ${out ? 'text-alert' : 'text-profit'}`}>{out ? '−' : '+'}{ngn(Number(r.total_amount_ngn))}</p>
-                  {r.receipt_pdf_url && <a href={`/api/receipt/${r.id}`} className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-accent"><Download size={12} />Receipt</a>}
-                </div>
+              <li key={r.id}>
+                <details className="group">
+                  <summary className="flex cursor-pointer list-none items-center gap-3 p-3 [&::-webkit-details-marker]:hidden">
+                    <span className="text-xl" aria-hidden>{ICON[r.tx_type]}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-medium">{r.description}</p>
+                      <p className="truncate text-xs text-slate-500">{watDate(r.transaction_date)}{r.customers?.name ? ` · ${r.customers.name}` : ''}{r.payment_method ? ` · ${r.payment_method}` : ''}</p>
+                      {r.tx_type === 'sale' && due > 0 && <p className="text-xs font-medium text-alert">Owes {ngn(due)}</p>}
+                    </div>
+                    <div className="text-right">
+                      <p className={`font-semibold ${out ? 'text-alert' : 'text-profit'}`}>{out ? '−' : '+'}{ngn(Number(r.total_amount_ngn))}</p>
+                      <ChevronDown size={14} className="ml-auto mt-0.5 text-slate-400 transition-transform group-open:rotate-180" aria-hidden />
+                    </div>
+                  </summary>
+                  <div className="space-y-2 bg-mist/60 px-3 pb-3 pt-2 text-sm">
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                      <dt className="text-slate-500">What</dt><dd className="break-words">{r.description}</dd>
+                      <dt className="text-slate-500">Type</dt><dd>{TYPES[r.tx_type]}{r.category ? ` · ${r.category}` : ''}</dd>
+                      <dt className="text-slate-500">Date</dt><dd>{watDate(r.transaction_date)}</dd>
+                      {r.customers?.name && <><dt className="text-slate-500">Customer</dt><dd>{r.customers.name}</dd></>}
+                      <dt className="text-slate-500">Total</dt><dd>{ngn(Number(r.total_amount_ngn))}</dd>
+                      {r.tx_type === 'sale' && <><dt className="text-slate-500">Paid</dt><dd>{ngn(Number(r.amount_paid_ngn))}{r.payment_method ? ` (${r.payment_method})` : ''}</dd></>}
+                      {r.tx_type === 'sale' && due > 0 && <><dt className="text-slate-500">Still owed</dt><dd className="font-medium text-alert">{ngn(due)}</dd></>}
+                    </dl>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {r.receipt_pdf_url && <a href={`/api/receipt/${r.id}`} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-accent"><Download size={12} />Receipt</a>}
+                      {r.tx_type === 'sale' && due > 0 && (
+                        <a href={waLink(botNumber(), 'CHASE')} target="_blank" rel="noopener" className="inline-flex items-center rounded-full bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white">Get payment reminders</a>
+                      )}
+                      <a href={waLink(botNumber(), `Fix this record: ${r.description} on ${watDate(r.transaction_date)}`)} target="_blank" rel="noopener" className="inline-flex items-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">Something wrong? Tell me</a>
+                    </div>
+                  </div>
+                </details>
               </li>
             );
           })}
