@@ -3,6 +3,7 @@ import { reply, type Reply } from '../services/whatsapp.js';
 import { ngn } from '../lib/money.js';
 import { parseBuyerSpec, type BuyerSpec } from '../lib/buyerSpec.js';
 import { parseLineBuyers } from '../lib/lineBuyers.js';
+import { extractPhones } from '../lib/buyerPhone.js';
 import { canTouchBatch } from './ledger.js';
 import { BUYER_WINDOW_MS, describeSale, findUnnamedSaleBatch, OFFER_WINDOW_MS, type SaleBatch, type UnnamedSale } from './buyerOffer.js';
 
@@ -15,7 +16,7 @@ import { BUYER_WINDOW_MS, describeSale, findUnnamedSaleBatch, OFFER_WINDOW_MS, t
  * Nothing is overwritten (a sale that already has a buyer is refused), nothing is guessed (the names must be clear and a split must add up), and a staff member
  * can only do this on entries they logged.
  */
-const GUIDE = 'Send the buyer\'s name, like *Segun Obanla*. If it went to several people, send how many each, like *3 Segun Obanla, 2 Mrs Olanrewaju*.';
+const GUIDE = 'Send the buyer\'s name, and their phone number if you have it, like *Segun Obanla 08031234567*. If it went to several people, send how many each, like *3 Segun Obanla, 2 Mrs Olanrewaju*.';
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const qtyText = (n: number) => String(Number(n.toFixed(2)));
 
@@ -178,7 +179,29 @@ export async function startAddBuyer(actor: Actor, batchId?: string | null): Prom
 }
 
 /** The names arrive (typed after "BUYER", or as the answer to the question above). */
-export async function addBuyerFromText(actor: Actor, text: string, batchId?: string | null): Promise<Reply> {
+export async function addBuyerFromText(actor: Actor, rawText: string, batchId?: string | null): Promise<Reply> {
+  const found = extractPhones(rawText);
+  const text = found.clean;                                    // the name(s), exactly as before; the numbers are handled after
+  if (!text && found.unnamed.length) return reply(actor.phone).text('I need the buyer\'s *name* with that number.', GUIDE);
+  const out0 = await addBuyerNames(actor, text, batchId);
+  if (!found.pairs.length) return out0;
+  const notes = await savePhones(actor, found.pairs);
+  return notes.length ? out0.text('', ...notes) : out0;
+}
+
+/** Saves each buyer's number on their customer record. A number already saved is never overwritten here (that is *Femi's number is …*). */
+async function savePhones(actor: Actor, pairs: { name: string; phone: string }[]): Promise<string[]> {
+  const notes: string[] = [];
+  for (const p of pairs) {
+    const { data } = await db.from('customers').select('id, phone_number').eq('business_id', actor.business.id).eq('name_key', norm(p.name)).maybeSingle();
+    if (!data) continue;                                        // the name was not accepted, so there is nobody to attach it to
+    if (!data.phone_number) { await db.from('customers').update({ phone_number: p.phone }).eq('id', data.id).eq('business_id', actor.business.id); notes.push(`📞 Saved ${p.name}'s number.`); }
+    else if (data.phone_number !== p.phone) notes.push(`📞 ${p.name} already has a different number saved. To change it, send: _${p.name}'s number is ${p.phone}_`);
+  }
+  return notes;
+}
+
+async function addBuyerNames(actor: Actor, text: string, batchId?: string | null): Promise<Reply> {
   const spec = parseBuyerSpec(text);
   if (spec.kind === 'invalid' && spec.reason === 'cancel') { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text('OK, I left that sale without a name. Send *BUYER* any time within a day to add one.'); }
   const target = await targetBatch(actor, batchId);

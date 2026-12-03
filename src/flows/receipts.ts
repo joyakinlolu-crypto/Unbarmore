@@ -124,7 +124,7 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   // A receipt with no buyer cannot be followed up later (no history, no chasing, no thanking). Ask once; "Receipt anyway" goes ahead.
   if (!anonOk && !rows.some((t) => t.customers?.name)) {
     return reply(actor.phone)
-      .text('👤 *This receipt has no customer name.*', 'With a name, you can follow up on them later: their history, what they owe, and a thank-you or win-back message.', 'Add the buyer, or make the receipt as it is.')
+      .text('👤 *This receipt has no customer name.*', 'With a name, you can follow up on them later: their history, what they owe, and a thank-you or win-back message.', 'Add the buyer (name, and phone number if you have it), or make the receipt as it is.')
       .button(BTN.buyer(batchId), '👤 Add buyer')
       .button(`RCPT:${batchId}:${mode ? `${mode}+anon` : 'anon'}`, '🧾 Receipt anyway');
   }
