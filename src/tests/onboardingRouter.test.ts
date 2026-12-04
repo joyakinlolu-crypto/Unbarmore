@@ -215,7 +215,7 @@ describe('question 1: business name', () => {
 });
 
 describe('question 2: what you sell', () => {
-  it.each([['Ankara and lace', 'Ankara and lace'], ['I dey sell pure honey', 'pure honey'], ['we deal in hair and wigs', 'hair and wigs']])('"%s" is saved as "%s", then question 3 with buttons', async (said, saved) => {
+  it.each([['Ankara and lace', 'Ankara and lace'], ['I dey sell pure honey', 'pure honey'], ['we deal in hair and wigs', 'hair and wigs'], ['I Sell radio air time for adverts', 'radio air time for adverts'], ['I sell air time as slots on radio', 'air time as slots on radio']])('"%s" is saved as "%s", then question 3 with buttons', async (said, saved) => {
     midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
     const r = await say(OWNER, said);
     expect(bizUpdates().some((u) => u.about_business === saved)).toBe(true);
@@ -355,5 +355,14 @@ describe('voice notes during setup, and message spacing', () => {
     const { reply } = await import('../services/whatsapp.js');
     const body = (reply('2348000000001').text('', 'A', '', '', 'B', '') as unknown as { toPayload(): { text: { body: string } } }).toPayload().text.body;
     expect(body).toBe('A\n\nB');
+  });
+});
+
+describe('question 2 versus a real sale', () => {
+  it('a sale with an amount still leaves setup and goes to the brain', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
+    brain({ intent: 'unknown' });
+    await say(OWNER, 'I sold 2 lace for 40000');
+    expect(h.state.routeCalls.length).toBe(1);
   });
 });

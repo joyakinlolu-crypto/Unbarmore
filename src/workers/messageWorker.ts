@@ -439,7 +439,9 @@ const aboutOf = (p: Record<string, unknown>): string | null => (typeof p.about =
 /** true = this person is already doing real work (a sale typed in answer to a question) or left long ago: drop the questions and handle the message normally. */
 async function leaveOnboarding(actor: Actor, text: string, session: Session): Promise<boolean> {
   const stale = Date.now() - Number(session.pending_payload._at ?? 0) > ONBOARDING_MAX_AGE_MS;
-  if (!stale && !looksLikeLedgerEntry(text)) return false;
+  // Question 2 asks "what do you sell?", so "I sell radio air time" is the ANSWER, not a sale to log. Only a message with an amount in it counts as a ledger entry there.
+  const isAnswer = session.current_state === 'ONBOARDING_ABOUT' && !/\d/.test(text) && /^\s*(?:i|we)\s+(?:(?:don|just)\s+)*(?:sell|buy)(?![\w-])/i.test(text);
+  if (!stale && (isAnswer || !looksLikeLedgerEntry(text))) return false;
   await setSession(actor.phone, 'IDLE', {});
   return true;
 }
