@@ -25,6 +25,10 @@ export interface MorningFacts {
   quotes?: QuoteDue[];
   /** Items that will sell out within days at their real selling speed (see lib/runOut.ts). Preferred over the flat lowStock line. */
   runningOut?: RunOut[];
+  /** Entries logged in the last 3 days that were never confirmed: they are NOT in any total until the owner taps Confirm. */
+  unconfirmed?: number;
+  /** Products whose stock or prices were set or changed yesterday. That is not a sale, but it is not "nothing" either. */
+  productsUpdated?: number;
   isMonday: boolean;
   /** Gentle invitation to the web app: 'open' = hasn't opened it yet, 'install' = opened it but no Home Screen alert yet, null = nothing today. */
   appNudge?: AppNudge;
@@ -84,7 +88,12 @@ function quoteFocus(q: QuoteDue): string {
 export function composeMorning(f: MorningFacts): MorningMessage {
   const quotes = (f.quotes ?? []).slice(0, 2), debts = f.debts.slice(0, 3), quiet = f.quiet.slice(0, 1), ro = f.runningOut?.[0], low = ro ? [] : f.lowStock.slice(0, 1);
   const lines: string[] = [`☀️ *Good morning, ${f.businessName}!*`];
-  lines.push(f.yesterday && f.yesterday.count > 0 ? `Yesterday: ${f.yesterday.line}` : 'Nothing was recorded yesterday.');
+  const unconfirmed = Math.max(0, f.unconfirmed ?? 0), touched = Math.max(0, f.productsUpdated ?? 0);
+  if (f.yesterday && f.yesterday.count > 0) lines.push(`Yesterday: ${f.yesterday.line}`);
+  else if (unconfirmed > 0) lines.push('Nothing was *confirmed* yesterday.');
+  else if (touched > 0) lines.push(`You updated ${plural(touched, 'product')} yesterday (stock and prices). That is not a sale, so no sales were recorded.`);
+  else lines.push('Nothing was recorded yesterday.');
+  if (unconfirmed > 0) lines.push(`⚠️ *${unconfirmed} ${unconfirmed === 1 ? 'entry' : 'entries'}* you logged ${unconfirmed === 1 ? 'is' : 'are'} waiting for your ✅ *Confirm*. Until you tap it, ${unconfirmed === 1 ? 'it is' : 'they are'} not counted in your sales or profit. Scroll up to that message and tap ✅ Confirm (or ✖ to cancel).`);
 
   const items = [
     ...debts.map(debtLine),
@@ -105,6 +114,8 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   else if (quiet[0]) focus = `👉 *Message ${quiet[0].name} today.* A past customer is the cheapest sale you can make.`;
   else if (ro) focus = runOutFocus(ro);
   else if (low[0]) focus = `👉 Restock *${low[0].name}* before you miss a sale.`;
+  else if (unconfirmed > 0) focus = '👉 First, tap ✅ *Confirm* on the entries waiting above, so your numbers are right.';
+  else if ((!f.yesterday || f.yesterday.count === 0) && touched > 0) focus = '👉 Now tell me what you *sold*, like _Sold 2 lace 40k_ or _Did braids for Ada 15k_, and I will show what you really made.';
   else if (!f.yesterday || f.yesterday.count === 0) focus = '👉 Send me yesterday\'s sales and spending in one voice note and I\'ll tell you what you really made.';
   else focus = '👉 Have a great day! Send a voice note when the first sale or expense happens.';
   lines.push('', focus);
@@ -152,6 +163,18 @@ export async function runningOutFor(businessId: string): Promise<RunOut[]> {
   return runOutRisk((prods ?? []).map((p) => ({ id: p.id as string, name: p.name as string, stock: Number(p.stock_qty) })), sold).slice(0, 3);
 }
 
+/** Entries logged in the last 3 days that are still waiting for the owner's Confirm tap. */
+async function unconfirmedCount(businessId: string): Promise<number> {
+  const since = new Date(Date.now() - 3 * 86_400_000).toISOString();
+  const { count } = await db.from('transactions').select('id', { count: 'exact', head: true }).eq('business_id', businessId).eq('status', 'pending_confirm').gte('created_at', since);
+  return count ?? 0;
+}
+/** Products whose stock or prices were set or changed in the period. */
+async function productsUpdatedBetween(businessId: string, from: Date, to: Date): Promise<number> {
+  const { count } = await db.from('products').select('id', { count: 'exact', head: true }).eq('business_id', businessId).gte('updated_at', from.toISOString()).lt('updated_at', to.toISOString());
+  return count ?? 0;
+}
+
 export async function gatherMorning(biz: Business): Promise<MorningFacts> {
   const { from, to } = periodRange('yesterday');
   const [s, debts, clients, prods] = await Promise.all([
@@ -169,6 +192,8 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
     lowStock: (prods.data ?? []).map((p) => ({ name: p.name as string, left: Math.max(0, Number(p.stock_qty)) })),
     runningOut: isServiceShop(biz) ? [] : await runningOutFor(biz.id).catch(() => []),
     quotes: PLANS[biz.subscription_tier].quoteExpiry ? await quotesDue(biz.id).catch(() => []) : [],
+    unconfirmed: await unconfirmedCount(biz.id).catch(() => 0),
+    productsUpdated: await productsUpdatedBetween(biz.id, from, to).catch(() => 0),
     isMonday: new Date(Date.now() + 3600_000).getUTCDay() === 1,
     appNudge: appNudgeFor(biz.created_at, await appUsage(biz.id).catch(() => 'alerts' as const), 'morning'),
   };

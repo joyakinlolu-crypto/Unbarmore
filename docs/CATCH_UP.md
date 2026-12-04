@@ -179,3 +179,9 @@ A shop that said "services" at setup (needs migration 031 run; until then nobody
 - Products, both, or never answered: exactly as before.
 - Not changed yet: the evening split still says "Restock %" for service shops (same setting, label only).
 - Rollback: redeploy previous build; no DB change.
+
+## 7 AM note: "Nothing was recorded yesterday" was wrong (branch fix/morning-nothing-entered)
+Complaint: she entered products the day before and the morning note still said nothing was recorded. Two real causes in the code:
+1. Entering/updating a **product list** (stock, cost, price) is deliberately "not a sale or a purchase", so it is not a transaction, and the note only counted transactions.
+2. A sale/expense she logged but never tapped **✅ Confirm** on stays `pending_confirm`, and every total (and the morning note) counts only confirmed entries.
+Now the note says which it is: "You updated N products yesterday... not a sale" (and asks for the sale), or "Nothing was *confirmed* yesterday: N entries are waiting for your ✅ Confirm" (also shown when other sales were confirmed). Truly nothing still says "Nothing was recorded yesterday." No DB change. Rollback: redeploy previous build.
