@@ -21,7 +21,7 @@ import {
 import { imageBatchQueue, QUEUE, redisConnection } from '../lib/queues.js';
 import { ngn, watDateKey } from '../lib/money.js';
 import { dailyCount, uncountOnce } from '../lib/rateLimit.js';
-import { generateStructured, readBankAlert, routeMessage, type BrainResult } from '../services/geminiBrain.js';
+import { generateStructured, readBankAlert, routeMessage, transcribeVoice, type BrainResult } from '../services/geminiBrain.js';
 import { connectSheet, extractSheetId, SHEETS_SERVICE_EMAIL } from '../services/googleSheets.js';
 import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../services/paystack.js';
 import { pendingPayout } from '../services/payouts.js';
@@ -327,6 +327,20 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     if (fixed) return fixed;
     const stateful = await onState(actor, text, session);
     if (stateful) return stateful;
+  }
+
+  if (msg.type === 'audio' && msg.audio && session.current_state.startsWith('ONBOARDING_')) {
+    // A voice note answering a setup question: listen, then treat the words exactly like a typed answer.
+    let said = '';
+    try { said = await transcribeVoice(await downloadMedia(msg.audio.id)); } catch { said = ''; }
+    if (said) {
+      const answered = await onState(actor, said, session);
+      if (answered) return answered;
+      session = { ...session, current_state: 'IDLE', pending_payload: {} }; // they moved on to real business: carry on below
+    } else {
+      const skipId = session.current_state === 'ONBOARDING_NAME' ? 'ONB_NSKIP' : session.current_state === 'ONBOARDING_ABOUT' ? 'ONB_ASKIP' : 'ONB_SKIP';
+      return reply(phone).text('Sorry, I could not hear that clearly. Please say it again, or type it.').button(skipId, 'Skip');
+    }
   }
 
   if (msg.type === 'audio' && msg.audio) {

@@ -148,3 +148,9 @@ Each person who promotes Unbarmore gets their OWN tagged link, so you can see wh
 - Arriving from a promoter link is recorded as the signup source (migration 017, already used by SOURCES) and then gets the normal welcome and 3 questions (question 3 is skipped: the link already says how they heard). No special first win.
 - `docs/promoter-pack/qr-flyer1.png`, `qr-status.png`, `qr-radio.png`: QR codes for the flyer and two channels (open the bot's chat, tagged `#flyer1`, `#status`, `#radio`). Decoded back and checked to open the right links. Not scanned on a real phone from the sandbox: scan once before printing. Any other tag: ask for a QR for it.
 No DB change. Admin only (customers and staff cannot reach it; tested). Files: `src/lib/promoter.ts`, `src/flows/sources.ts`, `src/flows/adminAlerts.ts`, `src/tests/promoter.test.ts`.
+
+## Voice answers in setup + message spacing (branch fix/onboarding-voice-spacing)
+Found by the stranger test (screen recording, 4 Dec): a voice note sent as the answer to setup question 2 was ignored (generic Hello), and blank lines in every bot message were dropped.
+- **Voice during setup:** while someone is on any of the 3 setup questions, a voice note is transcribed (`transcribeVoice` in `geminiBrain.ts`, English/Pidgin/Yoruba/Hausa/Igbo) and handled exactly like a typed answer. Works on every plan (setup is not a paid feature). Nothing heard -> "Sorry, I could not hear that clearly" + Skip button, question stays open. A voice note that is really a sale leaves setup and goes to the normal brain.
+- **Spacing:** `Reply.text('')` now keeps a blank line; `tidy()` collapses doubles and trims the ends. Affects ALL bot messages (the intended look was always there; it was being stripped).
+- **Not tested live:** real Gemini transcription and real WhatsApp rendering. Rollback: redeploy previous build; no DB change.
