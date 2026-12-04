@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
 import { db } from '../db/supabase.js';
 import { reply, type Reply } from '../services/whatsapp.js';
+import { videoQueue } from '../lib/queues.js';
 import { SOURCE_SUGGESTIONS, sourceLink, summariseSources } from '../lib/source.js';
 import { isPromoterTag, promoterLink, promoterPaste, promoterTag } from '../lib/promoter.js';
 
@@ -112,5 +113,32 @@ export async function promotersReply(phone: string, days = 30): Promise<Reply> {
     `📣 *Promoters (last ${d} days)*`, '',
     ...stats.map((s) => `*${s.source}*: ${s.signups} signed up · ${s.active} started using it · ${s.paid} paying`),
     '', '_"Started using it" = at least one confirmed sale or expense. Paying shops are what to reward._',
+  );
+}
+
+/** ADMIN: EVENT [tag] (default lcci). Live event results: how many signed up through that tag, how many started using it, who they are, and the video line right now. */
+export async function eventReply(phone: string, tagIn?: string | null): Promise<Reply> {
+  const tag = (tagIn ?? 'lcci').trim().toLowerCase().replace(/^#/, '') || 'lcci';
+  const res = await db.from('businesses').select('id, name, owner_phone, created_at, about_business, subscription_tier, business_kind').eq('signup_source', tag).order('created_at', { ascending: false }).limit(200);
+  let rows = res.data as Record<string, unknown>[] | null;
+  if (res.error) {   // migrations 030/031 not run: still show who signed up
+    const plain = await db.from('businesses').select('id, name, owner_phone, created_at, subscription_tier').eq('signup_source', tag).order('created_at', { ascending: false }).limit(200);
+    if (plain.error) return reply(phone).text('Could not read the event results right now. Try again in a minute.');
+    rows = plain.data as Record<string, unknown>[] | null;
+  }
+  const shops = (rows ?? []).filter((b) => !String(b.owner_phone).startsWith('2349000000'));
+  if (!shops.length) return reply(phone).text(`🎪 *Event: #${tag}*`, 'No signups yet through this tag.', `People get in by typing *${tag.toUpperCase()}* to the bot number, or by scanning the QR code.`);
+  const { data: tx } = await db.from('transactions').select('business_id').in('business_id', shops.map((b) => b.id as string)).eq('status', 'confirmed').limit(5000);
+  const used = new Set((tx ?? []).map((t) => t.business_id as string));
+  const paid = shops.filter((b) => b.subscription_tier === 'starter_5k' || b.subscription_tier === 'growth_15k').length;
+  const dayAgo = Date.now() - 86_400_000;
+  const today = shops.filter((b) => Date.parse(String(b.created_at)) > dayAgo).length;
+  const c = await videoQueue.getJobCounts('active', 'waiting', 'prioritized').catch(() => ({} as Record<string, number>));
+  const lines = shops.slice(0, 15).map((b) => `• *${b.name}*${b.about_business ? ` · ${b.about_business}` : ''}\n   ${b.owner_phone} · ${ago(b.created_at as string)} · ${used.has(b.id as string) ? '✅ has logged' : 'not logged yet'}`);
+  return reply(phone).text(
+    `🎪 *Event: #${tag}*`,
+    `*${shops.length}* signed up (${today} in the last 24h) · *${used.size}* started using it · *${paid}* paying`,
+    `🎬 Videos right now: ${c.active ?? 0} being made, ${(c.waiting ?? 0) + (c.prioritized ?? 0)} waiting. Send *VIDEO SPEED* for render times.`,
+    '', ...lines, ...(shops.length > 15 ? ['', `_…and ${shops.length - 15} more. Send *NEW SHOPS 40* for the newest._`] : []),
   );
 }

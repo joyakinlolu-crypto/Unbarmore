@@ -13,6 +13,11 @@ const FIRST_MESSAGES: [string, string, string][] = [
   ['Show me how Unbarmore works #radio', 'radio', 'generic'],
   ['RADIO', 'radio', 'generic'],
   ['radio', 'radio', 'generic'],
+  ['LCCI', 'lcci', 'generic'],
+  ['lcci', 'lcci', 'generic'],
+  ['LCCI event', 'lcci', 'generic'],
+  ['  Lcci!  ', 'lcci', 'generic'],
+  ['Hi, I am from the LCCI event #lcci', 'lcci', 'generic'],
   ['Hi #friend', 'friend', 'generic'],
 ];
 
@@ -21,6 +26,12 @@ describe('every campaign link is recorded under its own channel', () => {
     it(`"${text}" → #${source}, ${hook} first win`, () => { expect(parseArrival(text)).toEqual({ source, hook }); });
   }
   it('a plain hello has no channel and gets the flyer first win', () => { expect(parseArrival('Hi')).toEqual({ source: null, hook: 'generic' }); });
+  it('the word LCCI inside a sentence is not the LCCI event', () => { expect(parseArrival('My LCCI membership is expired').source).toBeNull(); });
+  it('LCCI arrivals are greeted as event guests; everyone else is not', () => {
+    expect(introLines('Ada', false, 4, 'lcci').join('\n')).toContain('meet you at the *LCCI* event');
+    expect(introLines('Ada', false, 4, 'radio').join('\n')).not.toContain('LCCI');
+    expect(introLines('Ada', false, 4).join('\n')).not.toContain('LCCI');
+  });
   it('the word radio inside a sentence is not the radio channel', () => { expect(parseArrival('I heard it on the radio').source).toBeNull(); });
 });
 
@@ -37,7 +48,7 @@ describe('the ready-made links', () => {
     expect(t('fb-debt')).toBe('Track my debtors #fb-debt');
     expect(t('fb-quiet')).toBe('Remind my quiet customers #fb-quiet');
     expect(t('status')).toBe('Make a flyer for me #status');
-    expect(t('lcci')).toBe('LCCI Member Test #lcci');
+    expect(t('lcci')).toBe('Hi, I am from the LCCI event #lcci');
     expect(t('radio')).toBe('Show me how Unbarmore works #radio');
     expect(t('friend')).toBe('Hi #friend');
   });

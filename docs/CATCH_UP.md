@@ -179,3 +179,10 @@ A shop that said "services" at setup (needs migration 031 run; until then nobody
 - Products, both, or never answered: exactly as before.
 - Not changed yet: the evening split still says "Restock %" for service shops (same setting, label only).
 - Rollback: redeploy previous build; no DB change.
+
+## Event kit (branch feat/event-kit)
+- Bare **LCCI** (also "LCCI event", "LCCI member(s)", "LCCI expo") from a new person = the `lcci` signup source, like RADIO. A word inside a sentence ("my LCCI membership") is not counted. LCCI arrivals are greeted as event guests; the link already says how they heard, so setup is 3 questions.
+- Team command **EVENT [tag]** (default lcci): signups, last 24h, started using it, paying, newest 15 (what they sell, logged or not), video line now. Fake test numbers excluded. Works without migrations 030/031 (shows names only).
+- `docs/event-kit/`: `brochure-block.png` (print), `qr-lcci.png`, `README.md` (brochure line, 90-second talk, event-day and follow-up plan).
+- The `LINKS` suggestion for lcci is now "Hi, I am from the LCCI event #lcci" (the old text said "Member Test").
+- No DB change. Rollback: redeploy previous build.
