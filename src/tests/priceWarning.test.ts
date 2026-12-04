@@ -7,7 +7,7 @@ vi.hoisted(() => {
   });
 });
 
-import { matchProduct, priceWarningText, PRICE_TOO_HIGH, PRICE_TOO_LOW } from '../flows/priceWarning.js';
+import { matchProduct, priceWarningText, sellsAtManyPrices, PRICE_TOO_HIGH, PRICE_TOO_LOW } from '../flows/priceWarning.js';
 
 const P = (name: string, price: number | null) => ({ name, name_key: name.toLowerCase(), selling_price_ngn: price });
 
@@ -48,5 +48,14 @@ describe('matchProduct: exactly one product, or none (never a guess)', () => {
   it('empty or junk input is safe', () => {
     for (const n of ['', '   ', '(250ml)', 'the', null as never, undefined as never]) expect(matchProduct(n, honey)).toBeNull();
     expect(matchProduct('Honey', [])).toBeNull();
+  });
+});
+
+describe('sellsAtManyPrices: graded stock under one name is not a typo', () => {
+  it('her cord lace: five different per-yard prices', () => expect(sellsAtManyPrices([4000, 5375, 3500, 4000, 3875])).toBe(true));
+  it('one price, two prices, or tiny wobble is not graded', () => {
+    expect(sellsAtManyPrices([7000])).toBe(false);
+    expect(sellsAtManyPrices([7000, 3500])).toBe(false);
+    expect(sellsAtManyPrices([7000, 7050, 7100, 7000])).toBe(false);
   });
 });

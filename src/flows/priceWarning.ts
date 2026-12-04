@@ -12,7 +12,7 @@ import { ngn } from '../lib/money.js';
 export const PRICE_TOO_LOW = 0.6;
 export const PRICE_TOO_HIGH = 1.6;
 
-export interface KnownProduct { name: string; name_key?: string | null; selling_price_ngn: number | string | null }
+export interface KnownProduct { id?: string; name: string; name_key?: string | null; selling_price_ngn: number | string | null }
 
 const STOP = new Set(['bottle', 'bottles', 'case', 'cases', 'pack', 'packs', 'piece', 'pieces', 'pcs', 'size', 'unit', 'units', 'the', 'and', 'for', 'of', 'big', 'small', 'new']);
 const tokens = (s: string): string[] => String(s ?? '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((t) => t && !STOP.has(t));
@@ -23,7 +23,7 @@ const isSize = (t: string) => /^\d+(?:\.\d+)?(?:ml|l|cl|kg|g|cm|m|yd|yds|inch|in
  * The line must name the SAME thing: its words (sizes and filler like "bottle" aside) equal the product's words, so "Honey Badger Shirt" is not "Honey".
  * When one name has several sizes ("Honey 250ml", "Honey 500ml") the size in the line decides, and no size means no match.
  */
-export function matchProduct(itemName: string, products: KnownProduct[]): { name: string; price: number } | null {
+export function matchProduct(itemName: string, products: KnownProduct[]): { id?: string; name: string; price: number } | null {
   const words = (s: string) => tokens(s).filter((t) => !isSize(t)).join(' ');
   const key = words(itemName);
   if (!key) return null;
@@ -32,7 +32,17 @@ export function matchProduct(itemName: string, products: KnownProduct[]): { name
     const sizes = tokens(itemName).filter(isSize);
     cands = cands.filter((p) => sizes.length > 0 && sizes.every((z) => tokens(p.name).includes(z)));
   }
-  return cands.length === 1 ? { name: cands[0]!.name, price: Number(cands[0]!.selling_price_ngn) } : null;
+  return cands.length === 1 ? { id: cands[0]!.id, name: cands[0]!.name, price: Number(cands[0]!.selling_price_ngn) } : null;
+}
+
+/**
+ * Pure. Does this item sell at several real prices (cord lace in grades: 14k, 16k, 21.5k, all called "Cord Lace")? Three or more distinct prices
+ * whose highest is at least 1.25× the lowest. For such an item a "usual price" does not exist, so warning about it is noise and teaches the owner to ignore warnings.
+ */
+export function sellsAtManyPrices(prices: number[]): boolean {
+  const p = prices.filter((x) => x > 0).map((x) => Math.round(x / 50) * 50);
+  const distinct = new Set(p);
+  return distinct.size >= 3 && Math.max(...p) >= Math.min(...p) * 1.25;
 }
 
 /** Pure. null = nothing to say. */
@@ -48,15 +58,25 @@ const unitPrice = (d: TxnDraft): number => (d.unit_price_ngn && d.unit_price_ngn
 export async function priceWarning(businessId: string, drafts: TxnDraft[]): Promise<string | null> {
   const sales = drafts.filter((d) => d.tx_type === 'sale' && d.item_name && unitPrice(d) > 0);
   if (!sales.length) return null;
-  const { data } = await db.from('products').select('name, name_key, selling_price_ngn').eq('business_id', businessId).limit(500);
+  const { data } = await db.from('products').select('id, name, name_key, selling_price_ngn').eq('business_id', businessId).limit(500);
   const products = (data ?? []) as KnownProduct[];
   const seen = new Set<string>(); const lines: string[] = [];
   for (const d of sales) {
     const m = matchProduct(d.item_name!, products);
     if (!m || seen.has(m.name.toLowerCase())) continue;
+    // Same item at several prices in THIS message, or in her last 60 days of sales: it is graded stock, not a typo.
+    const sameItem = sales.filter((x) => matchProduct(x.item_name!, products)?.name === m.name).map(unitPrice);
+    if (sellsAtManyPrices(sameItem) || (m.id && sellsAtManyPrices(await recentPrices(businessId, m.id)))) { seen.add(m.name.toLowerCase()); continue; }
     const w = priceWarningText(m.name, unitPrice(d), m.price);
     if (w) { lines.push(w); seen.add(m.name.toLowerCase()); }
     if (lines.length === 2) break;
   }
   return lines.length ? lines.join('\n') : null;
+}
+
+async function recentPrices(businessId: string, productId: string): Promise<number[]> {
+  const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+  const { data } = await db.from('transactions').select('unit_price_ngn').eq('business_id', businessId).eq('product_id', productId).eq('tx_type', 'sale')
+    .in('status', ['confirmed', 'pending_confirm']).gte('created_at', since).limit(200);
+  return ((data ?? []) as { unit_price_ngn: number | null }[]).map((r) => Number(r.unit_price_ngn ?? 0));
 }

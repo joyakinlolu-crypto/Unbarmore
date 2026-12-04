@@ -198,3 +198,6 @@ Entries logged but never confirmed are invisible to every total, so a forgotten 
 - adds a **✅ Confirm latest** button (the normal `TXC:<batch>` confirm, so receipts, stock warnings and everything else behave exactly as a normal confirm); if several batches wait, the rest follow the next evening;
 - ignores entries made in the last 10 minutes (someone still mid-entry) and anything older than 36 hours.
 No extra message is sent (so no extra Meta cost) and there is no DB change. Rollback: redeploy previous build.
+
+## Same name, different grades: no false price warning (branch fix/variable-price)
+Cord Lace sells at several prices under one name. Every entry got "usually sells at ₦16,000 each, but this entry has ₦4,000". Now `sellsAtManyPrices` (priceWarning.ts) stays silent when the same item shows 3+ different prices (highest at least 1.25× the lowest) in the same message or in her last 60 days of sales. One-price items still warn. No database change. Rollback: redeploy the previous build.
