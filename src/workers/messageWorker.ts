@@ -469,7 +469,7 @@ async function onboardingAbout(actor: Actor, text: string, session: Session): Pr
   const about = parseAbout(text);
   if (!about && !isSkip(text) && !p.tries) {
     await setSession(actor.phone, 'ONBOARDING_ABOUT', { ...p, tries: 1 });
-    return reply(actor.phone).text('Tell me in a few words what you sell or do, e.g. _Ankara and lace_ or _hair and wigs_.').button('ONB_ASKIP', 'Skip');
+    return reply(actor.phone).text('Tell me in a few words what you sell or do, e.g. _Ankara and lace_ or _braiding and makeup_.').button('ONB_ASKIP', 'Skip');
   }
   return afterAbout(actor, about, p);
 }

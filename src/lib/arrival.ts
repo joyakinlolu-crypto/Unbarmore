@@ -47,7 +47,7 @@ export function introLines(firstName: string | null, referralSaved: boolean, que
 /** Question 2. Free text, in their own words: nobody is forced into a category list. */
 export const aboutQuestion = (name: string | null): string[] => [
   `${name ? `Nice, *${name}*! 🙌 ` : ''}*2. What do you sell or do?*`,
-  'Say it your own way, e.g. _Ankara and lace_, _hair and wigs_, _cakes and small chops_.',
+  'Say it your own way, e.g. _Ankara and lace_, _braiding and makeup_, _cakes and small chops_.',
 ];
 
 /** Last onboarding step: ONE first win, matched to the link they came from (or to what they said they sell). Pure. */
@@ -56,5 +56,5 @@ export function firstWinLines(hook: Hook, name: string | null, about: string | n
   if (hook === 'debt') return [hi, '', '💸 *Let\'s get your debts on the record, now.* Send a voice note or type who owes you:', '_Femi owes me 14k, Kalu 28k, Mama Tunde 9k_', '', 'Then say *CHASE* and I write a polite reminder for each one, ready to send.'];
   if (hook === 'quiet') return [hi, '', '📞 *Let\'s bring quiet customers back, now.* Send me 3 customers who stopped buying, with their numbers:', '_add my customers: Femi 08031234567, Kalu 08051234567, Ada 08091234567_', '', 'Then say *WIN BACK* and I write a come-back message for each one. You tap send.'];
   if (hook === 'flyer') return [hi, '', '🖼️ *Your first flyer, in about 30 seconds.* Send ONE product photo with this as the caption:', '_flyer Ankara gown 15k_', '', 'Got a debt on your mind instead? Just tell me: _Femi owes me 14k_.'];
-  return [hi, '', '*What do you forget most in your business?* Pick one and I\'ll start helping you remember it. Not sure? Just tell me your last sale.'];
+  return [hi, '', '*What do you forget most in your business?* Pick one and I\'ll start helping you remember it. Not sure? Just tell me your last sale, like _Sold 2 lace 40k_ or _Did braids for Ada 15k_.'];
 }

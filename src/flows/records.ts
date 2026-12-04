@@ -98,7 +98,7 @@ export function cleanProducts(raw: { name: string; quantity?: number; cost_price
 export async function proposeProducts(actor: Actor, kv: KV, raw: Parameters<typeof cleanProducts>[0]): Promise<Reply> {
   if (!can(actor, 'set_products')) return ownerOnlyReply(actor, 'set_products');   // owner only: checked before anything is read or written
   const items = cleanProducts(raw);
-  if (!items.length) return reply(actor.phone).text('Tell me the item with a stock count or a price, e.g. _I have 50 lace, cost 15k, I sell 20k_');
+  if (!items.length) return reply(actor.phone).text('Tell me the item with a stock count or a price, e.g. _I have 50 lace, cost 15k, I sell 20k_.', 'No stock? If you sell a service, just say what you charge, e.g. _Braiding 15k_.');
   if (items.length > MAX_RECORD_LINES) return reply(actor.phone).text(`That's ${items.length} items. Please send ${MAX_RECORD_LINES} or fewer at a time.`);
 
   const { data } = await db.from('products').select('name_key, stock_qty, cost_price_ngn, selling_price_ngn').eq('business_id', actor.business.id).in('name_key', items.map((i) => nameKey(i.name)));

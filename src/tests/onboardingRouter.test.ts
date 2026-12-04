@@ -366,3 +366,16 @@ describe('question 2 versus a real sale', () => {
     expect(h.state.routeCalls.length).toBe(1);
   });
 });
+
+describe('people who sell services, not stock', () => {
+  it('question 2 gives a service example, and the first win shows how to log a service', async () => {
+    midway('ONBOARDING_ABOUT', { skipHeard: true }, { name: 'Ada Braids' });
+    const r = await say(OWNER, 'I do braiding and makeup');
+    expect(bizUpdates().some((u) => u.about_business === 'braiding and makeup')).toBe(true);
+    expect(r).toContain('Did braids for Ada 15k');
+  });
+  it('the "no usable answer" retry also shows a service example', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Braids' });
+    expect(await say(OWNER, '👍')).toContain('braiding and makeup');
+  });
+});
