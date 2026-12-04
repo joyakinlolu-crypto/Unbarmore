@@ -201,3 +201,10 @@ No extra message is sent (so no extra Meta cost) and there is no DB change. Roll
 
 ## Same name, different grades: no false price warning (branch fix/variable-price)
 Cord Lace sells at several prices under one name. Every entry got "usually sells at ₦16,000 each, but this entry has ₦4,000". Now `sellsAtManyPrices` (priceWarning.ts) stays silent when the same item shows 3+ different prices (highest at least 1.25× the lowest) in the same message or in her last 60 days of sales. One-price items still warn. No database change. Rollback: redeploy the previous build.
+
+## Unit check: "at the rate of 16,000" for all, or for each? (branch feat/unit-check)
+Any shop that sells by a measure (yards, kg, litres, crates) says "4 yards at the rate of 16,000", and the bot always read it as 16,000 for all four. Three general changes, none tied to one shop, no setup question:
+1. The confirm card now shows the price per unit: `4 × Cord Lace — ₦16,000 (₦4k each)`.
+2. `src/flows/unitCheck.ts`: if the per-unit price is far below anything THIS shop charged for the item in the last 90 days (needs 2+ past sales), but the figure said is a normal one-unit price, the card asks "for all 4, or for each?" and the third button becomes 🔁 *Each, not total* (button `TXP`). Silent for graded stock (wide price band), one-unit sales, too little history.
+3. The button multiplies the still-waiting line (only pending, only this business); a part payment stays as said. Confirm keeps exactly what was said.
+No database change. Rollback: redeploy the previous build.
