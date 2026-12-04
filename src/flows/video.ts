@@ -1,4 +1,5 @@
 import { etaLine } from '../lib/eta.js';
+import { aheadOfMe, avgRenderMinutes, videoPriority } from '../lib/videoLane.js';
 import { PLANS, VIDEOS_PER_DAY } from '../config/plans.js';
 import { consumeQuota, consumeVideoCredit, db, ledgerReady, opCharged, opKeyColumnReady, refundQuota, refundVideoCredit, upsertProduct, type Actor, type Business } from '../db/supabase.js';
 import { nextOpRef, onFinalAttempt } from '../lib/opScope.js';
@@ -14,6 +15,13 @@ import { env } from '../config/env.js';
 import { FIX_COMMAND, FIX_FREE_LIMIT, isRecentVideo, isWaitingForFix, parseFix, saysWrong, stopWaitingForFix, takeFreeFix, waitForFix } from '../lib/videoFix.js';
 import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { can } from '../lib/permissions.js';
+
+/** The honest wait sentence for the owner's own place in line (paying customers are served first), using real render times once we have them. Free users are told, truthfully, that paying skips the line. */
+async function waitLine(lane: number, jobId: string): Promise<string[]> {
+  const ahead = await aheadOfMe(videoQueue, lane, jobId);
+  const line = etaLine(ahead, Number(process.env.VIDEO_CONCURRENCY) || 1, await avgRenderMinutes());
+  return ahead > 0 && lane >= 9 ? [line, '⭐ Paid plans go to the front of the line. Send *PLANS* to see them.'] : [line];
+}
 
 type VideoRequest = { productName: string; priceNgn: number | null; deliveryInfo: string | null; rawPaths: string[]; clearance?: boolean; pidgin?: boolean; voice?: Voice };
 
@@ -74,9 +82,10 @@ async function startVideoOnce(actor: Actor, p: VideoRequest, opKey: string): Pro
     // 3. Record how it was paid BEFORE it can be rendered, then queue it. The queue entry has the job's id, so queueing twice is one entry.
     await db.from('video_jobs').update({ credit_funded: funded }).eq('id', videoId);
     const job: VideoJob = { videoId, businessId: b.id, phone: actor.phone };
-    await videoQueue.add('render', job, { jobId: `video-${videoId}` });
+    const lane = videoPriority({ tier: b.subscription_tier, creditFunded: funded });
+    await videoQueue.add('render', job, { jobId: `video-${videoId}`, priority: lane });
     const isMiniPlan = !funded && plan.videoLength === 'mini';
-    const ahead = await videoQueue.getJobCounts('waiting', 'active').then((c) => Math.max(0, (c.waiting ?? 0) + (c.active ?? 0) - 1)).catch(() => 0);
+    const wait = await waitLine(lane, `video-${videoId}`);
     return reply(actor.phone).text(
       `🎬 Making your ${p.clearance ? '48-hour flash-sale ' : ''}video for *${p.productName}*${p.priceNgn ? ` at ${ngn(p.priceNgn)}` : ''}.`,
       'Customers will see your WhatsApp number on it so they can order.',
@@ -84,7 +93,7 @@ async function startVideoOnce(actor: Actor, p: VideoRequest, opKey: string): Pro
       ...(note ? [note] : []),
       ...(p.rawPaths.length > (isMiniPlan ? env.VIDEO_MAX_PHOTOS_MINI : env.VIDEO_MAX_PHOTOS_FULL) ? [`📸 I'll use your best ${isMiniPlan ? env.VIDEO_MAX_PHOTOS_MINI : env.VIDEO_MAX_PHOTOS_FULL} photos.`] : []),
       ...(funded ? [`🎟️ Used 1 video credit (${Math.max(0, Number(b.video_credits ?? 1) - 1)} left).`] : []),
-      etaLine(ahead, Number(process.env.VIDEO_CONCURRENCY) || 1),
+      ...wait,
     );
   } catch (e) {
     // A failure is retried and the retry reuses everything above. Only when no retry is coming is the job cancelled and the charge returned.
@@ -119,6 +128,7 @@ async function startVideoInterim(
   // INTERIM (replaced by the usage ledger): anything that fails after the allowance was taken gives it back, and a job row that was
   // written but never queued is marked failed, so neither a retry nor the stuck-video cleanup can charge or refund it twice.
   let jobId: string | null = null;
+  const lane = videoPriority({ tier: b.subscription_tier, creditFunded: funded });
   const plan = PLANS[actor.business.subscription_tier];
   const isMiniPlan = !funded && plan.videoLength === 'mini';
   const wanted = p.voice ?? (p.pidgin ? 'pidgin' : 'english');
@@ -149,14 +159,14 @@ async function startVideoInterim(
     jobId = data.id as string;
 
     const job: VideoJob = { videoId: data.id as string, businessId: actor.business.id, phone: actor.phone };
-    await videoQueue.add('render', job, { jobId: `video-${data.id}` });
+    await videoQueue.add('render', job, { jobId: `video-${data.id}`, priority: lane });
   } catch (e) {
     if (jobId) await db.from('video_jobs').update({ status: 'failed', error_message: 'could not be queued' }).eq('id', jobId).then(() => undefined, () => undefined);
     await giveBack();
     throw e;
   }
   // How many videos are ahead of this one (waiting or being made, not counting itself): an honest wait instead of a fixed promise.
-  const ahead = await videoQueue.getJobCounts('waiting', 'active').then((c) => Math.max(0, (c.waiting ?? 0) + (c.active ?? 0) - 1)).catch(() => 0);
+  const wait = await waitLine(lane, `video-${jobId}`);
 
   return reply(actor.phone).text(
     `🎬 Making your ${p.clearance ? '48-hour flash-sale ' : ''}video for *${p.productName}*${p.priceNgn ? ` at ${ngn(p.priceNgn)}` : ''}.`,
@@ -165,7 +175,7 @@ async function startVideoInterim(
     ...(note ? [note] : []),
     ...(p.rawPaths.length > (isMiniPlan ? env.VIDEO_MAX_PHOTOS_MINI : env.VIDEO_MAX_PHOTOS_FULL) ? [`📸 I'll use your best ${isMiniPlan ? env.VIDEO_MAX_PHOTOS_MINI : env.VIDEO_MAX_PHOTOS_FULL} photos (the first ones you sent).`] : []),
     ...(funded ? [`🎟️ Used 1 video credit (${Math.max(0, Number(b.video_credits ?? 1) - 1)} left).`] : []),
-    etaLine(ahead, Number(process.env.VIDEO_CONCURRENCY) || 1),
+    ...wait,
   );
 }
 
@@ -248,9 +258,9 @@ export async function fixLastVideo(actor: Actor, fix: { name: string; about: str
   const claimed = await db.from('video_jobs').update({ status: 'queued', product_id: productId, error_message: null, created_at: new Date().toISOString() })
     .eq('id', id).eq('status', 'completed').select('id');
   if (!claimed.data?.length) return reply(actor.phone).text('⏳ That video is already being remade.');
-  await videoQueue.add('render', { videoId: id, businessId: b.id, phone: actor.phone, redo: true, about: fix.about } satisfies VideoJob, { jobId: `video-${id}-fix${n}` });
-  const ahead = await videoQueue.getJobCounts('waiting', 'active').then((c) => Math.max(0, (c.waiting ?? 0) + (c.active ?? 0) - 1)).catch(() => 0);
-  return reply(actor.phone).text(`🔧 Remaking your video as *${fix.name}*.`, '🆓 Free: no video used. Your first video stays yours until the new one arrives.', etaLine(ahead, Number(process.env.VIDEO_CONCURRENCY) || 1));
+  const lane = videoPriority({ tier: b.subscription_tier, redo: true });
+  await videoQueue.add('render', { videoId: id, businessId: b.id, phone: actor.phone, redo: true, about: fix.about } satisfies VideoJob, { jobId: `video-${id}-fix${n}`, priority: lane });
+  return reply(actor.phone).text(`🔧 Remaking your video as *${fix.name}*.`, '🆓 Free: no video used. Your first video stays yours until the new one arrives.', ...(await waitLine(lane, `video-${id}-fix${n}`)));
 }
 const nameKeyOf = (n: string) => n.trim().replace(/\s+/g, ' ').toLowerCase();
 

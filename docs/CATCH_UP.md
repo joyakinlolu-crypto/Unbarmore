@@ -154,3 +154,10 @@ Found by the stranger test (screen recording, 4 Dec): a voice note sent as the a
 - **Voice during setup:** while someone is on any of the 3 setup questions, a voice note is transcribed (`transcribeVoice` in `geminiBrain.ts`, English/Pidgin/Yoruba/Hausa/Igbo) and handled exactly like a typed answer. Works on every plan (setup is not a paid feature). Nothing heard -> "Sorry, I could not hear that clearly" + Skip button, question stays open. A voice note that is really a sale leaves setup and goes to the normal brain.
 - **Spacing:** `Reply.text('')` now keeps a blank line; `tidy()` collapses doubles and trims the ends. Affects ALL bot messages (the intended look was always there; it was being stripped).
 - **Not tested live:** real Gemini transcription and real WhatsApp rendering. Rollback: redeploy previous build; no DB change.
+
+## Video speed (branch feat/video-speed)
+- **Priority lane:** paying customers (Starter/Growth, or anyone who bought a video credit) are rendered before free-trial users; a free "Fix this video" remake goes one step ahead of its own group (`src/lib/videoLane.ts`, BullMQ `priority`, lower = first). Nobody is cancelled; free users just wait behind paid ones.
+- **Honest wait message:** "N videos ahead" now counts only those that will really go before you. Free users who must wait are told paid plans go to the front (`PLANS`).
+- **Real render times:** every finished render's seconds are stored in Redis (last 200). The wait estimate uses the real average once 3+ renders exist (2 min before that). Team command **VIDEO SPEED** shows average / slowest / longest, the line right now, and videos per hour per server. No database change. Redis is not permanent: after a Redis wipe the numbers restart.
+- **Not changed:** `VIDEO_CONCURRENCY` (your Railway decision; raise only with more RAM, ~600 MB per render).
+- Rollback: redeploy previous build.
