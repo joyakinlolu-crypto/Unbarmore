@@ -2,6 +2,7 @@ import { GoogleGenAI, type Part } from '@google/genai';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { noteGeminiError } from '../lib/alerts.js';
+import { kindHint } from '../lib/shopKind.js';
 import { recordUsage, type UsageKind } from '../lib/usage.js';
 import { MINI_VIDEO } from '../config/plans.js';
 
@@ -209,13 +210,14 @@ export interface BrainInput {
   audio?: { data: Buffer; mimeType: string };
   image?: { data: Buffer; mimeType: string; caption?: string };
   /** owing: customers who currently owe the business, as "Femi ₦14,000". Lets the router tell a debt payment from a fresh sale. */
-  business: { name: string; recentProducts: string[]; todayWat: string; owing?: string[] };
+  business: { name: string; recentProducts: string[]; todayWat: string; owing?: string[]; kind?: 'products' | 'services' | 'both' | null };
 }
 
 const ROUTER_SYSTEM = (b: BrainInput['business']) => `
 You are Unbarmore, the WhatsApp sales, video and profit co-pilot for "${b.name}", a Nigerian small business.
 Today (Nigerian time) is ${b.todayWat}. Never assume which city or state the business is in, and never name one unless the owner did: Unbarmore serves shops all over Nigeria. Known products: ${b.recentProducts.slice(0, 40).join(', ') || 'none yet'}.
 Customers who currently owe this business: ${b.owing?.length ? b.owing.slice(0, 30).join('; ') : 'none recorded yet'}.
+${kindHint(b.kind ?? null)}
 
 Classify the message into exactly one intent and fill ONLY that intent's field:
 - LOG_TRANSACTION → "transactions". Something that HAPPENED now: a sale, expense, restock or a debt payment. Split compound statements into atomic lines.

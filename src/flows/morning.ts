@@ -1,4 +1,5 @@
 import { PLANS } from '../config/plans.js';
+import { isServiceShop } from '../lib/shopKind.js';
 import { db, ledgerSummary, type Business } from '../db/supabase.js';
 import { ngn, watDateKey } from '../lib/money.js';
 import { profitLabel, profitPhrase, profitView } from '../lib/profit.js';
@@ -157,7 +158,7 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
     ledgerSummary(biz.id, from, to),
     dueDebts(biz.id),
     clientStats(biz.id).catch(() => []),
-    db.from('products').select('name, stock_qty').eq('business_id', biz.id).gt('cost_price_ngn', 0).lte('stock_qty', 2).order('stock_qty', { ascending: true }).limit(2),
+    isServiceShop(biz) ? Promise.resolve({ data: [] as { name: string; stock_qty: number }[] }) : db.from('products').select('name, stock_qty').eq('business_id', biz.id).gt('cost_price_ngn', 0).lte('stock_qty', 2).order('stock_qty', { ascending: true }).limit(2),
   ]);
   const v = profitView(s);
   return {
@@ -166,7 +167,7 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
     debts,
     quiet: lapsed(clients).slice(0, 2).map((c) => ({ name: c.name, days: Math.floor((Date.now() - new Date(c.lastBuy!).getTime()) / DAY), spent: c.spent })),
     lowStock: (prods.data ?? []).map((p) => ({ name: p.name as string, left: Math.max(0, Number(p.stock_qty)) })),
-    runningOut: await runningOutFor(biz.id).catch(() => []),
+    runningOut: isServiceShop(biz) ? [] : await runningOutFor(biz.id).catch(() => []),
     quotes: PLANS[biz.subscription_tier].quoteExpiry ? await quotesDue(biz.id).catch(() => []) : [],
     isMonday: new Date(Date.now() + 3600_000).getUTCDay() === 1,
     appNudge: appNudgeFor(biz.created_at, await appUsage(biz.id).catch(() => 'alerts' as const), 'morning'),

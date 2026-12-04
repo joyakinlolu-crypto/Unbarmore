@@ -170,3 +170,12 @@ Stranger test #2 (4 Dec, 3:04pm): "I Sell radio air time for adverts" answered q
 - **Real render times:** every finished render's seconds are stored in Redis (last 200). The wait estimate uses the real average once 3+ renders exist (2 min before that). Team command **VIDEO SPEED** shows average / slowest / longest, the line right now, and videos per hour per server. No database change. Redis is not permanent: after a Redis wipe the numbers restart.
 - **Not changed:** `VIDEO_CONCURRENCY` (your Railway decision; raise only with more RAM, ~600 MB per render).
 - Rollback: redeploy previous build.
+
+## Service mode (branch feat/service-mode)
+A shop that said "services" at setup (needs migration 031 run; until then nobody counts as a service shop) now never sees stock talk:
+- The AI is told it holds no stock: supplies used up doing the work (hair, fuel, data) are filed as an **expense**, never a "restock" (so true profit stays right), and it never asks for stock counts or cost prices. "Both" shops: goods bought to resell = restock, supplies used in a service = expense.
+- 7 AM morning note: no low-stock or running-out lines. Sunday report: no dead-stock line (so no "Clear dead stock" button).
+- Asking "dead stock" / "stock left", tapping the Stock button, or the dead-stock promo gives a service-friendly answer (profit, who owes, win back).
+- Products, both, or never answered: exactly as before.
+- Not changed yet: the evening split still says "Restock %" for service shops (same setting, label only).
+- Rollback: redeploy previous build; no DB change.

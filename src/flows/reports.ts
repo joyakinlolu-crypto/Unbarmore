@@ -1,4 +1,5 @@
 import { can, ownerOnlyReply } from '../lib/permissions.js';
+import { isServiceShop } from '../lib/shopKind.js';
 import { PLANS } from '../config/plans.js';
 import { completenessFor } from './completeness.js';
 import {
@@ -42,7 +43,7 @@ export async function buildWeeklyReport(b: Business): Promise<WeeklyReport> {
     expensesByCategory(b.id, cur.from, cur.to),
     expensesByCategory(b.id, prev.from, prev.to),
     debtors(b.id, 10),
-    deadStock(b.id, 21),
+    isServiceShop(b) ? Promise.resolve([] as Awaited<ReturnType<typeof deadStock>>) : deadStock(b.id, 21),
     topProducts(b.id, cur.from, cur.to, 5),
     moneyBack(b).catch(() => undefined),
   ]);
@@ -143,6 +144,7 @@ export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'englis
 }
 
 export async function deadStockPromoReply(actor: Actor): Promise<Reply> {
+  if (isServiceShop(actor.business)) return reply(actor.phone).text('You sell services, so there is no stock to clear. 💪 To fill your diary, say *WIN BACK* and I will write a come-back message for customers who went quiet.');
   const dead = await deadStock(actor.business.id, 21);
   if (!dead[0]) return reply(actor.phone).text('No dead stock — everything sold in the last 21 days. 💪');
   return startClearanceVideo(actor, actor.business, dead[0].id);
