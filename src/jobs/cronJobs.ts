@@ -20,7 +20,7 @@ import { reply, sendTemplate } from '../services/whatsapp.js';
 import { buildDailyPush } from '../flows/dailyPush.js';
 import { nudgeLine } from '../flows/onboarding.js';
 import { pendingLines, pendingSummary, type PendingSummary } from '../flows/pendingReminder.js';
-import { appNudgeFor, appNudgeText, appUsage, composeMorning, gatherMorning, tomorrowLine } from '../flows/morning.js';
+import { appNudgeFor, appNudgeText, appUsage, composeMorning, customersAddedBetween, doneLine, gatherMorning, productsUpdatedBetween, tomorrowLine } from '../flows/morning.js';
 import { remindersOff } from '../flows/reminders.js';
 import { profitView } from '../lib/profit.js';
 import { setAsideText, splitFromString } from '../lib/setAside.js';
@@ -132,7 +132,9 @@ async function dailyCheckin(): Promise<void> {
     if (t.tx_count === 0 && pend.entries > 0) {
       r.text(`🌙 *${biz.name}*`, ...pendingLines(pend, 0));   // entries exist but none confirmed: "nothing recorded today" would be untrue
     } else if (t.tx_count === 0) {
-      r.text(`🌙 *${biz.name}* — nothing recorded today.`, 'Did you sell anything? Send a quick voice note and I\'ll add it.');
+      const [np, nc] = await Promise.all([productsUpdatedBetween(biz.id, from, to).catch(() => 0), customersAddedBetween(biz.id, from, to).catch(() => 0)]);
+      if (np + nc > 0) r.text(`🌙 *${biz.name}*`, `${doneLine(np, nc)} today, thank you. No sales are recorded yet.`, 'Did you sell anything? Send a quick voice note and I\'ll add it.');
+      else r.text(`🌙 *${biz.name}* — nothing recorded today.`, 'Did you sell anything? Send a quick voice note and I\'ll add it.');
     } else {
       r.text(
         `🌙 *Cash-in-hand check*`,

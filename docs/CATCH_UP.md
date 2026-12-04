@@ -198,3 +198,6 @@ Entries logged but never confirmed are invisible to every total, so a forgotten 
 - adds a **✅ Confirm latest** button (the normal `TXC:<batch>` confirm, so receipts, stock warnings and everything else behave exactly as a normal confirm); if several batches wait, the rest follow the next evening;
 - ignores entries made in the last 10 minutes (someone still mid-entry) and anything older than 36 hours.
 No extra message is sent (so no extra Meta cost) and there is no DB change. Rollback: redeploy previous build.
+
+## "Nothing recorded" also ignored customers added (branch fix/morning-customers-added)
+Real screenshot (4 Dec): at 8:03 PM she added a customer ("1 customer on your list") and at 9 PM and 7 AM the bot still said "nothing recorded". A customer is not a sale, but it is work. The 7 AM note and the 9 PM check-in now say what she did ("You updated 3 products and added 1 customer yesterday. That is not a sale, so no sales were recorded.") and ask for the sales. Truly nothing still says "nothing recorded". Builds on the earlier products/unconfirmed fix. No DB change. Rollback: redeploy previous build.

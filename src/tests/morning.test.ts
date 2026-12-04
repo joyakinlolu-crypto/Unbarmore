@@ -43,6 +43,16 @@ describe('7 AM note: "nothing entered yesterday" must be true', () => {
     expect(t).not.toContain('Nothing was recorded yesterday');
     expect(t).toContain('Sold 2 lace 40k');
   });
+  it('a customer added (not a sale) is acknowledged too: the exact case from the screenshot', () => {
+    const t = text(composeMorning(facts({ ...none, customersAdded: 1 })));
+    expect(t).toContain('You added 1 customer yesterday');
+    expect(t).toContain('not a sale');
+    expect(t).not.toContain('Nothing was recorded yesterday');
+    expect(t).toContain('Sold 2 lace 40k');
+  });
+  it('products and customers together', () => {
+    expect(text(composeMorning(facts({ ...none, productsUpdated: 3, customersAdded: 2 })))).toContain('You updated 3 products and added 2 customers yesterday');
+  });
   it('entries she never confirmed are named, with what to do, and come first', () => {
     const t = text(composeMorning(facts({ ...none, unconfirmed: 2 })));
     expect(t).toContain('Nothing was *confirmed* yesterday');
