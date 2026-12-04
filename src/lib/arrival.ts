@@ -28,7 +28,7 @@ export function parseArrival(text: string): Arrival {
  * Nothing here asks them to do work yet: the three quick questions (name, what you sell, how you heard) come first, so every shop is known
  * before it is sent to a flyer or a video. Pure.
  */
-export function introLines(firstName: string | null, referralSaved: boolean, questions: 2 | 3): string[] {
+export function introLines(firstName: string | null, referralSaved: boolean, questions: 2 | 3 | 4): string[] {
   return [
     `👋 Welcome to *Unbarmore*${firstName ? `, ${firstName}` : ''}!`,
     'I am your business assistant on WhatsApp. Talk to me or send a voice note, and I will:',
@@ -44,6 +44,12 @@ export function introLines(firstName: string | null, referralSaved: boolean, que
   ];
 }
 
+/** Question 3: one tap, so nobody has to type. Tells us whether this business has stock (products), not (services), or both. */
+export const kindQuestion = (): string[] => [
+  '*3. Do you sell products, offer services, or both?*',
+  'Tap one. _Products_ = things you stock (lace, honey, phones). _Services_ = your work or time (braiding, radio slots, repairs).',
+];
+
 /** Question 2. Free text, in their own words: nobody is forced into a category list. */
 export const aboutQuestion = (name: string | null): string[] => [
   `${name ? `Nice, *${name}*! 🙌 ` : ''}*2. What do you sell or do?*`,
@@ -51,10 +57,10 @@ export const aboutQuestion = (name: string | null): string[] => [
 ];
 
 /** Last onboarding step: ONE first win, matched to the link they came from (or to what they said they sell). Pure. */
-export function firstWinLines(hook: Hook, name: string | null, about: string | null): string[] {
+export function firstWinLines(hook: Hook, name: string | null, about: string | null, kind: 'products' | 'services' | 'both' | null = null): string[] {
   const hi = `🎉 You're all set${name ? `, *${name}*` : ''}!${about ? ` I'll help your *${about}* business make more and lose less.` : ''}`;
   if (hook === 'debt') return [hi, '', '💸 *Let\'s get your debts on the record, now.* Send a voice note or type who owes you:', '_Femi owes me 14k, Kalu 28k, Mama Tunde 9k_', '', 'Then say *CHASE* and I write a polite reminder for each one, ready to send.'];
   if (hook === 'quiet') return [hi, '', '📞 *Let\'s bring quiet customers back, now.* Send me 3 customers who stopped buying, with their numbers:', '_add my customers: Femi 08031234567, Kalu 08051234567, Ada 08091234567_', '', 'Then say *WIN BACK* and I write a come-back message for each one. You tap send.'];
   if (hook === 'flyer') return [hi, '', '🖼️ *Your first flyer, in about 30 seconds.* Send ONE product photo with this as the caption:', '_flyer Ankara gown 15k_', '', 'Got a debt on your mind instead? Just tell me: _Femi owes me 14k_.'];
-  return [hi, '', '*What do you forget most in your business?* Pick one and I\'ll start helping you remember it. Not sure? Just tell me your last sale, like _Sold 2 lace 40k_ or _Did braids for Ada 15k_.'];
+  return [hi, '', '*What do you forget most in your business?* Pick one and I\'ll start helping you remember it. Not sure? Just tell me your last sale, like ' + (kind === 'products' ? '_Sold 2 lace 40k_.' : kind === 'services' ? '_Did braids for Ada 15k_.' : '_Sold 2 lace 40k_ or _Did braids for Ada 15k_.')];
 }

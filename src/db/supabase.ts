@@ -60,6 +60,8 @@ export interface Business {
   /** What the shop sells, in its own words, and how it heard about us. Need migration 030. */
   about_business?: string | null;
   heard_from?: string | null;
+  /** 'products' | 'services' | 'both'. Needs migration 031. */
+  business_kind?: string | null;
   /** Locked Growth price for a founding shop, until founding_until. Needs migration 014. */
   founding_price_ngn?: number | null;
   founding_until?: string | null;
@@ -197,7 +199,7 @@ export async function addStaff(businessId: string, phone: string, fullName: stri
 // ───────────── Sessions & 24h window ─────────────
 
 export type SessionState =
-  | 'IDLE' | 'ONBOARDING_NAME' | 'ONBOARDING_ABOUT' | 'ONBOARDING_REFERRAL' | 'AWAITING_VIDEO_DETAILS'
+  | 'IDLE' | 'ONBOARDING_NAME' | 'ONBOARDING_ABOUT' | 'ONBOARDING_KIND' | 'ONBOARDING_REFERRAL' | 'AWAITING_VIDEO_DETAILS'
   | 'AWAITING_FLYER_INFO' | 'AWAITING_TX_CONFIRM' | 'AWAITING_TX_EDIT' | 'AWAITING_PAYOUT_DETAILS' | 'AWAITING_SHEET_LINK' | 'AWAITING_BUYER' | 'AWAITING_DATE';
 
 export interface Session {
