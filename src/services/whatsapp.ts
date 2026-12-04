@@ -122,7 +122,7 @@ export class Reply {
   constructor(readonly to: string) {}
 
   text(...lines: (string | null | undefined | false)[]): this {
-    for (const l of lines) if (l) this.lines.push(l);
+    for (const l of lines) if (l || l === '') this.lines.push(l);
     return this;
   }
   button(id: string, title: string): this {
@@ -159,7 +159,7 @@ export class Reply {
   get isEmpty(): boolean { return this.lines.length === 0 && !this.media; }
 
   toPayload(): Record<string, unknown> {
-    const body = this.lines.join('\n');
+    const body = tidy(this.lines);
     const context = this.replyTo ? { context: { message_id: this.replyTo } } : {};
 
     if (this.buttons.length || this.list) {
@@ -245,4 +245,15 @@ export async function downloadMedia(mediaId: string): Promise<{ data: Buffer; mi
   const fileRes = await fetch(meta.url, { headers: { Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}` } });
   if (!fileRes.ok) throw new Error(`media download failed ${fileRes.status}`);
   return { data: Buffer.from(await fileRes.arrayBuffer()), mimeType: meta.mime_type.split(';')[0]!.trim() };
+}
+
+/** Joins message lines, keeping single blank lines as spacing but never leading/trailing/double blanks. */
+export function tidy(lines: string[]): string {
+  const out: string[] = [];
+  for (const l of lines) {
+    if (l === '' && (out.length === 0 || out[out.length - 1] === '')) continue;
+    out.push(l);
+  }
+  while (out.length && out[out.length - 1] === '') out.pop();
+  return out.join('\n');
 }

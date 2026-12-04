@@ -19,6 +19,7 @@ const h = vi.hoisted(() => {
     redis: new Map<string, unknown>(),
     brain: null as unknown,
     routeCalls: [] as { business: { owing?: string[] } }[],
+    heard: '' as string,
     pdfs: [] as Record<string, unknown>[],
   };
   function chain(table: string) {
@@ -80,7 +81,12 @@ vi.mock('../services/pdfGenerator.js', async (orig) => {
 });
 vi.mock('../services/geminiBrain.js', async (orig) => {
   const real = await orig<typeof import('../services/geminiBrain.js')>();
-  return { ...real, routeMessage: vi.fn(async (input: { business: { owing?: string[] } }) => { h.state.routeCalls.push(input); return h.state.brain; }) };
+  return { ...real, transcribeVoice: vi.fn(async () => h.state.heard), routeMessage: vi.fn(async (input: { business: { owing?: string[] } }) => { h.state.routeCalls.push(input); return h.state.brain; }) };
+});
+
+vi.mock('../services/whatsapp.js', async (orig) => {
+  const real = await orig<typeof import('../services/whatsapp.js')>();
+  return { ...real, downloadMedia: vi.fn(async () => ({ data: Buffer.from('x'), mimeType: 'audio/ogg' })) };
 });
 
 import { handle } from '../workers/messageWorker.js';
@@ -128,7 +134,7 @@ const CUSTOMERS = [{ id: 'c1', business_id: BID, name: 'Mama Tunde', phone_numbe
 const PRODUCTS = [{ id: 'p1', business_id: BID, name: 'Lace', name_key: 'lace', sku_code: 'UNB-7K2', stock_qty: 10, cost_price_ngn: 15000, selling_price_ngn: 20000, last_sold_at: '2026-01-01T00:00:00Z' }];
 
 beforeEach(() => {
-  h.state.tables = {}; h.state.rpcs = {}; h.state.log = []; h.state.fetches = []; h.state.redis.clear(); h.state.brain = null; h.state.routeCalls = []; h.state.pdfs = [];
+  h.state.tables = {}; h.state.rpcs = {}; h.state.log = []; h.state.fetches = []; h.state.redis.clear(); h.state.brain = null; h.state.routeCalls = []; h.state.pdfs = []; h.state.heard = '';
   h.state.rpcs = { consume_quota: true, confirm_batch: 1, undo_batch: true, refund_quota: null, ledger_summary: [{ revenue_ngn: '987654', cash_in_ngn: '500000', expenses_ngn: '100000', restock_ngn: '0', debt_collected_ngn: '40000', net_profit_ngn: '777777', tx_count: '3', cogs_ngn: '10', true_gross_ngn: '1', unpriced_revenue_ngn: '0' }] };
   session();
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
@@ -311,5 +317,43 @@ describe('the team can see who signed up', () => {
     expect(text).toContain('not told yet');
     expect(text).toContain('not logged yet');
     expect(text).not.toContain('Fake Test');
+  });
+});
+
+
+describe('voice notes during setup, and message spacing', () => {
+  const voice = (from: string) => ({ from, id: `m${++seq}`, type: 'audio', timestamp: String(Math.floor(Date.now() / 1000)), audio: { id: 'a1' } }) as never;
+  it('a voice note answers question 2 exactly like typing', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
+    h.state.heard = 'I dey sell pure honey';
+    const r = out(await handle(voice(OWNER), null));
+    expect(bizUpdates().some((u) => u.about_business === 'pure honey')).toBe(true);
+    expect(r).toContain('3. How did you hear about Unbarmore?');
+    expect(h.state.routeCalls.length).toBe(0);
+  });
+  it('a voice note answers question 1 (the name)', async () => {
+    midway('ONBOARDING_NAME');
+    h.state.heard = 'Ada Fabrics';
+    expect(out(await handle(voice(OWNER), null))).toContain('2. What do you sell or do?');
+  });
+  it('an unintelligible voice note gets a kind retry with a Skip button, and keeps the question open', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
+    h.state.heard = '';
+    const r = out(await handle(voice(OWNER), null));
+    expect(r).toContain('could not hear that clearly');
+    expect(buttonIds(r)).toEqual(['ONB_ASKIP']);
+    expect(sessionWrites().length).toBe(0);
+  });
+  it('a voice note that is really a sale leaves setup and goes to the brain', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
+    h.state.heard = 'sold 2 lace to Mama Tunde for 40000';
+    brain({ intent: 'unknown' });
+    await handle(voice(OWNER), null);
+    expect(h.state.routeCalls.length).toBe(1);
+  });
+  it('blank lines are kept as spacing, but never doubled or at the ends', async () => {
+    const { reply } = await import('../services/whatsapp.js');
+    const body = (reply('2348000000001').text('', 'A', '', '', 'B', '') as unknown as { toPayload(): { text: { body: string } } }).toPayload().text.body;
+    expect(body).toBe('A\n\nB');
   });
 });

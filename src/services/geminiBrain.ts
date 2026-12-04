@@ -385,3 +385,17 @@ export async function writeCustomerMessages(
   });
   return out.messages;
 }
+
+/** Turns a short voice note into plain text (English, Pidgin, Yoruba, Hausa, Igbo). Empty string when nothing intelligible. Never throws. */
+export async function transcribeVoice(audio: { data: Buffer; mimeType: string }): Promise<string> {
+  try {
+    const out = await generateStructured({
+      schema: z.object({ transcript: z.string() }),
+      system: 'Transcribe the voice note exactly as spoken, in the language spoken (English, Nigerian Pidgin, Yoruba, Hausa or Igbo). Return only the words, no commentary. If nothing is intelligible, return an empty string.',
+      parts: [{ inlineData: { mimeType: audio.mimeType, data: audio.data.toString('base64') } }],
+      temperature: 0,
+      kind: 'voice',
+    });
+    return out.transcript.trim().slice(0, 500);
+  } catch { return ''; }
+}
