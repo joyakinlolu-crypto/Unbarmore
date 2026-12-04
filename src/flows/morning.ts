@@ -1,6 +1,7 @@
 import { PLANS } from '../config/plans.js';
 import { isServiceShop } from '../lib/shopKind.js';
-import { db, ledgerSummary, type Business } from '../db/supabase.js';
+import { praiseLines, type PraiseFacts } from '../lib/morningPraise.js';
+import { db, ledgerSummary, topProducts, type Business } from '../db/supabase.js';
 import { ngn, watDateKey } from '../lib/money.js';
 import { profitLabel, profitPhrase, profitView } from '../lib/profit.js';
 import { clientStats, lapsed } from './clients.js';
@@ -29,6 +30,8 @@ export interface MorningFacts {
   unconfirmed?: number;
   /** Products whose stock or prices were set or changed yesterday. That is not a sale, but it is not "nothing" either. */
   productsUpdated?: number;
+  /** What to celebrate and suggest when yesterday had sales (see lib/morningPraise.ts). */
+  praise?: PraiseFacts | null;
   isMonday: boolean;
   /** Gentle invitation to the web app: 'open' = hasn't opened it yet, 'install' = opened it but no Home Screen alert yet, null = nothing today. */
   appNudge?: AppNudge;
@@ -89,7 +92,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   const quotes = (f.quotes ?? []).slice(0, 2), debts = f.debts.slice(0, 3), quiet = f.quiet.slice(0, 1), ro = f.runningOut?.[0], low = ro ? [] : f.lowStock.slice(0, 1);
   const lines: string[] = [`☀️ *Good morning, ${f.businessName}!*`];
   const unconfirmed = Math.max(0, f.unconfirmed ?? 0), touched = Math.max(0, f.productsUpdated ?? 0);
-  if (f.yesterday && f.yesterday.count > 0) lines.push(`Yesterday: ${f.yesterday.line}`);
+  if (f.yesterday && f.yesterday.count > 0) { lines.push(`Yesterday: ${f.yesterday.line}`); if (f.praise) lines.push(...praiseLines(f.praise)); }
   else if (unconfirmed > 0) lines.push('Nothing was *confirmed* yesterday.');
   else if (touched > 0) lines.push(`You updated ${plural(touched, 'product')} yesterday (stock and prices). That is not a sale, so no sales were recorded.`);
   else lines.push('Nothing was recorded yesterday.');
@@ -175,6 +178,19 @@ async function productsUpdatedBetween(businessId: string, from: Date, to: Date):
   return count ?? 0;
 }
 
+/** The numbers behind the thumbs-up: her usual day (the 7 days before yesterday), yesterday's best seller, and on Mondays last week vs the week before. */
+async function gatherPraise(biz: Business, from: Date, to: Date, revenue: number): Promise<PraiseFacts> {
+  const week = new Date(from.getTime() - 7 * DAY);
+  const isMonday = new Date(Date.now() + 3600_000).getUTCDay() === 1;
+  const [before, top, lw] = await Promise.all([
+    ledgerSummary(biz.id, week, from).catch(() => null),
+    revenue > 0 ? topProducts(biz.id, from, to, 1).catch(() => []) : Promise.resolve([]),
+    isMonday ? (async () => { const r = periodRange('last_week'); const [cur, prev] = await Promise.all([ledgerSummary(biz.id, r.from, r.to), ledgerSummary(biz.id, new Date(r.from.getTime() - 7 * DAY), r.from)]); return { revenue: profitView(cur).revenue, prev: profitView(prev).revenue }; })().catch(() => null) : Promise.resolve(null),
+  ]);
+  const prior = before ? profitView(before).revenue : 0;
+  return { revenue, avgDaily: prior > 0 ? prior / 7 : null, top: top[0] ?? null, service: isServiceShop(biz), week: lw };
+}
+
 export async function gatherMorning(biz: Business): Promise<MorningFacts> {
   const { from, to } = periodRange('yesterday');
   const [s, debts, clients, prods] = await Promise.all([
@@ -192,6 +208,7 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
     lowStock: (prods.data ?? []).map((p) => ({ name: p.name as string, left: Math.max(0, Number(p.stock_qty)) })),
     runningOut: isServiceShop(biz) ? [] : await runningOutFor(biz.id).catch(() => []),
     quotes: PLANS[biz.subscription_tier].quoteExpiry ? await quotesDue(biz.id).catch(() => []) : [],
+    praise: v.revenue > 0 || s.tx_count > 0 ? await gatherPraise(biz, from, to, v.revenue).catch(() => null) : null,
     unconfirmed: await unconfirmedCount(biz.id).catch(() => 0),
     productsUpdated: await productsUpdatedBetween(biz.id, from, to).catch(() => 0),
     isMonday: new Date(Date.now() + 3600_000).getUTCDay() === 1,

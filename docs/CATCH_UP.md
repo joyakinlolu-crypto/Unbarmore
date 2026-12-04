@@ -198,3 +198,10 @@ Entries logged but never confirmed are invisible to every total, so a forgotten 
 - adds a **✅ Confirm latest** button (the normal `TXC:<batch>` confirm, so receipts, stock warnings and everything else behave exactly as a normal confirm); if several batches wait, the rest follow the next evening;
 - ignores entries made in the last 10 minutes (someone still mid-entry) and anything older than 36 hours.
 No extra message is sent (so no extra Meta cost) and there is no DB change. Rollback: redeploy previous build.
+
+## 7 AM note: thumbs-up and hints (branch feat/morning-praise)
+When yesterday had confirmed sales, the morning note now also gives (all from her own records, no AI, no cost, same every time):
+- a **thumbs-up** compared with her own usual day (average of the 7 days before): above (shows the real ₦ difference), steady, or slower (never scolded: "every business has those, today is a new chance"); a new shop with nothing to compare gets a plain well done; a day with only spending logged is thanked for that and asked for sales;
+- on **Mondays**, last week's sales against the week before (up / steady / down, kindly worded);
+- **1-2 hints**: push yesterday's best seller (with the exact flyer command and its real unit price), and thank yesterday's customers and ask each to tell one friend. A service shop is told to post a photo of its best work instead (never "push a product").
+Files: `src/lib/morningPraise.ts` (pure, tested), `src/flows/morning.ts`. No DB change. Rollback: redeploy previous build.
