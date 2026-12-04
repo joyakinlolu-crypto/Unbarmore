@@ -154,3 +154,14 @@ Found by the stranger test (screen recording, 4 Dec): a voice note sent as the a
 - **Voice during setup:** while someone is on any of the 3 setup questions, a voice note is transcribed (`transcribeVoice` in `geminiBrain.ts`, English/Pidgin/Yoruba/Hausa/Igbo) and handled exactly like a typed answer. Works on every plan (setup is not a paid feature). Nothing heard -> "Sorry, I could not hear that clearly" + Skip button, question stays open. A voice note that is really a sale leaves setup and goes to the normal brain.
 - **Spacing:** `Reply.text('')` now keeps a blank line; `tidy()` collapses doubles and trims the ends. Affects ALL bot messages (the intended look was always there; it was being stripped).
 - **Not tested live:** real Gemini transcription and real WhatsApp rendering. Rollback: redeploy previous build; no DB change.
+
+## Setup question 2: "I sell ..." is an answer (branch fix/onboarding-sell-answer)
+Stranger test #2 (4 Dec, 3:04pm): "I Sell radio air time for adverts" answered question 2 but was read as a SALE to log ("Tell me the item with a stock count or a price"), twice. Cause: the "is this a ledger entry?" check treats any "I sell ..." as a sale. At question 2 ("What do you sell?") "I sell/we buy ..." with no number is now the answer; a message with an amount ("I sold 2 lace for 40000") still leaves setup. Rollback: redeploy previous build; no DB change.
+- **Services, not just stock:** setup question 2 examples now include a service (_braiding and makeup_); the first-win line shows _Did braids for Ada 15k_; the "item with a stock count" message now adds "No stock? If you sell a service, just say what you charge, e.g. Braiding 15k". Logging a service sale already worked (the brain treats sale = goods or services).
+
+## Products, services or both (branch fix/onboarding-sell-answer)
+- **New setup step:** after "what do you sell or do?", one tap: *3. Do you sell products, offer services, or both?* (buttons Products / Services / Both, or typed in any form, or a voice note). Setup is now 4 questions (3 when a tagged link or referral already says how they heard). Unclear answer: asked once more, then moved on without saving.
+- **Used for:** the first-win example (stock example for products, "Did braids for Ada 15k" for services, both for both) and the third welcome button (services get *My profit* instead of *Stock & prices*).
+- **Saved in** `businesses.business_kind` (migration `031_business_kind.sql`, optional: until you run it the answer is simply not saved and everything else works). Run in Supabase SQL editor: `ALTER TABLE businesses ADD COLUMN IF NOT EXISTS business_kind TEXT;`
+- **Not done yet:** hiding stock/low-stock nudges for pure service shops (the data is there once 031 is run).
+- Rollback: redeploy previous build.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSkip, parseAbout, parseHeard } from '../lib/onboardingAnswers.js';
+import { isSkip, parseAbout, parseHeard, parseKind } from '../lib/onboardingAnswers.js';
 
 describe('"what do you sell or do?": any wording, kept as they said it', () => {
   it.each([
@@ -34,4 +34,13 @@ describe('"how did you hear about us?": channel words in any form, otherwise it 
 describe('skip words', () => {
   it.each(['skip', 'Skip', 'no', 'none', 'nil', 'later', 'not now', 'n/a', '-'])('%s', (w) => { expect(isSkip(w)).toBe(true); });
   it.each(['Ada Fabrics', 'nobody told me about Ada', 'now', 'sold 2 lace 50k'])('"%s" is not a skip', (w) => { expect(isSkip(w)).toBe(false); });
+});
+
+describe('parseKind: products, services or both', () => {
+  it.each([
+    ['products', 'products'], ['Products', 'products'], ['I sell goods', 'products'], ['items', 'products'],
+    ['services', 'services'], ['na service', 'services'], ['I render services', 'services'], ['my work', 'services'],
+    ['both', 'both'], ['both o', 'both'], ['products and services', 'both'], ['goods and services', 'both'], ['I sell products and also do services', 'both'],
+  ])('"%s" means %s', (said, kind) => expect(parseKind(said)).toBe(kind));
+  it.each(['', 'skip', 'hmm', 'Ada Fabrics', '👍'])('"%s" is not clear', (said) => expect(parseKind(said)).toBeNull());
 });

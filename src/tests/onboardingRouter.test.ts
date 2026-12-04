@@ -163,7 +163,7 @@ describe('first contact: explain, then ask ONE thing', () => {
     expect(r).toContain('Welcome to *Unbarmore*');
     expect(r).toContain('who owes you');
     expect(r).toContain('14 days free');
-    expect(r).toContain('3 quick questions');
+    expect(r).toContain('4 quick questions');
     expect(r).toContain('1. What is your business name?');
     expect(r).not.toMatch(/Send ONE product photo|flyer Ankara|Femi owes/);
     expect(lastState()).toBe('ONBOARDING_NAME');
@@ -173,7 +173,7 @@ describe('first contact: explain, then ask ONE thing', () => {
   it('a flyer link is remembered for AFTER the questions, and a tagged link means "how did you hear" is already known', async () => {
     h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
     const r = await say(NEWBIE, 'Make a flyer for me #fb-flyer');
-    expect(r).toContain('2 quick questions');
+    expect(r).toContain('3 quick questions');
     expect(r).not.toMatch(/Send ONE product photo/);
     expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'flyer', skipHeard: true });
     expect(bizUpdates().some((u) => u.signup_source === 'fb-flyer')).toBe(true);
@@ -215,18 +215,20 @@ describe('question 1: business name', () => {
 });
 
 describe('question 2: what you sell', () => {
-  it.each([['Ankara and lace', 'Ankara and lace'], ['I dey sell pure honey', 'pure honey'], ['we deal in hair and wigs', 'hair and wigs']])('"%s" is saved as "%s", then question 3 with buttons', async (said, saved) => {
+  it.each([['Ankara and lace', 'Ankara and lace'], ['I dey sell pure honey', 'pure honey'], ['we deal in hair and wigs', 'hair and wigs'], ['I Sell radio air time for adverts', 'radio air time for adverts'], ['I sell air time as slots on radio', 'air time as slots on radio']])('"%s" is saved as "%s", then question 3 with buttons', async (said, saved) => {
     midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
     const r = await say(OWNER, said);
     expect(bizUpdates().some((u) => u.about_business === saved)).toBe(true);
-    expect(r).toContain('3. How did you hear about Unbarmore?');
-    expect(buttonIds(r)).toEqual(['ONB_SRC:facebook', 'ONB_SRC:radio', 'ONB_SKIP']);
-    expect(lastState()).toBe('ONBOARDING_REFERRAL');
+    expect(r).toContain('3. Do you sell products, offer services, or both?');
+    expect(buttonIds(r)).toEqual(['ONB_KIND:products', 'ONB_KIND:services', 'ONB_KIND:both']);
+    expect(lastState()).toBe('ONBOARDING_KIND');
   });
-  it('when the link already told us how they heard, question 3 is skipped and they land on the first win', async () => {
+  it('when the link already told us how they heard, "how did you hear" is skipped and they land on the first win after the kind tap', async () => {
     midway('ONBOARDING_ABOUT', { skipHeard: true, hook: 'flyer' }, { name: 'Ada Fabrics' });
-    const r = await say(OWNER, 'Ankara and lace');
-    expect(r).not.toContain('3. How did you hear');
+    expect(await say(OWNER, 'Ankara and lace')).toContain('3. Do you sell products');
+    midway('ONBOARDING_KIND', { skipHeard: true, hook: 'flyer', about: 'Ankara and lace' }, { name: 'Ada Fabrics' });
+    const r = await press(OWNER, 'ONB_KIND:products');
+    expect(r).not.toContain('How did you hear');
     expect(r).toContain("You're all set, *Ada Fabrics*");
     expect(r).toContain('*Ankara and lace* business');
     expect(r).toContain('flyer Ankara gown 15k');
@@ -235,7 +237,7 @@ describe('question 2: what you sell', () => {
   it('skip is fine: nothing is saved and the next question still comes', async () => {
     midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
     const r = await press(OWNER, 'ONB_ASKIP');
-    expect(r).toContain('3. How did you hear');
+    expect(r).toContain('3. Do you sell products');
     expect(bizUpdates().some((u) => 'about_business' in u)).toBe(false);
   });
 });
@@ -328,7 +330,7 @@ describe('voice notes during setup, and message spacing', () => {
     h.state.heard = 'I dey sell pure honey';
     const r = out(await handle(voice(OWNER), null));
     expect(bizUpdates().some((u) => u.about_business === 'pure honey')).toBe(true);
-    expect(r).toContain('3. How did you hear about Unbarmore?');
+    expect(r).toContain('3. Do you sell products');
     expect(h.state.routeCalls.length).toBe(0);
   });
   it('a voice note answers question 1 (the name)', async () => {
@@ -355,5 +357,62 @@ describe('voice notes during setup, and message spacing', () => {
     const { reply } = await import('../services/whatsapp.js');
     const body = (reply('2348000000001').text('', 'A', '', '', 'B', '') as unknown as { toPayload(): { text: { body: string } } }).toPayload().text.body;
     expect(body).toBe('A\n\nB');
+  });
+});
+
+describe('question 2 versus a real sale', () => {
+  it('a sale with an amount still leaves setup and goes to the brain', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
+    brain({ intent: 'unknown' });
+    await say(OWNER, 'I sold 2 lace for 40000');
+    expect(h.state.routeCalls.length).toBe(1);
+  });
+});
+
+describe('people who sell services, not stock', () => {
+  it('question 2 gives a service example, and the first win shows how to log a service', async () => {
+    midway('ONBOARDING_ABOUT', { skipHeard: true }, { name: 'Ada Braids' });
+    await say(OWNER, 'I do braiding and makeup');
+    expect(bizUpdates().some((u) => u.about_business === 'braiding and makeup')).toBe(true);
+    const r = await press(OWNER, 'ONB_KIND:services');
+    expect(bizUpdates().some((u) => u.business_kind === 'services')).toBe(true);
+    expect(r).toContain('Did braids for Ada 15k');
+    expect(r).not.toContain('Sold 2 lace');
+    expect(buttonIds(r)).toContain('PAIN_PROFIT');          // no "Stock & prices" button for someone with no stock
+    expect(buttonIds(r)).not.toContain('PAIN_STOCK');
+  });
+  it('products get the stock example and the stock button; both get both examples', async () => {
+    midway('ONBOARDING_KIND', { skipHeard: true }, { name: 'Ada Fabrics' });
+    const a = await press(OWNER, 'ONB_KIND:products');
+    expect(a).toContain('Sold 2 lace 40k'); expect(a).not.toContain('Did braids'); expect(buttonIds(a)).toContain('PAIN_STOCK');
+    midway('ONBOARDING_KIND', { skipHeard: true }, { name: 'Ada Fabrics' });
+    const b = await press(OWNER, 'ONB_KIND:both');
+    expect(b).toContain('Sold 2 lace 40k'); expect(b).toContain('Did braids');
+  });
+  it.each([['services', 'services'], ['I sell goods', 'products'], ['both o', 'both'], ['products and services', 'both']])('typing "%s" at the kind question means %s', async (said, kind) => {
+    midway('ONBOARDING_KIND', {}, { name: 'Ada Fabrics' });
+    const r = await say(OWNER, said);
+    expect(bizUpdates().some((u) => u.business_kind === kind)).toBe(true);
+    expect(r).toContain('4. How did you hear about Unbarmore?');
+    expect(lastState()).toBe('ONBOARDING_REFERRAL');
+  });
+  it('an unclear answer is asked once more with the buttons, then we move on without saving', async () => {
+    midway('ONBOARDING_KIND', {}, { name: 'Ada Fabrics' });
+    expect(buttonIds(await say(OWNER, 'hmm'))).toEqual(['ONB_KIND:products', 'ONB_KIND:services', 'ONB_KIND:both']);
+    midway('ONBOARDING_KIND', { tries: 1 }, { name: 'Ada Fabrics' });
+    expect(await say(OWNER, 'hmm')).toContain('4. How did you hear');
+    expect(bizUpdates().some((u) => 'business_kind' in u)).toBe(false);
+  });
+  it('a voice note answers the kind question', async () => {
+    const { handle: h2 } = await import('../workers/messageWorker.js');
+    midway('ONBOARDING_KIND', {}, { name: 'Ada Fabrics' });
+    h.state.heard = 'na services I dey do';
+    const v = { from: OWNER, id: `m${++seq}`, type: 'audio', timestamp: String(Math.floor(Date.now() / 1000)), audio: { id: 'a1' } } as never;
+    expect(out(await h2(v, null))).toContain('4. How did you hear');
+    expect(bizUpdates().some((u) => u.business_kind === 'services')).toBe(true);
+  });
+  it('the "no usable answer" retry also shows a service example', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'Ada Braids' });
+    expect(await say(OWNER, '👍')).toContain('braiding and makeup');
   });
 });

@@ -21,6 +21,21 @@ export function parseAbout(raw: string): string | null {
   return t.length > 120 ? `${t.slice(0, 117).trimEnd()}…` : t;
 }
 
+export type Kind = 'products' | 'services' | 'both';
+
+/** "Do you sell products, offer services, or both?" in any form: a tap id ("products"), or typed ("I sell goods", "service", "both o", "na services"). null = not clear. */
+export function parseKind(raw: string): Kind | null {
+  const t = raw.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!t || isSkip(t)) return null;
+  if (/\bboth\b|\bpoducts? and services?\b|\bproducts? (?:and|&|\+) ?services?\b|\bservices? (?:and|&|\+) ?products?\b|\bgoods and services\b/.test(t)) return 'both';
+  const prod = /\b(?:products?|goods|items?|stock|things|physical)\b/.test(t);
+  const serv = /\b(?:services?|work|skills?|jobs?|bookings?|appointments?)\b/.test(t);
+  if (prod && serv) return 'both';
+  if (prod) return 'products';
+  if (serv) return 'services';
+  return null;
+}
+
 export type Heard = 'facebook' | 'instagram' | 'tiktok' | 'radio' | 'whatsapp' | 'google' | 'friend';
 
 /** "How did you hear about us?" typed in any form. null = not a channel word (so it may be the NAME of a person or shop). */
