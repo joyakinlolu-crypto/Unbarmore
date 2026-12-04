@@ -191,3 +191,10 @@ Complaint: she entered products the day before and the morning note still said n
 1. Entering/updating a **product list** (stock, cost, price) is deliberately "not a sale or a purchase", so it is not a transaction, and the note only counted transactions.
 2. A sale/expense she logged but never tapped **✅ Confirm** on stays `pending_confirm`, and every total (and the morning note) counts only confirmed entries.
 Now the note says which it is: "You updated N products yesterday... not a sale" (and asks for the sale), or "Nothing was *confirmed* yesterday: N entries are waiting for your ✅ Confirm" (also shown when other sales were confirmed). Truly nothing still says "Nothing was recorded yesterday." No DB change. Rollback: redeploy previous build.
+
+## 9 PM confirm reminder (branch feat/confirm-reminder)
+Entries logged but never confirmed are invisible to every total, so a forgotten tap silently lowers true profit. The existing 9 PM check-in (same single message, still only inside the free 24-hour window, still owners on plans that get the check-in) now:
+- says "⚠️ N entries you logged are waiting for your ✅ Confirm... not in your sales or profit", and if nothing at all was confirmed today it says "Nothing is *confirmed* yet today" instead of the untrue "nothing recorded today";
+- adds a **✅ Confirm latest** button (the normal `TXC:<batch>` confirm, so receipts, stock warnings and everything else behave exactly as a normal confirm); if several batches wait, the rest follow the next evening;
+- ignores entries made in the last 10 minutes (someone still mid-entry) and anything older than 36 hours.
+No extra message is sent (so no extra Meta cost) and there is no DB change. Rollback: redeploy previous build.

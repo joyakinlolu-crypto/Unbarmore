@@ -466,3 +466,32 @@ describe('event kit', () => {
     expect(JSON.stringify((await eventReply('2348000000000', 'lcci')).toPayload())).toContain('typing *LCCI*');
   });
 });
+
+describe('9 PM check-in names entries that were never confirmed', () => {
+  const run = async () => { const { __test } = await import('../jobs/cronJobs.js'); await __test.dailyCheckin(); };
+  const pending = (id: string, batch: string, minsAgo: number) => ({ id, business_id: BID, batch_id: batch, status: 'pending_confirm', created_at: new Date(Date.now() - minsAgo * 60_000).toISOString() });
+  it('shows the warning and a Confirm tap for the latest batch; never says "nothing recorded" when entries are waiting', async () => {
+    as('owner', { subscription_tier: 'starter_5k' });
+    h.state.tables.businesses = [business({ subscription_tier: 'starter_5k' })];
+    h.state.tables.whatsapp_sessions = [sessionRow(OWNER)];
+    h.state.rpcs.ledger_summary = [{ revenue_ngn: '0', cash_in_ngn: '0', expenses_ngn: '0', restock_ngn: '0', debt_collected_ngn: '0', net_profit_ngn: '0', tx_count: '0' }];
+    h.state.tables.transactions = [pending('t1', 'batchA', 180), pending('t2', 'batchB', 120)];
+    await run();
+    const sent = sentTo(OWNER);
+    expect(sent).toContain('waiting for your ✅ *Confirm*');
+    expect(sent).toContain('Nothing is *confirmed* yet today');
+    expect(sent).not.toContain('nothing recorded today');
+    expect(sent).toContain('TXC:batchB');
+    expect(sent).toContain('Tap Confirm for the latest one now');
+  });
+  it('an entry made in the last few minutes is not nagged about', async () => {
+    as('owner', { subscription_tier: 'starter_5k' });
+    h.state.tables.businesses = [business({ subscription_tier: 'starter_5k' })];
+    h.state.tables.whatsapp_sessions = [sessionRow(OWNER)];
+    h.state.rpcs.ledger_summary = [{ revenue_ngn: '0', cash_in_ngn: '0', expenses_ngn: '0', restock_ngn: '0', debt_collected_ngn: '0', net_profit_ngn: '0', tx_count: '0' }];
+    h.state.tables.transactions = [pending('t3', 'batchC', 2)];
+    await run();
+    expect(sentTo(OWNER)).not.toContain('waiting for your');
+    expect(sentTo(OWNER)).toContain('nothing recorded today');
+  });
+});
