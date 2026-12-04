@@ -198,3 +198,6 @@ Entries logged but never confirmed are invisible to every total, so a forgotten 
 - adds a **✅ Confirm latest** button (the normal `TXC:<batch>` confirm, so receipts, stock warnings and everything else behave exactly as a normal confirm); if several batches wait, the rest follow the next evening;
 - ignores entries made in the last 10 minutes (someone still mid-entry) and anything older than 36 hours.
 No extra message is sent (so no extra Meta cost) and there is no DB change. Rollback: redeploy previous build.
+
+## Sales are paid unless the owner says otherwise (branch fix/paid-by-default)
+A voice note "I sold 4 yards of cord lace at 20,000. Another 3 yards for 10,500…" came back as four entries "paid ₦0, ❓ who owes", asking for a customer name. Nobody said anyone owed. Now `src/lib/paidByDefault.ts` runs in code before the entry is drafted: a sale with paid 0 becomes paid in full unless the owner's own words mention owing, balance, credit, deposit or paying later. The prompt says the same. Rollback: redeploy the previous build; no database change.

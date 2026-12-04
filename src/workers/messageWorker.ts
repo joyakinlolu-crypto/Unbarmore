@@ -69,6 +69,7 @@ import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
 import { shopKind, isServiceShop } from '../lib/shopKind.js';
+import { paidByDefault } from '../lib/paidByDefault.js';
 import { aboutQuestion, firstWinLines, introLines, kindQuestion, parseArrival, type Hook } from '../lib/arrival.js';
 import { isSkip, parseAbout, parseHeard, parseKind, type Heard, type Kind } from '../lib/onboardingAnswers.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
@@ -1113,7 +1114,7 @@ async function runBrain(
       if (brain.transactions.length > MAX_LINES_PER_MESSAGE) {
         return reply(actor.phone).text(`That's ${brain.transactions.length} items in one message — please send them in batches of ${MAX_LINES_PER_MESSAGE} or fewer so I can check each one.`);
       }
-      return proposeBatch(actor, source, linesToDrafts(brain.transactions), {
+      return proposeBatch(actor, source, linesToDrafts(paidByDefault(brain.transactions, `${text ?? ''} ${brain.transcript ?? ''}`)), {
         occurredAt: (said ? said.iso : input.carried ?? input.sentAt) ?? undefined,
         datedBy: said ? 'said' : input.carried ? 'kept' : 'sent',
         // The message talks about a day ("two days ago", "last week", "on Tuesday") that could not be read: never book today quietly, ask. (Staff cannot change the day, so they are not asked.)
