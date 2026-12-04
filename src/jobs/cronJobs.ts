@@ -19,6 +19,7 @@ import { businessesWithPush, pushEnabled, sendPushToBusiness } from '../services
 import { reply, sendTemplate } from '../services/whatsapp.js';
 import { buildDailyPush } from '../flows/dailyPush.js';
 import { nudgeLine } from '../flows/onboarding.js';
+import { pendingLines, pendingSummary, type PendingSummary } from '../flows/pendingReminder.js';
 import { appNudgeFor, appNudgeText, appUsage, composeMorning, gatherMorning, tomorrowLine } from '../flows/morning.js';
 import { remindersOff } from '../flows/reminders.js';
 import { profitView } from '../lib/profit.js';
@@ -127,7 +128,10 @@ async function dailyCheckin(): Promise<void> {
     const { from, to } = periodRange('today');
     const t = await ledgerSummary(biz.id, from, to);
     const r = reply(biz.owner_phone);
-    if (t.tx_count === 0) {
+    const pend = await pendingSummary(biz.id).catch(() => ({ entries: 0, batches: 0, newestBatch: null } as PendingSummary));
+    if (t.tx_count === 0 && pend.entries > 0) {
+      r.text(`🌙 *${biz.name}*`, ...pendingLines(pend, 0));   // entries exist but none confirmed: "nothing recorded today" would be untrue
+    } else if (t.tx_count === 0) {
       r.text(`🌙 *${biz.name}* — nothing recorded today.`, 'Did you sell anything? Send a quick voice note and I\'ll add it.');
     } else {
       r.text(
@@ -137,6 +141,7 @@ async function dailyCheckin(): Promise<void> {
       );
       const pv = profitView(t);
       const aside = pv.basis === 'true' ? setAsideText(pv.profit, pv.incomplete, splitFromString(biz.setaside_split)) : null;
+      if (pend.entries > 0) r.text('', ...pendingLines(pend, t.tx_count));
       if (aside) r.text('', ...aside);
       r.text('', '💵 *Count your drawer* and send *COUNT 85000* (your real amount). If any money is missing, I\'ll tell you by how much.');
     }
@@ -156,6 +161,7 @@ async function dailyCheckin(): Promise<void> {
     if (appNudge) r.text('', appNudgeText(appNudge).replace('Tap *Open my app* below.', 'Type *DASHBOARD* to open it.'));
     const nudge = await nudgeLine(biz).catch(() => null); // new accounts: the one next thing to do
     if (nudge) r.text('', nudge);
+    if (pend.newestBatch) r.button(`TXC:${pend.newestBatch}`, '✅ Confirm latest');
     await r.send().catch(() => undefined);
   }
 }

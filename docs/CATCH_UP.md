@@ -186,3 +186,10 @@ A shop that said "services" at setup (needs migration 031 run; until then nobody
 - `docs/event-kit/`: `brochure-block.png` (print), `qr-lcci.png`, `README.md` (brochure line, 90-second talk, event-day and follow-up plan).
 - The `LINKS` suggestion for lcci is now "Hi, I am from the LCCI event #lcci" (the old text said "Member Test").
 - No DB change. Rollback: redeploy previous build.
+
+## 9 PM confirm reminder (branch feat/confirm-reminder)
+Entries logged but never confirmed are invisible to every total, so a forgotten tap silently lowers true profit. The existing 9 PM check-in (same single message, still only inside the free 24-hour window, still owners on plans that get the check-in) now:
+- says "⚠️ N entries you logged are waiting for your ✅ Confirm... not in your sales or profit", and if nothing at all was confirmed today it says "Nothing is *confirmed* yet today" instead of the untrue "nothing recorded today";
+- adds a **✅ Confirm latest** button (the normal `TXC:<batch>` confirm, so receipts, stock warnings and everything else behave exactly as a normal confirm); if several batches wait, the rest follow the next evening;
+- ignores entries made in the last 10 minutes (someone still mid-entry) and anything older than 36 hours.
+No extra message is sent (so no extra Meta cost) and there is no DB change. Rollback: redeploy previous build.
