@@ -494,4 +494,16 @@ describe('9 PM check-in names entries that were never confirmed', () => {
     expect(sentTo(OWNER)).not.toContain('waiting for your');
     expect(sentTo(OWNER)).toContain('nothing recorded today');
   });
+  it('a customer added today (not a sale) is thanked, instead of "nothing recorded today"', async () => {
+    as('owner', { subscription_tier: 'starter_5k' });
+    h.state.tables.businesses = [business({ subscription_tier: 'starter_5k' })];
+    h.state.tables.whatsapp_sessions = [sessionRow(OWNER)];
+    h.state.rpcs.ledger_summary = [{ revenue_ngn: '0', cash_in_ngn: '0', expenses_ngn: '0', restock_ngn: '0', debt_collected_ngn: '0', net_profit_ngn: '0', tx_count: '0' }];
+    h.state.tables.transactions = [];
+    h.state.tables.customers = [{ id: 'c9', business_id: BID, name: 'Mama Tunde', created_at: new Date().toISOString() }];
+    await run();
+    const sent = sentTo(OWNER);
+    expect(sent).toContain('You added 1 customer today');
+    expect(sent).not.toContain('nothing recorded today');
+  });
 });

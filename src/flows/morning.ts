@@ -29,6 +29,8 @@ export interface MorningFacts {
   unconfirmed?: number;
   /** Products whose stock or prices were set or changed yesterday. That is not a sale, but it is not "nothing" either. */
   productsUpdated?: number;
+  /** Customers added yesterday (a customer list is not a sale either). */
+  customersAdded?: number;
   isMonday: boolean;
   /** Gentle invitation to the web app: 'open' = hasn't opened it yet, 'install' = opened it but no Home Screen alert yet, null = nothing today. */
   appNudge?: AppNudge;
@@ -66,6 +68,12 @@ export function appNudgeFor(createdAt: string, usage: AppUsage, slot: 'morning' 
   return usage === 'none' ? 'open' : 'install';
 }
 
+/** "You updated 3 products and added 1 customer": what she DID that is not a sale. Pure. */
+export function doneLine(products: number, customers: number): string {
+  const parts = [products > 0 ? `updated ${products === 1 ? '1 product' : `${products} products`}` : null, customers > 0 ? `added ${customers === 1 ? '1 customer' : `${customers} customers`}` : null].filter(Boolean);
+  return `You ${parts.join(' and ')}`;
+}
+
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function debtLine(d: DueDebt): string {
@@ -88,10 +96,10 @@ function quoteFocus(q: QuoteDue): string {
 export function composeMorning(f: MorningFacts): MorningMessage {
   const quotes = (f.quotes ?? []).slice(0, 2), debts = f.debts.slice(0, 3), quiet = f.quiet.slice(0, 1), ro = f.runningOut?.[0], low = ro ? [] : f.lowStock.slice(0, 1);
   const lines: string[] = [`☀️ *Good morning, ${f.businessName}!*`];
-  const unconfirmed = Math.max(0, f.unconfirmed ?? 0), touched = Math.max(0, f.productsUpdated ?? 0);
+  const unconfirmed = Math.max(0, f.unconfirmed ?? 0), prods = Math.max(0, f.productsUpdated ?? 0), custs = Math.max(0, f.customersAdded ?? 0), touched = prods + custs;
   if (f.yesterday && f.yesterday.count > 0) lines.push(`Yesterday: ${f.yesterday.line}`);
   else if (unconfirmed > 0) lines.push('Nothing was *confirmed* yesterday.');
-  else if (touched > 0) lines.push(`You updated ${plural(touched, 'product')} yesterday (stock and prices). That is not a sale, so no sales were recorded.`);
+  else if (touched > 0) lines.push(`${doneLine(prods, custs)} yesterday. That is not a sale, so no sales were recorded.`);
   else lines.push('Nothing was recorded yesterday.');
   if (unconfirmed > 0) lines.push(`⚠️ *${unconfirmed} ${unconfirmed === 1 ? 'entry' : 'entries'}* you logged ${unconfirmed === 1 ? 'is' : 'are'} waiting for your ✅ *Confirm*. Until you tap it, ${unconfirmed === 1 ? 'it is' : 'they are'} not counted in your sales or profit. Scroll up to that message and tap ✅ Confirm (or ✖ to cancel).`);
 
@@ -170,7 +178,12 @@ async function unconfirmedCount(businessId: string): Promise<number> {
   return count ?? 0;
 }
 /** Products whose stock or prices were set or changed in the period. */
-async function productsUpdatedBetween(businessId: string, from: Date, to: Date): Promise<number> {
+/** Customers added in the period. */
+export async function customersAddedBetween(businessId: string, from: Date, to: Date): Promise<number> {
+  const { count } = await db.from('customers').select('id', { count: 'exact', head: true }).eq('business_id', businessId).gte('created_at', from.toISOString()).lt('created_at', to.toISOString());
+  return count ?? 0;
+}
+export async function productsUpdatedBetween(businessId: string, from: Date, to: Date): Promise<number> {
   const { count } = await db.from('products').select('id', { count: 'exact', head: true }).eq('business_id', businessId).gte('updated_at', from.toISOString()).lt('updated_at', to.toISOString());
   return count ?? 0;
 }
@@ -194,6 +207,7 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
     quotes: PLANS[biz.subscription_tier].quoteExpiry ? await quotesDue(biz.id).catch(() => []) : [],
     unconfirmed: await unconfirmedCount(biz.id).catch(() => 0),
     productsUpdated: await productsUpdatedBetween(biz.id, from, to).catch(() => 0),
+    customersAdded: await customersAddedBetween(biz.id, from, to).catch(() => 0),
     isMonday: new Date(Date.now() + 3600_000).getUTCDay() === 1,
     appNudge: appNudgeFor(biz.created_at, await appUsage(biz.id).catch(() => 'alerts' as const), 'morning'),
   };
