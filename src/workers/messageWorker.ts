@@ -406,7 +406,7 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
     if (arrival.source) await updateBusiness(biz.id, { heard_from: arrival.source }).catch(() => undefined);   // migration 030 not run yet: skip quietly
     await setSession(phone, 'ONBOARDING_NAME', { hook: arrival.hook, skipHeard: heardKnown }, biz.id);
     await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400);   // still unnamed after the questions (they skipped)? the soft name ask keeps going
-    return reply(phone).text(...introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 3 : 4));
+    return reply(phone).text(...introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 3 : 4, arrival.source));
   }
 
   if (session.current_state === 'ONBOARDING_NAME') {

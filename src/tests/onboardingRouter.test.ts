@@ -434,3 +434,35 @@ describe('service mode in the live router', () => {
     expect(await press(OWNER, 'PAIN_STOCK')).toContain('never run out');
   });
 });
+
+describe('event kit', () => {
+  it('a bare LCCI from a new person is counted as the LCCI event and greeted as a guest', async () => {
+    h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
+    const r = await say(NEWBIE, 'LCCI');
+    expect(r).toContain('meet you at the *LCCI* event');
+    expect(r).toContain('3 quick questions');   // the link already says how they heard, so that question is skipped
+    expect(writes('businesses').some((w) => (w.args as { heard_from?: string }).heard_from === 'lcci')).toBe(true);
+  });
+  it('EVENT shows who came through lcci, who has started using it, and the video line; fake test numbers are left out', async () => {
+    const { eventReply } = await import('../flows/sources.js');
+    h.state.tables.businesses = [
+      { id: 'e1', name: 'Ada Fabrics', owner_phone: '2348031111111', created_at: new Date(Date.now() - 3_600_000).toISOString(), signup_source: 'lcci', about_business: 'Ankara and lace', subscription_tier: 'trial' },
+      { id: 'e2', name: 'Bola Braids', owner_phone: '2348032222222', created_at: new Date(Date.now() - 7_200_000).toISOString(), signup_source: 'lcci', about_business: 'braiding', subscription_tier: 'starter_5k' },
+      { id: 'e3', name: 'Fake Test', owner_phone: '2349000000555', created_at: new Date().toISOString(), signup_source: 'lcci', about_business: null, subscription_tier: 'trial' },
+      { id: 'e4', name: 'Radio Person', owner_phone: '2348033333333', created_at: new Date().toISOString(), signup_source: 'radio', about_business: null, subscription_tier: 'trial' },
+    ];
+    h.state.tables.transactions = [{ business_id: 'e1', status: 'confirmed' }];
+    const t = JSON.stringify((await eventReply('2348000000000')).toPayload());
+    expect(t).toContain('*2* signed up');
+    expect(t).toContain('*1* started using it');
+    expect(t).toContain('*1* paying');
+    expect(t).toContain('Ada Fabrics'); expect(t).toContain('Bola Braids');
+    expect(t).not.toContain('Fake Test'); expect(t).not.toContain('Radio Person');
+    expect(t).toContain('Videos right now');
+  });
+  it('EVENT with no signups says how people get in', async () => {
+    const { eventReply } = await import('../flows/sources.js');
+    h.state.tables.businesses = [];
+    expect(JSON.stringify((await eventReply('2348000000000', 'lcci')).toPayload())).toContain('typing *LCCI*');
+  });
+});

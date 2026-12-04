@@ -13,7 +13,7 @@ export interface Arrival { source: string | null; hook: Hook }
 export function parseArrival(text: string): Arrival {
   const t = text.trim();
   // The radio host says "type RADIO": no hashtag, but it must still be counted as the radio channel.
-  const source = extractSource(t) ?? (/^radio[\s.!]*$/i.test(t) ? 'radio' : null);
+  const source = extractSource(t) ?? (/^radio[\s.!]*$/i.test(t) ? 'radio' : /^lcci(?:\s+(?:event|member|members|expo))?[\s.!]*$/i.test(t) ? 'lcci' : null);
   const plain = t.replace(/#[a-z0-9_-]+/gi, ' ').toLowerCase();
   const hook: Hook =
     /\bflyer|\bposter\b/.test(plain) || source === 'fb-flyer' ? 'flyer'
@@ -28,9 +28,10 @@ export function parseArrival(text: string): Arrival {
  * Nothing here asks them to do work yet: the three quick questions (name, what you sell, how you heard) come first, so every shop is known
  * before it is sent to a flyer or a video. Pure.
  */
-export function introLines(firstName: string | null, referralSaved: boolean, questions: 2 | 3 | 4): string[] {
+export function introLines(firstName: string | null, referralSaved: boolean, questions: 2 | 3 | 4, source: string | null = null): string[] {
   return [
     `👋 Welcome to *Unbarmore*${firstName ? `, ${firstName}` : ''}!`,
+    ...(source === 'lcci' ? ['🏛️ Great to meet you at the *LCCI* event!'] : []),
     'I am your business assistant on WhatsApp. Talk to me or send a voice note, and I will:',
     '💰 record your sales and expenses, and show what you *really* make',
     '💸 tell you who owes you, and write the reminders',
