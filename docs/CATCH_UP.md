@@ -164,4 +164,9 @@ Stranger test #2 (4 Dec, 3:04pm): "I Sell radio air time for adverts" answered q
 - **Used for:** the first-win example (stock example for products, "Did braids for Ada 15k" for services, both for both) and the third welcome button (services get *My profit* instead of *Stock & prices*).
 - **Saved in** `businesses.business_kind` (migration `031_business_kind.sql`, optional: until you run it the answer is simply not saved and everything else works). Run in Supabase SQL editor: `ALTER TABLE businesses ADD COLUMN IF NOT EXISTS business_kind TEXT;`
 - **Not done yet:** hiding stock/low-stock nudges for pure service shops (the data is there once 031 is run).
+## Video speed (branch feat/video-speed)
+- **Priority lane:** paying customers (Starter/Growth, or anyone who bought a video credit) are rendered before free-trial users; a free "Fix this video" remake goes one step ahead of its own group (`src/lib/videoLane.ts`, BullMQ `priority`, lower = first). Nobody is cancelled; free users just wait behind paid ones.
+- **Honest wait message:** "N videos ahead" now counts only those that will really go before you. Free users who must wait are told paid plans go to the front (`PLANS`).
+- **Real render times:** every finished render's seconds are stored in Redis (last 200). The wait estimate uses the real average once 3+ renders exist (2 min before that). Team command **VIDEO SPEED** shows average / slowest / longest, the line right now, and videos per hour per server. No database change. Redis is not permanent: after a Redis wipe the numbers restart.
+- **Not changed:** `VIDEO_CONCURRENCY` (your Railway decision; raise only with more RAM, ~600 MB per render).
 - Rollback: redeploy previous build.

@@ -1,4 +1,5 @@
 import { Worker, type Job } from 'bullmq';
+import { recordRender } from '../lib/videoLane.js';
 import ffmpeg from 'fluent-ffmpeg';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -234,6 +235,7 @@ export async function processVideo(job: Job<VideoJob>): Promise<void> {
   if (row.status === 'failed') return;      // cancelled (timed out and refunded): never render it later and surprise the owner
 
   await db.from('video_jobs').update({ status: 'processing' }).eq('id', videoId);
+  const startedAt = Date.now();
   const business = await getBusiness(businessId);
   bindUsageToBusiness(businessId);
   const product = await getProduct(row.product_id as string);
@@ -312,6 +314,7 @@ export async function processVideo(job: Job<VideoJob>): Promise<void> {
     // gave the charge back) in the meantime, nothing is delivered, so the owner never gets a video that was already refunded.
     const videoPath = await uploadFile('videos', `${businessId}/${videoId}.mp4`, await fs.readFile(outPath), 'video/mp4');
     if (!(await markVideoCompleted(videoId, videoPath))) return;
+    await recordRender((Date.now() - startedAt) / 1000); // real render time: feeds the wait estimate and the VIDEO SPEED report
     completed = { videoPath, bytes };
   } catch (err) {
     const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
