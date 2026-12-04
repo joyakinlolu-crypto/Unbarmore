@@ -34,6 +34,20 @@ const facts = (o: Partial<MorningFacts> = {}): MorningFacts => ({
 const ids = (m: ReturnType<typeof composeMorning>) => m.buttons.map((b) => b.id);
 const text = (m: ReturnType<typeof composeMorning>) => m.lines.join('\n');
 
+describe('7 AM note: thumbs-up and hints when yesterday had sales', () => {
+  it('appear right after the yesterday line, before the follow-ups', () => {
+    const t = text(composeMorning(facts({ praise: { revenue: 95_000, avgDaily: 60_000, top: { name: 'Lace', qty: 3, revenue: 60_000 } }, debts: [{ name: 'Kalu', amount: 28000, late: 3, age: 20 }] })));
+    expect(t.indexOf('Yesterday: Sales')).toBeLessThan(t.indexOf('Well done!'));
+    expect(t.indexOf('Well done!')).toBeLessThan(t.indexOf('To sell more today'));
+    expect(t.indexOf('To sell more today')).toBeLessThan(t.indexOf('Follow up today'));
+    expect(t).toContain('Push *Lace* again');
+  });
+  it('are not shown on a day with no sales', () => {
+    expect(text(composeMorning(facts({ yesterday: { count: 0, line: '' }, praise: { revenue: 95_000 } })))).not.toContain('Well done');
+  });
+  it('a note without praise facts is unchanged', () => expect(text(composeMorning(facts()))).not.toContain('To sell more today'));
+});
+
 describe('7 AM note: "nothing entered yesterday" must be true', () => {
   const none = { yesterday: { count: 0, line: '' } };
   it('product/stock updates are acknowledged, and she is told it is not a sale', () => {
