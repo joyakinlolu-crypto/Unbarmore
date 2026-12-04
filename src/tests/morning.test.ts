@@ -34,6 +34,34 @@ const facts = (o: Partial<MorningFacts> = {}): MorningFacts => ({
 const ids = (m: ReturnType<typeof composeMorning>) => m.buttons.map((b) => b.id);
 const text = (m: ReturnType<typeof composeMorning>) => m.lines.join('\n');
 
+describe('7 AM note: "nothing entered yesterday" must be true', () => {
+  const none = { yesterday: { count: 0, line: '' } };
+  it('product/stock updates are acknowledged, and she is told it is not a sale', () => {
+    const t = text(composeMorning(facts({ ...none, productsUpdated: 3 })));
+    expect(t).toContain('You updated 3 products yesterday');
+    expect(t).toContain('not a sale');
+    expect(t).not.toContain('Nothing was recorded yesterday');
+    expect(t).toContain('Sold 2 lace 40k');
+  });
+  it('entries she never confirmed are named, with what to do, and come first', () => {
+    const t = text(composeMorning(facts({ ...none, unconfirmed: 2 })));
+    expect(t).toContain('Nothing was *confirmed* yesterday');
+    expect(t).toContain('*2 entries*');
+    expect(t).toContain('tap ✅ Confirm');
+    expect(t).not.toContain('Nothing was recorded yesterday');
+    expect(t).toContain('First, tap ✅ *Confirm*');
+  });
+  it('one unconfirmed entry reads right', () => expect(text(composeMorning(facts({ ...none, unconfirmed: 1 })))).toContain('*1 entry* you logged is waiting'));
+  it('unconfirmed entries are still flagged on a day that also had confirmed sales', () => {
+    const t = text(composeMorning(facts({ unconfirmed: 1 })));
+    expect(t).toContain('Yesterday: Sales');
+    expect(t).toContain('waiting for your ✅ *Confirm*');
+  });
+  it('truly nothing stays "Nothing was recorded yesterday"', () => {
+    expect(text(composeMorning(facts({ ...none, unconfirmed: 0, productsUpdated: 0 })))).toContain('Nothing was recorded yesterday.');
+  });
+});
+
 describe('7 AM note: who to follow up today', () => {
   it('overdue and due-today debts come first, named, with the amount, and the focus is the most urgent one', () => {
     const m = composeMorning(facts({ debts: [{ name: 'Kalu', amount: 28000, late: 3, age: 20 }, { name: 'Olowoyeye', amount: 20000, late: 0, age: 9 }, { name: 'Femi', amount: 14000, late: -2, age: 5 }] }));
