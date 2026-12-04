@@ -416,3 +416,21 @@ describe('people who sell services, not stock', () => {
     expect(await say(OWNER, '👍')).toContain('braiding and makeup');
   });
 });
+
+describe('service mode in the live router', () => {
+  it('the AI is told a service shop has no stock, and the Stock button shows profit instead', async () => {
+    as('owner', { business_kind: 'services' });
+    brain({ intent: 'unknown' });
+    await say(OWNER, 'I bought hair for 20k');
+    expect((h.state.routeCalls[0] as { business: { kind?: string } }).business.kind).toBe('services');
+    const r = await press(OWNER, 'PAIN_STOCK');
+    expect(r).not.toContain('never run out');
+  });
+  it('a shop with products is unchanged: no hint, Stock button still shows stock', async () => {
+    as('owner', { business_kind: 'products' });
+    brain({ intent: 'unknown' });
+    await say(OWNER, 'I bought lace for 20k');
+    expect((h.state.routeCalls[0] as { business: { kind?: string } }).business.kind).toBe('products');
+    expect(await press(OWNER, 'PAIN_STOCK')).toContain('never run out');
+  });
+});

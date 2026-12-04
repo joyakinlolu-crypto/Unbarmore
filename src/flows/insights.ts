@@ -1,6 +1,7 @@
 /**
  * Every number a user sees is computed here from PostgreSQL. The LLM only chooses WHICH query.
  */
+import { isServiceShop } from '../lib/shopKind.js';
 import { looksLikeBusinessName } from '../lib/businessName.js';
 import { completenessFor } from './completeness.js';
 import {
@@ -104,6 +105,7 @@ export async function answerQuery(
       return [`*Best customers ${label}*`, ...top.map(([n, v], i) => `${i + 1}. ${n} — ${ngn(v)}`)].join('\n');
     }
     case 'dead_stock': {
+      if (isServiceShop(b)) return 'You sell services, so there is no stock to go dead. Ask me *who owes me*, *my profit* or *my best customers*.';
       const list = await deadStock(b.id);
       if (!list.length) return 'No dead stock — everything has sold in the last 21 days. 💪';
       return [
@@ -119,6 +121,7 @@ export async function answerQuery(
       return [`*Expenses ${label}*`, ...list.map((e) => `• ${e.category}: ${ngn(e.amount)}`)].join('\n');
     }
     case 'stock_level': {
+      if (isServiceShop(b)) return 'You sell services, so there is no stock to count. Ask me *who owes me*, *my profit* or *my best customers*.';
       const list = await lowStock(b.id, q.product_name);
       if (!list.length) return q.product_name ? `I don't have "${q.product_name}" yet. Log a restock like "bought 10 ${q.product_name} 4k each".` : 'No products yet.';
       return ['*Stock left*', ...list.map((p) => `• ${p.name}: ${Math.max(0, Number(p.stock_qty))}`)].join('\n');

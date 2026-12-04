@@ -68,6 +68,7 @@ import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
+import { shopKind, isServiceShop } from '../lib/shopKind.js';
 import { aboutQuestion, firstWinLines, introLines, kindQuestion, parseArrival, type Hook } from '../lib/arrival.js';
 import { isSkip, parseAbout, parseHeard, parseKind, type Heard, type Kind } from '../lib/onboardingAnswers.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
@@ -552,7 +553,8 @@ function welcomeDone(phone: string, name: string, referredBy: string | null, hoo
 export type PainKind = 'PAIN_OWE' | 'PAIN_STOCK' | 'PAIN_FOLLOW' | 'PAIN_PROFIT' | 'PAIN_START';
 
 /** The first small win for each thing owners forget. One action, one example they can copy: and only what the app really does. */
-async function painReply(actor: Actor, kind: PainKind): Promise<Reply> {
+async function painReply(actor: Actor, kindIn: PainKind): Promise<Reply> {
+  const kind: PainKind = kindIn === 'PAIN_STOCK' && isServiceShop(actor.business) ? 'PAIN_PROFIT' : kindIn;   // a service shop has no stock to count: show profit instead
   const link = await createOwnerMagicLink(actor.business.id).catch(() => null); // never let a link problem block this
   const body = kind === 'PAIN_OWE'
     ? [
@@ -1093,6 +1095,7 @@ async function runBrain(
       name: actor.business.name, recentProducts: await recentProductNames(actor.business.id), todayWat: watDateKey(),
       // The debtor list goes to the model for the owner only (it helps match a payment to a debtor). Staff: nothing, so nothing can be echoed back.
       owing: actor.isStaff ? [] : owingContext(await debtors(actor.business.id, 30).catch(() => [])),
+      kind: shopKind(actor.business),
     },
   });
   const source = input.audio ? 'whatsapp_voice' : input.image ? 'whatsapp_image'
