@@ -30,7 +30,7 @@ import { REFERRAL } from '../config/plans.js';
 import { downloadMedia, markReadWithTyping, reply, type Reply, type WaInboundMessage } from '../services/whatsapp.js';
 import { answerQuery } from '../flows/insights.js';
 import {
-  acceptMarginShield, bankAlertReply, canTouchBatch, confirmAndRespond, discardPending, linesToDrafts, MAX_LINES_PER_MESSAGE, proposeBatch, quotaReply, undoAndRespond,
+  acceptMarginShield, bankAlertReply, eachNotTotal, canTouchBatch, confirmAndRespond, discardPending, linesToDrafts, MAX_LINES_PER_MESSAGE, proposeBatch, quotaReply, undoAndRespond,
 } from '../flows/ledger.js';
 import { balanceReply } from '../flows/balance.js';
 import { parseBalanceCommand } from '../lib/balanceStatement.js';
@@ -971,6 +971,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       if (!canTouchBatch(actor, await getBatchRows(a ?? ''))) return reply(actor.phone).text('That entry has expired. Send it again.');
       await setSession(actor.phone, 'AWAITING_TX_EDIT', { batch_id: a });
       return reply(actor.phone).text('✏️ Send the correct version (text or voice note) and I\'ll replace it.');
+    case 'TXP': return eachNotTotal(actor, a ?? '');
     case 'TXD': return startChangeDate(actor, a ?? null);
     case 'TXB': return startAddBuyer(actor, a ?? null);
     case 'TXA': return useAsBuyers(actor, a ?? '');

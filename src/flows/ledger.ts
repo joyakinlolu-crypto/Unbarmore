@@ -15,6 +15,7 @@ import { todayLine } from './insights.js';
 import { moneyBack, moneyBackLine } from './moneyBack.js';
 import { creditWarning } from './creditWarning.js';
 import { priceWarning } from './priceWarning.js';
+import { applyEach, doubtfulRows, unitCheckText } from './unitCheck.js';
 import { buyerOffer } from './buyerOffer.js';
 import { can, ownerOnlyReply, txCapability } from '../lib/permissions.js';
 import { notifyOwner } from './staffNotices.js';
@@ -24,6 +25,7 @@ import { dayLabel, lagosDay } from '../lib/dateSpec.js';
 export const BTN = {
   confirm: (batch: string) => `TXC:${batch}`,
   edit: (batch: string) => `TXE:${batch}`,
+  each: (batch: string) => `TXP:${batch}`,           // Each, not total: the figure said was the price of ONE unit
   discard: (batch: string) => `TXX:${batch}`,
   undo: (batch: string) => `TXU:${batch}`,
   buyer: (batch: string) => `TXB:${batch}`,          // 👤 Add buyer: name who bought a sale that is already recorded
@@ -66,6 +68,7 @@ export function draftLine(d: TxnDraft): string {
   const bal = d.total_amount_ngn - d.amount_paid_ngn;
   const method = d.payment_method ? ` ${d.payment_method}` : '';
   let s = `${ICON[d.tx_type]} ${d.description} — ${ngn(d.total_amount_ngn)}`;
+  if ((d.tx_type === 'sale' || d.tx_type === 'restock') && d.quantity >= 2 && d.total_amount_ngn > 0) s += ` _(${ngnShort(Math.round(d.total_amount_ngn / d.quantity))} each)_`;
   if (d.tx_type === 'sale' && bal > 0) s += ` (paid ${ngnShort(d.amount_paid_ngn)}${method}, *${d.customer_name ?? '❓who'} owes ${ngnShort(bal)}*)`;
   else if (method) s += ` (${method.trim()})`;
   return s;
@@ -104,11 +107,14 @@ export async function proposeBatch(
   const cap = PLANS[actor.business.subscription_tier].tx_logged_this_month;
   if (countsTowardTxQuota(source) && cap >= 0 && actor.business.tx_logged_this_month >= cap) return quotaReply(actor, 'tx_logged_this_month');
 
-  const { batchId } = await createPendingBatch(actor, source, drafts, opts.occurredAt);
+  const { batchId, rows: pendingRows } = await createPendingBatch(actor, source, drafts, opts.occurredAt);
   r.text(opts.prefix, drafts.length > 1 ? `I got ${drafts.length} entries:` : 'I got:', ...drafts.map(draftLine));
   if (opts.occurredAt) r.text(opts.datedBy === 'said' ? `📅 Dated *${dayLabel(opts.occurredAt)}*, as you said.` : opts.datedBy === 'kept' ? `📅 Dated *${dayLabel(opts.occurredAt)}*, same as before.` : `🕒 Dated *${watDayLabel(opts.occurredAt)}*, when you sent it.`);
   const price = await priceWarning(actor.business.id, drafts).catch(() => null);   // a sale priced far from what the item usually sells for
   if (price) r.text('', price);
+  const unit = await doubtfulRows(actor.business.id, pendingRows as never).catch(() => []);   // "at the rate of 16,000": for all, or for each?
+  const unitText = unitCheckText(unit);
+  if (unitText) r.text('', unitText);
   const credit = await creditWarning(actor.business.id, drafts, { amounts: can(actor, 'view_debtors') }).catch(() => null);
   if (credit) r.text('', credit);
   if (opts.clarification) r.text('', `⚠️ ${opts.clarification} Tap Edit to fix.`);
@@ -121,7 +127,8 @@ export async function proposeBatch(
     .button(BTN.edit(batchId), '✏️ Edit');
   // Three buttons is the most WhatsApp allows: the buyer shortcut takes the third place when it applies (the day can still be set by typing DATE Monday)
   const doubtful = !!opts.dateDoubt && !opts.occurredAt;
-  r.button(offer && !doubtful ? BTN.asBuyers(batchId) : BTN.date(batchId), offer && !doubtful ? '👥 Use as buyers' : '📅 Change date');
+  if (unit.length) r.button(BTN.each(batchId), '🔁 Each, not total');
+  else r.button(offer && !doubtful ? BTN.asBuyers(batchId) : BTN.date(batchId), offer && !doubtful ? '👥 Use as buyers' : '📅 Change date');
   return r;
 }
 
@@ -423,3 +430,16 @@ export const QUOTA_MSG = {
   pdf_receipts_used_this_month: () => 'You\'ve used your free receipts this month.',
   ceo_reports_used_this_month: () => 'CEO reports are on paid plans.',
 };
+
+
+/** "Each, not total": make the still-waiting lines per-unit, then show the corrected card with the same Confirm / Edit buttons. */
+export async function eachNotTotal(actor: Actor, batchId: string): Promise<Reply> {
+  const rows = await getBatchRows(batchId);
+  if (!canTouchBatch(actor, rows) || rows.some((x) => x.status !== 'pending_confirm')) return reply(actor.phone).text('That entry has expired. Send it again.');
+  const changed = await applyEach(actor.business.id, batchId);
+  if (!changed) return reply(actor.phone).text('Nothing to change there. Tap *Confirm* to keep it as it is, or *Edit* to resend it.');
+  const fresh = await getBatchRows(batchId);
+  const drafts = fresh.map((x) => ({ ...x, customer_name: x.customers?.name ?? null }) as unknown as TxnDraft);
+  return reply(actor.phone).text('🔁 Done, I made it *per unit*:', ...drafts.map(draftLine), '', '_Reply UNDO within 5 min to reverse._')
+    .button(BTN.confirm(batchId), '✅ Confirm').button(BTN.edit(batchId), '✏️ Edit').button(BTN.date(batchId), '📅 Change date');
+}
