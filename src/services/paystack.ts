@@ -3,6 +3,8 @@ import { env } from '../config/env.js';
 import { BOOST_PACKS, PRICES_NGN, REFERRAL, packByQty, type BoostPackId } from '../config/plans.js';
 import { foundingPrice } from '../lib/pricing.js';
 import { addBoostDays, addVideoCredits, db, getBusiness, type Business } from '../db/supabase.js';
+import { parseReversalEvent, isReversalEvent } from '../lib/referralHold.js';
+import { applyReversal } from './referralHold.js';
 
 const API = 'https://api.paystack.co';
 type PaidTier = 'starter_5k' | 'growth_15k';
@@ -134,6 +136,9 @@ export interface CreditOutcome { kind: 'video_credits'; business: Business; qty:
 /** A Boost pass was applied. */
 export interface BoostOutcome { kind: 'boost'; business: Business; days: number; until: string; amountNgn: number }
 
+/** A refund or dispute touched a payment; `referrerId` is set when a referral reward was affected. */
+export interface ReversalOutcome { kind: 'reversal'; outcome: string; referrerId: string | null; amountNgn: number; reference: string; event: string; detail: string | null; friendName: string | null }
+
 export interface PaymentOutcome {
   business: Business;
   tier: PaidTier;
@@ -142,6 +147,8 @@ export interface PaymentOutcome {
   referrerId: string | null;
   referralCredited: boolean;
   referralRewardNgn: number;
+  /** When the held reward can be withdrawn (null when no reward was earned). */
+  rewardAvailableAt: string | null;
 }
 
 async function resolveBusinessId(e: PaystackEvent): Promise<string | null> {
@@ -161,7 +168,7 @@ async function resolveBusinessId(e: PaystackEvent): Promise<string | null> {
 }
 
 /** Idempotent. Returns an outcome only the first time a successful charge is applied. */
-export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutcome | CreditOutcome | BoostOutcome | null> {
+export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutcome | CreditOutcome | BoostOutcome | ReversalOutcome | null> {
   const reference = e.data.reference ?? e.data.subscription_code ?? crypto.createHash('sha1').update(JSON.stringify(e)).digest('hex');
   const businessId = await resolveBusinessId(e);
   const amountNgn = (e.data.amount ?? 0) / 100;
@@ -179,6 +186,19 @@ export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutc
     .maybeSingle();
   if (ins.error) throw new Error(`billing_events: ${ins.error.message}`);
   if (!ins.data) return null; // duplicate delivery
+
+  // Refund / dispute of a payment: freezes, cancels or takes back the referral reward of that payment. Needs no business id (the payment reference is the key).
+  const rev = parseReversalEvent(e);
+  if (rev) {
+    const r = await applyReversal(ins.data.id, rev);
+    let friendName: string | null = null;
+    if (r.referrerId) {
+      const { data: l } = await db.from('referral_ledger').select('related_business_id').eq('payment_reference', rev.reference).eq('entry_type', 'referrer_bonus').maybeSingle();
+      if (l?.related_business_id) friendName = ((await db.from('businesses').select('name').eq('id', l.related_business_id as string).maybeSingle()).data?.name as string | undefined) ?? null;
+    }
+    return { kind: 'reversal', outcome: r.outcome, referrerId: r.referrerId, amountNgn: r.amountNgn, reference: rev.reference, event: rev.event, detail: r.detail, friendName };
+  }
+  if (isReversalEvent(e.event)) throw new Error(`refund/dispute event ${e.event} has no payment reference we recognise: check the payload (stored in billing_events)`);
 
   if (!businessId) return null;
 
@@ -234,7 +254,7 @@ export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutc
     p_wallet_applied: Number(meta.wallet_applied ?? 0),
   });
   if (error) throw new Error(`apply_subscription_payment: ${error.message}`);
-  const row = (data as { processed: boolean; referrer_id: string | null; referral_credited: boolean; reward_ngn: string | number | null }[])[0];
+  const row = (data as { processed: boolean; referrer_id: string | null; referral_credited: boolean; reward_ngn: string | number | null; available_at: string | null }[])[0];
   if (!row?.processed) return null;
 
   return {
@@ -245,5 +265,6 @@ export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutc
     referrerId: row.referrer_id,
     referralCredited: row.referral_credited,
     referralRewardNgn: Number(row.reward_ngn ?? 0),
+    rewardAvailableAt: row.available_at ?? null,
   };
 }

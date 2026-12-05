@@ -26,6 +26,8 @@ import { connectSheet, extractSheetId, SHEETS_SERVICE_EMAIL } from '../services/
 import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../services/paystack.js';
 import { pendingPayout } from '../services/payouts.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
+import { referralSummary } from '../services/referralHold.js';
+import { walletLines } from '../lib/referralHold.js';
 import { REFERRAL } from '../config/plans.js';
 import { downloadMedia, markReadWithTyping, reply, type Reply, type WaInboundMessage } from '../services/whatsapp.js';
 import { answerQuery } from '../flows/insights.js';
@@ -838,14 +840,15 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'refer-wallet', match: (c) => ['REFER', 'WALLET', 'REFERRAL'].includes(c.upper), capability: 'view_wallet', run: async (c) => {
     const { actor } = c; const b = actor.business;
     const link = `https://wa.me/${env.WHATSAPP_DISPLAY_NUMBER}?text=${encodeURIComponent(`Hi Unbarmore, I was referred by ${b.name} (${b.referral_code})`)}`;
-    const wallet = Number(b.referral_wallet_ngn);
+    const sum = await referralSummary(b.id);              // releases anything whose hold has ended, then reads the live numbers
+    const wallet = sum ? sum.available : Number(b.referral_wallet_ngn);
     const pend = await pendingPayout(b.id);
     const r = reply(actor.phone).text(
-      `🎁 Wallet: *${ngn(wallet)}*`,
+      ...(sum ? walletLines(sum) : [`🎁 Wallet: *${ngn(wallet)}*`]),
       '',
       `• When a shop you bring subscribes, you earn cash on their first payment: *30%* if they pay monthly (Starter ${ngn(rewardForTier('starter_5k'))}, Growth ${ngn(rewardForTier('growth_15k'))}) or *20%* if they pay yearly (Starter ${ngn(rewardForTier('starter_5k', 'annual'))}, Growth ${ngn(rewardForTier('growth_15k', 'annual'))}).`,
       `• They only need to say they were referred by *${b.name}* when they join (or use your code *${b.referral_code}*).`,
-      `• Cash out from ${ngn(REFERRAL.WITHDRAW_MIN_NGN)}: type *WITHDRAW*. Or send *USE CREDIT* to take it off your own renewal instead.`,
+      `• A new reward stays *pending* for ${REFERRAL.HOLD_DAYS.monthly} days (${REFERRAL.HOLD_DAYS.annual} days if they pay yearly) in case the payment is refunded, then becomes available. Cash out from ${ngn(REFERRAL.WITHDRAW_MIN_NGN)}: type *WITHDRAW*. Or send *USE CREDIT* to take it off your own renewal instead.`,
       pend ? `\n⏳ Payout pending: ${ngn(pend.amountNgn)} → ${pend.bankName ?? 'bank'} ${maskAccount(pend.accountNumber)}${pend.ref ? ` (${pend.ref})` : ''}` : '',
       '', 'Forward this to other shop owners 👇', link,
     );

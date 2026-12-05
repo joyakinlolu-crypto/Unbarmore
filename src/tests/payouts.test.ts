@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   setSession: vi.fn(), pendingPayout: vi.fn(), requestPayout: vi.fn(), decidePayout: vi.fn(), listPendingPayouts: vi.fn(),
   bizRow: { current: { name: 'Ada Fabrics', owner_phone: '2348000000001' } as unknown },
 }));
+vi.mock('../services/referralHold.js', () => ({ availableWallet: async (_id: string, fallback: number) => fallback, settleReversal: vi.fn(), releaseDueRewards: vi.fn(), referralSummary: vi.fn() }));
 vi.mock('../db/supabase.js', () => ({
   setSession: m.setSession,
   getBusiness: vi.fn(),

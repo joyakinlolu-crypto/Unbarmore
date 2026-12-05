@@ -21,3 +21,18 @@ export function walletState(wallet: number, hasPendingPayout: boolean): WalletSt
     canDiscount: wallet >= REFERRAL.DISCOUNT_MIN_NGN,
   };
 }
+
+/** Mirrors REFERRAL.HOLD_DAYS in the bot (src/config/plans.ts) and migration 033. */
+export const HOLD_DAYS = { monthly: 14, annual: 30 } as const;
+
+export interface RewardSummary {
+  available: number; pending: number; disputed: number; withdrawn: number; payoutPending: number; reversed: number; review: number;
+  held: { amount: number; availableAt: string }[];
+}
+/** The numbers the referral card shows. Pending money is never part of `available`. Null when migration 033 is not applied yet. */
+export function toRewardSummary(j: Record<string, unknown> | null): RewardSummary | null {
+  if (!j) return null;
+  const n = (k: string) => Number(j[k] ?? 0);
+  const held = Array.isArray(j.held) ? (j.held as { amount: number | string; available_at: string }[]).map((h) => ({ amount: Number(h.amount), availableAt: h.available_at })) : [];
+  return { available: n('available'), pending: n('pending'), disputed: n('disputed'), withdrawn: n('withdrawn'), payoutPending: n('payout_pending'), reversed: n('reversed'), review: n('review'), held };
+}

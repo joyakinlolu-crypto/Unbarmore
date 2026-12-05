@@ -2,6 +2,7 @@ import { env } from '../config/env.js';
 import { REFERRAL, rewardForTier } from '../config/plans.js';
 import { db, setSession, type Actor } from '../db/supabase.js';
 import { ngn } from '../lib/money.js';
+import { availableWallet, settleReversal } from '../services/referralHold.js';
 import { decidePayout, listPendingPayouts, pendingPayout, PayoutsNotReadyError, requestPayout } from '../services/payouts.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 
@@ -47,7 +48,8 @@ export function parseBankDetails(input: string): BankParse {
 export async function withdrawStart(actor: Actor): Promise<Reply> {
   const r = reply(actor.phone);
   if (actor.isStaff) return r.text('Only the business owner can withdraw referral money.');
-  const wallet = Number(actor.business.referral_wallet_ngn);
+  // Rewards whose hold has ended are released first, so the balance below is current. Pending (held) rewards are never part of it.
+  const wallet = await availableWallet(actor.business.id, Number(actor.business.referral_wallet_ngn));
 
   const pending = await pendingPayout(actor.business.id);
   if (pending) {
@@ -142,6 +144,15 @@ export async function adminPayoutCommand(adminPhone: string, text: string): Prom
       ...list.map((p) => `• ${p.ref} — ${ngn(p.amountNgn)} → ${p.bankName} ${p.accountNumber} · ${p.businessName} (${p.ownerPhone})`),
       list.length ? '\nReply *PAID WD-XXXXXX* after paying, or *REJECT WD-XXXXXX* to refund the wallet.' : '',
     ) };
+  }
+  // A refund / dispute the system would not decide alone: REVERSAL <payment reference> REVERSE (take the reward back) | KEEP (the reward stays).
+  const rv = t.match(/^reversal\s+(\S{4,80})\s+(reverse|keep)$/i);
+  if (rv) {
+    const r = await settleReversal(rv[1]!, rv[2]!.toLowerCase() === 'reverse' ? 'reverse' : 'dismiss');
+    const words: Record<string, string> = { reversed_held: 'The reward was still pending and is now cancelled.', reversed_available: 'The reward was taken back from the referrer\'s wallet.',
+      needs_review: 'The referrer had already withdrawn or used it: it is flagged for review (nothing was taken, no negative balance).', dismissed: 'Nothing changes: the reward continues on its normal date.',
+      nothing_open: 'There is no open refund or dispute for that reference.', no_reward: 'That payment had no referral reward.' };
+    return { userNotice: null, reply: reply(adminPhone).text(`↩️ ${rv[1]}: ${words[r.outcome] ?? r.outcome}`) };
   }
   const m = t.match(/^(paid|reject(?:ed)?)\s+(WD-[0-9A-F]{6})$/i);
   if (!m) return null;

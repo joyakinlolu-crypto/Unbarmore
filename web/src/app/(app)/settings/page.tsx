@@ -6,7 +6,7 @@ import PushPrompt from '@/components/PushPrompt';
 import { requireSession } from '@/lib/auth';
 import { ngn, waLink } from '@/lib/format';
 import { db } from '@/lib/supabase';
-import { REFERRAL, rewardFor, walletState } from '@/lib/referral';
+import { HOLD_DAYS, REFERRAL, rewardFor, toRewardSummary, walletState } from '@/lib/referral';
 import { botNumber } from '@/lib/whatsapp';
 import ProfileForm from './ProfileForm';
 
@@ -20,7 +20,11 @@ export default async function Settings() {
   const bot = botNumber();
   // A payout the admin hasn't paid yet (select * so this also works on a database that hasn't had migration 003).
   const { data: pend } = await db.from('payout_requests').select('*').eq('business_id', b.id).eq('status', 'requested').limit(1).maybeSingle();
-  const wallet = Number(b.referral_wallet_ngn);
+  // Release anything whose hold has ended, then read pending / available / withdrawn / cancelled. Both calls are no-ops before migration 033.
+  await db.rpc('release_due_referral_rewards', { p_business_id: b.id });
+  const rs = toRewardSummary(((await db.rpc('referral_summary', { p_business_id: b.id })).data ?? null) as Record<string, unknown> | null);
+  const wallet = rs ? rs.available : Number(b.referral_wallet_ngn);
+  const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Lagos' });
   const ws = walletState(wallet, !!pend);
   const paid = b.subscription_tier === 'starter_5k' || b.subscription_tier === 'growth_15k';
   const share = waLink(bot, `Hi Unbarmore ${b.referral_code}`);
@@ -47,8 +51,18 @@ export default async function Settings() {
         <p className="mt-1 text-sm text-blue-100">When a shop you bring subscribes, you earn cash on their first payment: 30% if they pay monthly (Starter {ngn(rewardFor(10000, 'monthly'))}, Growth {ngn(rewardFor(25000, 'monthly'))}) or 20% if they pay yearly (Starter {ngn(rewardFor(100000, 'annual'))}, Growth {ngn(rewardFor(250000, 'annual'))}). They just say they were referred by {b.name}.</p>
         <div className="mt-3 flex items-end justify-between">
           <div><p className="text-xs text-blue-200">Your code</p><p className="text-2xl font-extrabold tracking-wider">{b.referral_code}</p></div>
-          <div className="text-right"><p className="text-xs text-blue-200">Wallet</p><p className="text-2xl font-extrabold">{ngn(b.referral_wallet_ngn)}</p></div>
+          <div className="text-right"><p className="text-xs text-blue-200">Available to withdraw</p><p className="text-2xl font-extrabold">{ngn(wallet)}</p></div>
         </div>
+        {rs && (rs.pending > 0 || rs.withdrawn > 0 || rs.reversed > 0 || rs.review > 0 || rs.payoutPending > 0) && (
+          <ul className="mt-3 space-y-1 rounded-xl bg-white/10 p-3 text-sm">
+            {rs.pending > 0 && <li>⏳ Pending: <b>{ngn(rs.pending)}</b> (not withdrawable yet){rs.held.map((h, i) => <span key={i} className="block pl-5 text-xs text-blue-100">{ngn(h.amount)} available on {day(h.availableAt)}</span>)}{rs.disputed > 0 && <span className="block pl-5 text-xs text-amber-200">{ngn(rs.disputed)} is on hold while a refund or dispute is settled</span>}</li>}
+            {rs.payoutPending > 0 && <li>💸 Withdrawal being paid: {ngn(rs.payoutPending)}</li>}
+            {rs.withdrawn > 0 && <li>🏦 Withdrawn so far: {ngn(rs.withdrawn)}</li>}
+            {rs.reversed > 0 && <li>↩️ Cancelled (payment refunded or reversed): {ngn(rs.reversed)}</li>}
+            {rs.review > 0 && <li>🔎 Under review by our team: {ngn(rs.review)}</li>}
+          </ul>
+        )}
+        <p className="mt-2 text-xs text-blue-100">A new reward stays pending for {HOLD_DAYS.monthly} days ({HOLD_DAYS.annual} days if they pay yearly) in case the payment is refunded, then becomes available.</p>
         <a href={`https://wa.me/?text=${encodeURIComponent(shareMsg)}`} target="_blank" rel="noopener" className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-white py-3 font-semibold text-royal"><Share2 size={16} /> Share on WhatsApp</a>
         {ws.kind === 'unlocked' && (
           <a href={upgrade('WITHDRAW')} className="mt-3 flex items-center justify-center gap-2 rounded-xl bg-emerald-400 py-3 font-semibold text-emerald-950">💸 Request Cash Payout</a>
@@ -67,7 +81,7 @@ export default async function Settings() {
       <section className={card}>
         <h2 className="mb-1 font-semibold">Subscription</h2>
         <p className="text-sm text-slate-500"><b className="text-ink">{PLAN_NAME[b.subscription_tier]}</b>{paid ? ` · ${b.billing_cycle === 'annual' ? 'yearly' : 'monthly'} · renews/ends ${expires}` : b.subscription_tier === 'trial' ? ` · ends ${expires}` : ''}</p>
-        {Number(b.referral_wallet_ngn) > 0 && <p className="mt-1 text-sm text-profit">Your {ngn(b.referral_wallet_ngn)} wallet is applied automatically at checkout.</p>}
+        {wallet > 0 && <p className="mt-1 text-sm text-profit">Your {ngn(wallet)} wallet is applied automatically at checkout.</p>}
         <div className="mt-4 grid gap-2">
           {b.subscription_tier !== 'growth_15k' && <a href={upgrade('PLANS')} className="rounded-xl bg-accent py-3 text-center font-semibold text-white">{paid ? 'Upgrade to Growth' : 'Choose a plan'}</a>}
           <p className="text-center text-xs text-slate-400">Starter ₦10,000/mo or ₦100,000/yr (2 months free) · Growth ₦25,000/mo or ₦250,000/yr. Checkout opens in WhatsApp.</p>

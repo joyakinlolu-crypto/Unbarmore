@@ -121,6 +121,8 @@ export const REFERRAL = {
   DISCOUNT_MIN_NGN: 1000,
   /** Cash payout unlocks here. */
   WITHDRAW_MIN_NGN: 1000,
+  /** A reward is credited at once but cannot be withdrawn until this many days after the friend's payment (refund / chargeback window). Keep in sync with migration 033. */
+  HOLD_DAYS: { monthly: 14, annual: 30 },
 } as const;
 /** The reward for a first payment worth `gross` naira. Matches the SQL: ROUND(gross × 30% monthly, 20% yearly). */
 export const rewardFor = (gross: number, interval: 'monthly' | 'annual'): number => Math.round(gross * REFERRAL.REWARD_PCT[interval]);

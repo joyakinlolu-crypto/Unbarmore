@@ -23,7 +23,8 @@ describe.skipIf(!pgAvailable())('referral reward 30% monthly / 20% yearly (migra
     const ev = await pg.sql(`INSERT INTO billing_events (paystack_reference, business_id, event_type, amount_ngn, status, raw_payload) VALUES (${q(ref)}, ${q(kid)}, 'charge.success', ${amount}, 'success', '{}') RETURNING id`).then((s) => s.split('\n')[0]!);
     return pg.sql(`SELECT processed, referral_credited, reward_ngn FROM apply_subscription_payment(${q(ev)}, ${q(kid)}, ${q(tier)}, ${q(cycle)}, ${amount}, ${wallet})`);
   }
-  const wallet = (id: string) => pg.sql(`SELECT referral_wallet_ngn FROM businesses WHERE id = ${q(id)}`).then(Number);
+  // Since migration 033 a reward is held before it reaches the wallet; this file is about the AMOUNT, so release everything due first (the hold itself is tested in referralHold.pg.test.ts).
+  const wallet = (id: string) => pg.sql(`SELECT release_due_referral_rewards(NULL, 'infinity')`).then(() => pg.sql(`SELECT referral_wallet_ngn FROM businesses WHERE id = ${q(id)}`)).then(Number);
 
   it.each([
     ['starter_5k', 'monthly', 10000, 3000],     // 10,000 × 30%
