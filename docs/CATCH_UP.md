@@ -218,3 +218,6 @@ When yesterday had confirmed sales, the morning note now also gives (all from he
 - on **Mondays**, last week's sales against the week before (up / steady / down, kindly worded);
 - **1-2 hints**: push yesterday's best seller (with the exact flyer command and its real unit price), and thank yesterday's customers and ask each to tell one friend. A service shop is told to post a photo of its best work instead (never "push a product").
 Files: `src/lib/morningPraise.ts` (pure, tested), `src/flows/morning.ts`. No DB change. Rollback: redeploy previous build.
+
+## WEEKLY growth report, admin only (branch feat/weekly-report)
+`WEEKLY [weeks]`: signups by week and source, registration (proxy), activation with each component, never-confirmed, trial/paid/Starter-Growth/lapsed/revenue. Read-only (selects only), no migration, no config, no change to onboarding, payments or trials. Definitions: `docs/WEEKLY_REPORT.md`. Rollback: redeploy the previous build; nothing to undo in the database.
