@@ -12,7 +12,7 @@ import { Redis } from 'ioredis';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { foundingPrice } from '../lib/pricing.js';
-import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
+import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, rewardForTier, TRIAL_DAYS } from '../config/plans.js';
 import {
   addStaff, claimMessage, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
   resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, flagScopeForReview, refundUnlessLedgered, createBusiness, debtors,
@@ -843,7 +843,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     const r = reply(actor.phone).text(
       `🎁 Wallet: *${ngn(wallet)}*`,
       '',
-      `• Every shop you bring that subscribes pays *you* cash: *${ngn(REFERRAL.REWARD_BY_TIER.starter_5k)}* for Starter, *${ngn(REFERRAL.REWARD_BY_TIER.growth_15k)}* for Growth.`,
+      `• When a shop you bring subscribes, you earn cash on their first payment: *30%* if they pay monthly (Starter ${ngn(rewardForTier('starter_5k'))}, Growth ${ngn(rewardForTier('growth_15k'))}) or *20%* if they pay yearly (Starter ${ngn(rewardForTier('starter_5k', 'annual'))}, Growth ${ngn(rewardForTier('growth_15k', 'annual'))}).`,
       `• They only need to say they were referred by *${b.name}* when they join (or use your code *${b.referral_code}*).`,
       `• Cash out from ${ngn(REFERRAL.WITHDRAW_MIN_NGN)}: type *WITHDRAW*. Or send *USE CREDIT* to take it off your own renewal instead.`,
       pend ? `\n⏳ Payout pending: ${ngn(pend.amountNgn)} → ${pend.bankName ?? 'bank'} ${maskAccount(pend.accountNumber)}${pend.ref ? ` (${pend.ref})` : ''}` : '',

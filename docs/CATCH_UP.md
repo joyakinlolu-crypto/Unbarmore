@@ -221,3 +221,10 @@ Files: `src/lib/morningPraise.ts` (pure, tested), `src/flows/morning.ts`. No DB 
 
 ## WEEKLY growth report, admin only (branch feat/weekly-report)
 `WEEKLY [weeks]`: signups by week and source, registration (proxy), activation with each component, never-confirmed, trial/paid/Starter-Growth/lapsed/revenue. Read-only (selects only), no migration, no config, no change to onboarding, payments or trials. Definitions: `docs/WEEKLY_REPORT.md`. Rollback: redeploy the previous build; nothing to undo in the database.
+
+## Referral reward: 30% of the first payment monthly, 20% yearly (branch feat/referral-30-20)
+Referrer earns, once, on the friend's FIRST paid subscription: 30% if they pay monthly, 20% if yearly, of what the plan was worth (cash + any wallet used). List prices: Starter ₦3,000 / ₦20,000, Growth ₦7,500 / ₦50,000. A founding ₦15,000 Growth pays ₦4,500. Still: only the referrer is paid, ₦5,000 minimum payment, ₦1,000 cash-out minimum, cash by default.
+- **Migration 032** replaces ONLY the reward line of `apply_subscription_payment` (diff against 020 is exactly that line). NOT applied to production; needs approval. Rollback: run migration 020 again.
+- Code: `REFERRAL.REWARD_PCT`, `rewardFor`, `rewardForTier(tier, interval)` in `src/config/plans.ts`; mirrored in `web/src/lib/referral.ts`; texts updated on the bot's REFER screen, the withdraw screen and the web Settings page.
+- **Order matters:** apply 032 in Supabase FIRST, then merge/deploy the code (bot on Railway, web on Vercel). Code before the migration would promise 30/20 while the database still pays ₦2,000/₦5,000.
+- Not included (not approved): payout hold, monthly payout cap, referral prompts after the first sale / profit view / payment.

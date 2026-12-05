@@ -1,5 +1,5 @@
 import { env } from '../config/env.js';
-import { REFERRAL } from '../config/plans.js';
+import { REFERRAL, rewardForTier } from '../config/plans.js';
 import { db, setSession, type Actor } from '../db/supabase.js';
 import { ngn } from '../lib/money.js';
 import { decidePayout, listPendingPayouts, pendingPayout, PayoutsNotReadyError, requestPayout } from '../services/payouts.js';
@@ -58,7 +58,7 @@ export async function withdrawStart(actor: Actor): Promise<Reply> {
   }
   if (wallet < REFERRAL.WITHDRAW_MIN_NGN) {
     return r.text(
-      `🎁 Your wallet is *${ngn(wallet)}*. Cash payout starts at *${ngn(REFERRAL.WITHDRAW_MIN_NGN)}*: that is one shop you bring who subscribes (*${ngn(REFERRAL.REWARD_BY_TIER.starter_5k)}* for Starter, *${ngn(REFERRAL.REWARD_BY_TIER.growth_15k)}* for Growth).`,
+      `🎁 Your wallet is *${ngn(wallet)}*. Cash payout starts at *${ngn(REFERRAL.WITHDRAW_MIN_NGN)}*: that is one shop you bring who subscribes (*${ngn(rewardForTier('starter_5k'))}* for Starter monthly, up to *${ngn(rewardForTier('growth_15k', 'annual'))}* for Growth yearly).`,
       'Type *REFER* to get your link.',
     );
   }

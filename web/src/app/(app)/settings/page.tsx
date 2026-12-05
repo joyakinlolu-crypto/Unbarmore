@@ -6,7 +6,7 @@ import PushPrompt from '@/components/PushPrompt';
 import { requireSession } from '@/lib/auth';
 import { ngn, waLink } from '@/lib/format';
 import { db } from '@/lib/supabase';
-import { REFERRAL, walletState } from '@/lib/referral';
+import { REFERRAL, rewardFor, walletState } from '@/lib/referral';
 import { botNumber } from '@/lib/whatsapp';
 import ProfileForm from './ProfileForm';
 
@@ -44,7 +44,7 @@ export default async function Settings() {
 
       <section className="rounded-3xl bg-gradient-to-br from-royal to-accent p-5 text-white">
         <h2 className="flex items-center gap-2 font-semibold"><Gift size={18} /> Get paid for every shop you bring</h2>
-        <p className="mt-1 text-sm text-blue-100">When a shop you bring subscribes, you get {ngn(REFERRAL.REWARD_BY_TIER.starter_5k)} cash for Starter or {ngn(REFERRAL.REWARD_BY_TIER.growth_15k)} for Growth. They just say they were referred by {b.name}.</p>
+        <p className="mt-1 text-sm text-blue-100">When a shop you bring subscribes, you earn cash on their first payment: 30% if they pay monthly (Starter {ngn(rewardFor(10000, 'monthly'))}, Growth {ngn(rewardFor(25000, 'monthly'))}) or 20% if they pay yearly (Starter {ngn(rewardFor(100000, 'annual'))}, Growth {ngn(rewardFor(250000, 'annual'))}). They just say they were referred by {b.name}.</p>
         <div className="mt-3 flex items-end justify-between">
           <div><p className="text-xs text-blue-200">Your code</p><p className="text-2xl font-extrabold tracking-wider">{b.referral_code}</p></div>
           <div className="text-right"><p className="text-xs text-blue-200">Wallet</p><p className="text-2xl font-extrabold">{ngn(b.referral_wallet_ngn)}</p></div>
