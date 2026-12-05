@@ -1,6 +1,7 @@
 import { grantBoost } from './boost.js';
 import { cleanupStorage, RETENTION_DAYS } from '../jobs/storageCleanup.js';
 import { videoSpeedReply } from './videoSpeed.js';
+import { weeklyReply } from './weekly.js';
 import { eventReply, linksReply, newShopsReply, promoterPackReply, promotersReply, sourcesReply } from './sources.js';
 import { alertAdmin, recentAlerts, takeMissedAlerts } from '../lib/alerts.js';
 import { reply, type Reply } from '../services/whatsapp.js';
@@ -85,6 +86,8 @@ export async function adminAlertCommand(phone: string, text: string): Promise<Re
   if (cl) return cleanupReply(phone, cl[1]?.toLowerCase() !== 'now');
   if (/^links?$/i.test(t)) return linksReply(phone);
   if (/^video\s+(?:speed|times?)$/i.test(t)) return videoSpeedReply(phone);
+  const wk = t.match(/^weekly(?:\s+(\d{1,2}))?$/i);
+  if (wk) return weeklyReply(phone, wk[1] ? Number(wk[1]) : 4);
   const ev = t.match(/^event(?:\s+#?([a-z0-9][a-z0-9_-]{1,19}))?$/i);
   if (ev) return eventReply(phone, ev[1] ?? null);
   const pr = t.match(/^promoters?(?:\s+(.{1,40}))?$/i);
