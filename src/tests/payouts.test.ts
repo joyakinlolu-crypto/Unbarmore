@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   setSession: vi.fn(), pendingPayout: vi.fn(), requestPayout: vi.fn(), decidePayout: vi.fn(), listPendingPayouts: vi.fn(),
   bizRow: { current: { name: 'Ada Fabrics', owner_phone: '2348000000001' } as unknown },
 }));
+vi.mock('../services/referralHold.js', () => ({ availableWallet: async (_id: string, fallback: number) => fallback, settleReversal: vi.fn(), releaseDueRewards: vi.fn(), referralSummary: vi.fn() }));
 vi.mock('../db/supabase.js', () => ({
   setSession: m.setSession,
   getBusiness: vi.fn(),
@@ -37,22 +38,22 @@ const actor = (wallet: number, extra: Record<string, unknown> = {}, isStaff = fa
 beforeEach(() => { Object.values(m).forEach((f) => typeof f === 'function' && (f as ReturnType<typeof vi.fn>).mockReset()); m.pendingPayout.mockResolvedValue(null); m.bizRow.current = { name: 'Ada Fabrics', owner_phone: '2348000000001' }; });
 
 describe('the referral numbers are the same everywhere (bot, SQL, web)', () => {
-  it('₦1,000 cash-out minimum; Starter ₦2,000, Growth ₦5,000; only the referrer is paid', () => {
+  it('₦1,000 cash-out minimum; 30% of the first payment monthly, 20% yearly; only the referrer is paid', () => {
     expect(REFERRAL.WITHDRAW_MIN_NGN).toBe(1000);
     expect(REFERRAL.DISCOUNT_MIN_NGN).toBe(1000);
-    expect(rewardForTier('starter_5k')).toBe(2000);
-    expect(rewardForTier('growth_15k')).toBe(5000);
+    expect(rewardForTier('starter_5k')).toBe(3000); expect(rewardForTier('growth_15k')).toBe(7500);
+    expect(rewardForTier('starter_5k', 'annual')).toBe(20000); expect(rewardForTier('growth_15k', 'annual')).toBe(50000);
     expect(rewardForTier('free_limited')).toBe(0);
     const sql = fs.readFileSync('supabase/migrations/009_referral_v2.sql', 'utf8');
     expect(sql).toMatch(/min_payout CONSTANT NUMERIC := 1000;/);
-    const rewards = fs.readFileSync('supabase/migrations/020_referral_rewards.sql', 'utf8');           // the reward amounts live in 020 now
-    expect(rewards).toMatch(/WHEN 'growth_15k' THEN 5000 WHEN 'starter_5k' THEN 2000/);
+    const rewards = fs.readFileSync('supabase/migrations/032_referral_reward_percent.sql', 'utf8');   // the reward rule lives in 032 now
+    expect(rewards).toMatch(/CASE WHEN p_cycle = 'annual' THEN 0\.20 ELSE 0\.30 END/);
     expect(sql).toMatch(/CHECK \(amount_ngn >= 1000\)/); // payout_requests had its own hidden ₦5,000 floor
     expect(sql).not.toMatch(/signup_bonus/);   // the new shop is NOT paid
     const web = fs.readFileSync('web/src/lib/referral.ts', 'utf8');
     expect(web).toContain('WITHDRAW_MIN_NGN: 1000');
     expect(web).toContain('DISCOUNT_MIN_NGN: 1000');
-    expect(web).toContain('growth_15k: 5000');
+    expect(web).toContain('REWARD_PCT: { monthly: 0.3, annual: 0.2 }');
   });
 });
 
@@ -80,7 +81,7 @@ describe('parseBankDetails — decides where real money goes, so it is strict', 
 describe('WITHDRAW (owner)', () => {
   it('below ₦1,000: says what one referral pays, does NOT start a payout', async () => {
     const t = text(await withdrawStart(actor(0)));
-    expect(t).toContain('₦0'); expect(t.replace(/\*/g, '')).toContain('starts at ₦1,000'); expect(t).toContain('₦5,000');
+    expect(t).toContain('₦0'); expect(t.replace(/\*/g, '')).toContain('starts at ₦1,000'); expect(t).toContain('₦3,000'); expect(t).toContain('₦50,000');
     expect(m.setSession).not.toHaveBeenCalled();
   });
   it('exactly ₦1,000 unlocks: asks for bank name + 10-digit account and waits', async () => {

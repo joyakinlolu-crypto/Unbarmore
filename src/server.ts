@@ -5,9 +5,10 @@ import { db, isInServiceWindow, touchInbound } from './db/supabase.js';
 import { inboundQueue } from './lib/queues.js';
 import { deliveryJob } from './lib/delivery.js';
 import { extractMessages, verifyMetaSignature, reply, type WaWebhookBody } from './services/whatsapp.js';
-import { handlePaystackEvent, paymentsLive, verifyPaystackSignature, type BoostOutcome, type CreditOutcome, type PaymentOutcome } from './services/paystack.js';
+import { handlePaystackEvent, paymentsLive, verifyPaystackSignature, type BoostOutcome, type CreditOutcome, type PaymentOutcome, type ReversalOutcome } from './services/paystack.js';
 import { ngn } from './lib/money.js';
 import { planCard } from './lib/planCard.js';
+import { rewardHeldMessage, rewardReversedMessage } from './lib/referralHold.js';
 import { startMessageWorkers } from './workers/messageWorker.js';
 import { startVideoWorker } from './workers/videoWorker.js';
 import { registerSchedules, startCronWorker } from './jobs/cronJobs.js';
@@ -115,6 +116,23 @@ app.post('/webhooks/paystack', async (req, res) => {
     res.code(200).send('ok');
     if (!outcome) return;
 
+    const rv = outcome as ReversalOutcome;
+    if (rv.kind === 'reversal') {
+      // A person must look at anything the system would not decide alone, or could not fully undo.
+      if (['needs_review', 'partial_refund_review', 'needs_decision', 'frozen', 'reversed_available'].includes(rv.outcome)) {
+        void alertAdmin('webhook', `Refund/dispute on payment ${rv.reference}: ${rv.outcome.replace(/_/g, ' ')}`,
+          `${rv.event}${rv.amountNgn ? ` · ${ngn(rv.amountNgn)}` : ''}${rv.detail ? ` · ${rv.detail}` : ''}. ${rv.outcome === 'needs_review' ? 'The referrer already withdrew or spent the reward: see docs/CATCH_UP.md (referral hold) for recovery options. ' : ''}${['needs_decision', 'partial_refund_review'].includes(rv.outcome) ? `Decide with: REVERSAL ${rv.reference} REVERSE (take the reward back) or REVERSAL ${rv.reference} KEEP.` : ''}`,
+          { key: `reversal-${rv.reference}`, cooldownS: 3600 });
+      }
+      if (rv.outcome.startsWith('reversed') && rv.referrerId) {
+        const { data: ref } = await db.from('businesses').select('owner_phone').eq('id', rv.referrerId).single();
+        if (ref && (await isInServiceWindow(ref.owner_phone as string))) {
+          await reply(ref.owner_phone as string).text(rewardReversedMessage(rv.friendName ?? 'Your friend', rv.amountNgn)).send().catch(() => undefined);
+        }
+      }
+      return;
+    }
+
     const boost = outcome as BoostOutcome;
     if (boost.kind === 'boost') {
       const until = new Date(new Date(boost.until).getTime() + 3600_000).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'UTC' });
@@ -133,16 +151,16 @@ app.post('/webhooks/paystack', async (req, res) => {
       return;
     }
 
-    const { business: b, tier, interval, referrerId, referralCredited, referralRewardNgn } = outcome as PaymentOutcome;
+    const { business: b, referrerId, referralCredited, referralRewardNgn, rewardAvailableAt } = outcome as PaymentOutcome;
     // One clear card that proves the plan changed: plan, monthly/yearly, end date, videos a month, what is unlocked. Failure is non-fatal.
     await reply(b.owner_phone).text(...planCard(b, true)).send().catch(() => undefined);
 
     if (referralCredited && referrerId) {
       const { data: ref } = await db.from('businesses').select('owner_phone, referral_wallet_ngn').eq('id', referrerId).single();
-      // Free only inside their 24h window; otherwise they see the balance via REFER / next summary.
-      if (ref && (await isInServiceWindow(ref.owner_phone as string))) {
+      // Free only inside their 24h window; otherwise they see it via REFER. The reward is PENDING until its hold ends: never say "added to your wallet".
+      if (ref && rewardAvailableAt && (await isInServiceWindow(ref.owner_phone as string))) {
         await reply(ref.owner_phone as string)
-          .text(`🎁 *${b.name}* just subscribed because of you. *${ngn(referralRewardNgn)}* added to your wallet! Balance: ${ngn(Number(ref.referral_wallet_ngn))}. Type *WITHDRAW* to cash out.`)
+          .text(rewardHeldMessage(b.name, referralRewardNgn, rewardAvailableAt, Number(ref.referral_wallet_ngn)))
           .send().catch(() => undefined);
       }
     }

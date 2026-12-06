@@ -113,14 +113,20 @@ export const METRIC_LABEL: Record<Metric, string> = {
  * the reward scales with the plan the referred shop buys, and one referral is enough to cash out.
  */
 export const REFERRAL = {
-  /** Paid to the REFERRER when the referred business makes its first paid subscription, by the plan it bought. */
-  REWARD_BY_TIER: { starter_5k: 2000, growth_15k: 5000 },   // about 20% of the first payment (Starter ₦10,000, Growth ₦25,000). Keep in sync with migration 020
-  /** The Starter amount: the headline number we quote ("get ₦1,000 for every shop you bring"). */
-  REWARD_NGN: 2000,
+  /** Paid to the REFERRER once, on the referred business's FIRST paid subscription: this share of what the plan was worth. Keep in sync with migration 032. */
+  REWARD_PCT: { monthly: 0.3, annual: 0.2 },
+  /** The headline number we quote: a Starter shop paying monthly (₦10,000 × 30%). */
+  REWARD_NGN: 3000,
   /** Wallet money can discount the owner's own renewal, but only if they choose that (USE CREDIT). Cash is the default. */
   DISCOUNT_MIN_NGN: 1000,
-  /** Cash payout unlocks here: one Starter referral. */
+  /** Cash payout unlocks here. */
   WITHDRAW_MIN_NGN: 1000,
+  /** A reward is credited at once but cannot be withdrawn until this many days after the friend's payment (refund / chargeback window). Keep in sync with migration 033. */
+  HOLD_DAYS: { monthly: 14, annual: 30 },
 } as const;
-export const rewardForTier = (tier: string): number => (REFERRAL.REWARD_BY_TIER as Record<string, number>)[tier] ?? 0;
-export const WITHDRAW_MIN_REFERRALS = REFERRAL.WITHDRAW_MIN_NGN / REFERRAL.REWARD_NGN;
+/** The reward for a first payment worth `gross` naira. Matches the SQL: ROUND(gross × 30% monthly, 20% yearly). */
+export const rewardFor = (gross: number, interval: 'monthly' | 'annual'): number => Math.round(gross * REFERRAL.REWARD_PCT[interval]);
+/** What a referrer earns at list price. 0 for anything that is not a paid plan. */
+export const rewardForTier = (tier: string, interval: 'monthly' | 'annual' = 'monthly'): number =>
+  tier === 'starter_5k' || tier === 'growth_15k' ? rewardFor(PRICES_NGN[tier][interval], interval) : 0;
+export const WITHDRAW_MIN_REFERRALS = Math.ceil(REFERRAL.WITHDRAW_MIN_NGN / REFERRAL.REWARD_NGN);

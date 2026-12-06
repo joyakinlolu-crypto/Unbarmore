@@ -1,3 +1,4 @@
+import { releaseDueRewards } from '../services/referralHold.js';
 import { cancelStuckVideos } from './stuckVideos.js';
 import { reconcileOpenCharges } from './ledgerReconcile.js';
 import { cleanupStorage } from './storageCleanup.js';
@@ -56,6 +57,8 @@ async function hourly(): Promise<void> {
   await cancelStuckVideos().then((n) => { if (n) console.log(`[cron] cancelled ${n} stuck video(s) and refunded them`); }).catch((e) => console.error('[cron:stuck-videos]', e));
   // Unresolved charges are reconciled by EVIDENCE (never refunded because time passed): see jobs/ledgerReconcile.ts
   await reconcileOpenCharges().catch((e) => console.error('[cron:ledger-reconcile]', e));
+  // Referral rewards whose hold (14 / 30 days) has ended become available. Idempotent; also done on REFER and WITHDRAW so nobody waits for the hour.
+  await releaseDueRewards().then((n) => { if (n) console.log(`[cron] released ${n} referral reward(s)`); }).catch((e) => console.error('[cron:referral-release]', e));
   const { data: downgraded } = await db.rpc('downgrade_expired');
   const ids = (downgraded ?? []) as string[];
   for (const id of ids) {
