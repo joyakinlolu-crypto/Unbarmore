@@ -13,6 +13,8 @@ let client: Redis | undefined;
 const redis = () => (client ??= new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2, commandTimeout: 3000 }));
 
 export const FIX_FREE_LIMIT = 2;
+/** "REAL PHOTOS" / "USE MY PHOTOS": the pictures look too edited, remake the video from the originals. */
+export const REAL_PHOTOS_COMMAND = /^(?:real\s*photos?|use\s+my\s+(?:real\s+|own\s+)?photos?|original\s*photos?|no\s*ai\s*(?:photos?|edit)?)$/i;
 const RECENT_TTL_S = 30 * 60;
 const AWAIT_TTL_S = 15 * 60;
 const recentKey = (phone: string) => `vidrecent:${phone}`;

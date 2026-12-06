@@ -2,7 +2,7 @@ import { db, getProduct, type Actor } from '../db/supabase.js';
 import { alertAdmin } from '../lib/alerts.js';
 import { HELD_MAX_TRIES, holdVideo, takeHeldVideos } from '../lib/heldVideos.js';
 import { explainSendFailure } from '../lib/sendFailure.js';
-import { videoMessage } from '../lib/videoMessage.js';
+import { videoFollowup, videoMessage } from '../lib/videoMessage.js';
 import { noteVideoDelivered } from '../lib/videoFix.js';
 import type { Reply } from '../services/whatsapp.js';
 
@@ -22,9 +22,9 @@ export async function deliverHeldVideos(actor: Pick<Actor, 'phone' | 'business'>
         const { data: row } = await db.from('video_jobs').select('*').eq('id', h.id).maybeSingle();
         if (!row || row.business_id !== actor.business.id || row.status !== 'completed' || !row.final_video_url) continue;
         const product = await getProduct(row.product_id as string);
-        const r = await videoMessage({ phone: actor.phone, videoId: h.id, business: actor.business, product, row, videoPath: String(row.final_video_url), bytes: null, late: true });
-        const out = await send(r, actor.phone, `video-done:${h.id}`);
-        if (out.sent) { delivered++; await noteVideoDelivered(actor.phone, h.id); continue; }
+        const args = { phone: actor.phone, videoId: h.id, business: actor.business, product, row, videoPath: String(row.final_video_url), bytes: null, late: true };
+        const out = await send(await videoMessage(args), actor.phone, `video-done:${h.id}`);
+        if (out.sent) { delivered++; await noteVideoDelivered(actor.phone, h.id); await send(videoFollowup(args), actor.phone, `video-menu:${h.id}`).catch(() => undefined); continue; }
         if (out.error === null) continue;                                    // already delivered by an earlier run
         if (h.tries + 1 < HELD_MAX_TRIES) await holdVideo(actor.phone, h.id, h.tries + 1);
         else void alertAdmin('video', `Gave up delivering a held video (…${actor.phone.slice(-4)})`, `${explainSendFailure(out.error, out.code).plain}. Tried ${HELD_MAX_TRIES} times after they messaged. The video is saved: grant them a credit if needed (GRANT VIDEOS).`, { key: `held-giveup:${h.id}`, cooldownS: 86_400 });

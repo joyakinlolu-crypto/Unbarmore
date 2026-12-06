@@ -12,7 +12,7 @@ import { refundVideoCharge } from '../flows/videoCharge.js';
 import { sendReplyOutcome, sendReplySafely } from './messageWorker.js';
 import { holdVideo } from '../lib/heldVideos.js';
 import { explainSendFailure } from '../lib/sendFailure.js';
-import { videoMessage } from '../lib/videoMessage.js';
+import { videoFollowup, videoMessage } from '../lib/videoMessage.js';
 import { settleScopeSafely } from '../lib/ledgerActions.js';
 import { reusableCleaned } from '../lib/cleanedReuse.js';
 import { QUEUE, redisConnection, type VideoJob } from '../lib/queues.js';
@@ -252,10 +252,11 @@ export async function processVideo(job: Job<VideoJob>): Promise<void> {
     const raw = photosForVideo(row.raw_image_urls as string[], mini, { full: env.VIDEO_MAX_PHOTOS_FULL, mini: env.VIDEO_MAX_PHOTOS_MINI }); // fewer photos = fewer image-model calls = cheaper
     const cleanedPaths: string[] = [];
     // A remake of the same photos (e.g. the Yoruba version) reuses the photos already cleaned for an earlier video: no second ~₦60 per photo.
-    const earlier = await priorCleaned(businessId, row.product_id as string, row.raw_image_urls as string[], videoId);
+    const real = job.data.realPhotos === true;      // "use my real photos": the originals go into the video untouched
+    const earlier = real ? [] : await priorCleaned(businessId, row.product_id as string, row.raw_image_urls as string[], videoId);
     // A RETRY of this same job (the queue tries a failed render twice) must not pay again for photos it already cleaned on the first try.
     const own = (row.cleaned_image_urls as string[] | null) ?? [];
-    for (let i = 0; i < raw.length; i++) if (own[i]) earlier[i] = own[i]!;
+    if (!real) for (let i = 0; i < raw.length; i++) if (own[i]) earlier[i] = own[i]!;
     const localImages = await Promise.all(raw.map(async (p, i) => {
       if (earlier[i]) {
         try {
@@ -270,7 +271,7 @@ export async function processVideo(job: Job<VideoJob>): Promise<void> {
       const data = await downloadFile('raw-images', p);
       const ext = p.split('.').pop()?.toLowerCase() ?? 'jpg';
       const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-      const enhanced = await enhanceProductPhoto({ data, mimeType }, theme);
+      const enhanced = real ? { data, mimeType, enhanced: false } : await enhanceProductPhoto({ data, mimeType }, theme);
       const outExt = enhanced.mimeType.includes('png') ? 'png' : 'jpg';
       const local = path.join(workDir, `img${i}.${outExt}`);
       await fs.writeFile(local, enhanced.data);
@@ -355,10 +356,15 @@ export async function failVideoForGood(a: { videoId: string; businessId: string;
 
 export async function announceVideo(a: { videoId: string; phone: string; business: Awaited<ReturnType<typeof getBusiness>>; product: Awaited<ReturnType<typeof getProduct>>; row: Record<string, unknown>; videoPath: string; bytes: number | null }): Promise<void> {
   const { videoId, phone, business, product, row } = a;
-  const r = await videoMessage({ phone, videoId, business, product, row, videoPath: a.videoPath, bytes: a.bytes });
+  const args = { phone, videoId, business, product, row, videoPath: a.videoPath, bytes: a.bytes };
+  const r = await videoMessage(args);
   const out = await sendReplyOutcome(r, phone, `video-done:${videoId}`);
-  if (out.sent) { await noteVideoDelivered(phone, videoId); return; }   // the "fix it free" window only starts once they really HAVE the video
-  if (out.error === null) return;                                       // an earlier run already delivered it: nothing to do
+  if (out.sent) {
+    await noteVideoDelivered(phone, videoId);       // the "fix it free" window only starts once they really HAVE the video
+    await sendReplySafely(videoFollowup(args), phone, `video-menu:${videoId}`);   // the questions and buttons, apart from the words to post
+    return;
+  }   // the "fix it free" window only starts once they really HAVE the video
+  if (out.error === null) { await sendReplySafely(videoFollowup(args), phone, `video-menu:${videoId}`); return; }   // an earlier run already delivered the video (a repeat of the menu is ignored)
   // WhatsApp refused it. The video is saved and paid for, so keep it and hand it over the next time they message us (their message opens a new 24-hour window).
   await holdVideo(phone, videoId);
   const why = explainSendFailure(out.error, out.code);

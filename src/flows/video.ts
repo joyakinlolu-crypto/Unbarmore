@@ -12,7 +12,7 @@ import { ngn } from '../lib/money.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import type { Voice } from '../lib/videoCaption.js';
 import { env } from '../config/env.js';
-import { FIX_COMMAND, FIX_FREE_LIMIT, isRecentVideo, isWaitingForFix, parseFix, saysWrong, stopWaitingForFix, takeFreeFix, waitForFix } from '../lib/videoFix.js';
+import { REAL_PHOTOS_COMMAND, FIX_COMMAND, FIX_FREE_LIMIT, isRecentVideo, isWaitingForFix, parseFix, saysWrong, stopWaitingForFix, takeFreeFix, waitForFix } from '../lib/videoFix.js';
 import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { can } from '../lib/permissions.js';
 
@@ -231,7 +231,7 @@ export async function askVideoFix(actor: Actor): Promise<Reply> {
  * Remake the owner's latest video with the right product name (and what they said about it), from the photos already uploaded and cleaned.
  * It re-uses the SAME paid video: nothing is charged, twice per video at most. If the remake cannot be made, the first video stays valid.
  */
-export async function fixLastVideo(actor: Actor, fix: { name: string; about: string | null }): Promise<Reply> {
+export async function fixLastVideo(actor: Actor, fix: { name: string; about: string | null }, opts: { realPhotos?: boolean } = {}): Promise<Reply> {
   const b = actor.business;
   const { data: last } = await db.from('video_jobs').select('id, product_id, status')
     .eq('business_id', b.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
@@ -259,8 +259,15 @@ export async function fixLastVideo(actor: Actor, fix: { name: string; about: str
     .eq('id', id).eq('status', 'completed').select('id');
   if (!claimed.data?.length) return reply(actor.phone).text('⏳ That video is already being remade.');
   const lane = videoPriority({ tier: b.subscription_tier, redo: true });
-  await videoQueue.add('render', { videoId: id, businessId: b.id, phone: actor.phone, redo: true, about: fix.about } satisfies VideoJob, { jobId: `video-${id}-fix${n}`, priority: lane });
-  return reply(actor.phone).text(`🔧 Remaking your video as *${fix.name}*.`, '🆓 Free: no video used. Your first video stays yours until the new one arrives.', ...(await waitLine(lane, `video-${id}-fix${n}`)));
+  await videoQueue.add('render', { videoId: id, businessId: b.id, phone: actor.phone, redo: true, about: fix.about, realPhotos: opts.realPhotos === true } satisfies VideoJob, { jobId: `video-${id}-fix${n}`, priority: lane });
+  return reply(actor.phone).text(opts.realPhotos ? '🖼️ Remaking your video with your *own photos*, exactly as you took them.' : `🔧 Remaking your video as *${fix.name}*.`, '🆓 Free: no video used. Your first video stays yours until the new one arrives.', ...(await waitLine(lane, `video-${id}-fix${n}`)));
+}
+/** "Real photos": the pictures looked too edited. Same free remake, from the owner's original photos, product name unchanged. */
+export async function remakeWithRealPhotos(actor: Actor): Promise<Reply> {
+  const { data: last } = await db.from('video_jobs').select('product_id').eq('business_id', actor.business.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const { data: product } = last ? await db.from('products').select('name').eq('id', last.product_id as string).maybeSingle() : { data: null };
+  if (!product) return reply(actor.phone).text('I do not have a video of yours to remake yet. Send 2–5 product photos and I will make one.');
+  return fixLastVideo(actor, { name: product.name as string, about: null }, { realPhotos: true });
 }
 const nameKeyOf = (n: string) => n.trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -271,6 +278,7 @@ const nameKeyOf = (n: string) => n.trim().replace(/\s+/g, ' ').toLowerCase();
 export async function videoFixHook(actor: Actor, text: string, state: string): Promise<Reply | null> {
   if (!can(actor, 'make_video')) return null;                                  // whoever may not make videos may not fix them
   const t = text.trim();
+  if (REAL_PHOTOS_COMMAND.test(t)) return remakeWithRealPhotos(actor);
   const cmd = FIX_COMMAND.exec(t);
   if (cmd) {
     const fix = parseFix(t);
