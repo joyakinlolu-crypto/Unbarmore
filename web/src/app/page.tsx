@@ -7,8 +7,8 @@ import { firstMessage, SITE_PRICES as P } from '@/lib/pricing';
 import { botNumber } from '@/lib/whatsapp';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Unbarmore: your shop’s sales, debts and sales videos on WhatsApp' },
-  description: 'Send a voice note and Unbarmore records the sale, chases the people who owe you, and turns your product photos into sales videos. No app to download. Try it free on WhatsApp.',
+  title: { absolute: 'Unbarmore: stop losing money you have already earned' },
+  description: 'Send a voice note on WhatsApp. Unbarmore records the sale, chases the people who owe you, and turns your photos into sales videos. 14 days free, no card, no app.',
   robots: { index: true, follow: true },
   openGraph: { title: 'Unbarmore: know if you really made money today', description: 'Sales, debts, profit and sales videos for your shop, all inside WhatsApp.', type: 'website' },
 };
@@ -28,6 +28,7 @@ const FEATURES = [
   { e: '🧾', t: 'Receipts and invoices', d: 'A branded receipt or invoice for any sale, sent in the same chat.' },
 ];
 const FAQ = [
+  ['I am not good with phones or apps.', 'If you can send a voice note on WhatsApp, you can use Unbarmore. There is nothing to install and nothing to learn: you talk, it writes.'],
   ['Do I need to download an app?', 'No. Unbarmore works inside the WhatsApp you already use. There is an optional dashboard on the web if you like charts.'],
   ['Is it really free to start?', `Yes. You get a ${P.trialDays}-day free trial with no card. After that you are never locked out: you keep a smaller free plan, and you can upgrade any time.`],
   ['How do I pay?', 'Inside WhatsApp, with a secure Paystack link: card, bank transfer or USSD. Your plan switches on within a minute.'],
@@ -51,19 +52,56 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
       </nav>
 
       <section className="py-8 text-center">
-        <p className="mx-auto w-fit rounded-full bg-mist px-3 py-1 text-xs font-semibold text-royal">For shops and small businesses in Nigeria</p>
-        <h1 className="mt-4 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">Know if you really made money today.</h1>
-        <p className="mx-auto mt-4 max-w-xl text-lg text-slate-600">Send a voice note on WhatsApp. Unbarmore records the sale, chases the people who owe you, and turns your product photos into sales videos.</p>
+        <p className="mx-auto w-fit rounded-full bg-mist px-3 py-1 text-xs font-semibold text-royal">For shops, services and small businesses in Nigeria</p>
+        <h1 className="mt-4 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">Stop losing money you have already earned.</h1>
+        <p className="mx-auto mt-4 max-w-xl text-lg text-slate-600">Send a voice note on WhatsApp. Unbarmore writes down the sale, chases the people who owe you, and turns your photos into sales videos. <b className="text-ink">First record in about a minute. No app to download.</b></p>
         <div className="mt-6 flex flex-col items-center gap-2">
           <a href={go} className={cta}>💬 Start free on WhatsApp</a>
-          <p className="text-sm text-slate-500">{P.trialDays} days free · no card · no app to download</p>
+          <p className="text-sm text-slate-500">{P.trialDays} days free · no card · nothing to cancel</p>
         </div>
       </section>
 
       <section className="rounded-3xl bg-gradient-to-br from-royal to-accent p-6 text-white">
         <h2 className="text-xl font-extrabold">Saw an Unbarmore video and want to make yours?</h2>
-        <p className="mt-1 text-blue-100">You are in the right place. It takes about two minutes:</p>
+        <p className="mt-1 text-blue-100">You are in the right place. Tap, say hi, send 2–3 photos with the name and price.</p>
         <a href={go} className="mt-4 inline-flex rounded-xl bg-white px-5 py-3 font-bold text-royal">Make my first video →</a>
+      </section>
+
+      <section className="py-10">
+        <p className="text-sm font-semibold uppercase tracking-wide text-accent">Picture this</p>
+        <h2 className="mt-1 text-2xl font-extrabold">It is 9 PM. Did you make money today?</h2>
+        <div className="mt-4 space-y-4 text-[17px] leading-relaxed text-slate-700">
+          <p>You sold all day. Customers came. Some paid. Some said <i>“I will send it tomorrow.”</i> Now the shop is quiet, and you open WhatsApp to count up.</p>
+          <p>Who owes you? How much did you really sell? Did you spend more than you made? You scroll through a hundred chats and… you guess.</p>
+          <p>Somewhere in those chats is <b className="text-ink">money you already earned</b> that nobody is following up, because asking feels awkward and you are tired. And the product you meant to advertise? Another week without a post.</p>
+          <p>That is not a customer problem. Your customers are fine. It is that your sales, your debts and your follow-ups live <b className="text-ink">in your head and in your chats</b>.</p>
+          <p className="rounded-2xl bg-mist p-4 font-semibold text-ink">Unbarmore is for that exact night. You say it. We write it down, remind the people who owe you, and keep your adverts going. You get your evening back.</p>
+        </div>
+      </section>
+
+      <section className="pb-6">
+        <h2 className="text-2xl font-extrabold">Before and after</h2>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 p-5">
+            <b className="text-alert">Today</b>
+            <ul className="mt-2 space-y-2 text-sm text-slate-700">
+              <li>❌ “I think we made something.” You guess your profit.</li>
+              <li>❌ Debts remembered only when you feel bold enough to ask.</li>
+              <li>❌ No time for adverts, so nothing gets posted.</li>
+              <li>❌ Old customers go quiet and you never notice.</li>
+            </ul>
+          </div>
+          <div className="rounded-2xl border-2 border-profit p-5">
+            <b className="text-profit">With Unbarmore</b>
+            <ul className="mt-2 space-y-2 text-sm text-slate-700">
+              <li>✅ Say the sale, it is recorded. You see real profit.</li>
+              <li>✅ A polite reminder is written for you, ready to send.</li>
+              <li>✅ Send photos, get a sales video with voice and price.</li>
+              <li>✅ Quiet customers are spotted so you can bring them back.</li>
+            </ul>
+          </div>
+        </div>
+        <p className="mt-4 rounded-2xl bg-mist p-4 text-center text-sm text-slate-700">A part-time assistant to write down sales, chase debts and make adverts can cost <b>₦100,000 a month or more</b>. Unbarmore Starter is <b>{ngn(P.starter.monthly)}</b>, and the first {P.trialDays} days are free.</p>
       </section>
 
       <section id="how" className="py-10">
@@ -119,9 +157,21 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         </div>
       </section>
 
+      <section className="py-6">
+        <div className="rounded-3xl border-2 border-profit p-6">
+          <h2 className="text-xl font-extrabold">Nothing to lose</h2>
+          <ul className="mt-3 space-y-2 text-slate-700">
+            <li>🆓 {P.trialDays} days free. We do not ask for a card.</li>
+            <li>🔓 When it ends, you are never locked out. You keep a smaller free plan and your records stay yours.</li>
+            <li>🧾 Pay only if it is helping: one recovered debt often covers a month.</li>
+            <li>💬 Stuck? Send HELP in the same chat and pick your problem.</li>
+          </ul>
+        </div>
+      </section>
+
       <section className="my-10 rounded-3xl bg-mist p-6 text-center">
-        <h2 className="text-2xl font-extrabold">Ready to see your real numbers?</h2>
-        <p className="mt-1 text-slate-600">Two minutes on WhatsApp. No card.</p>
+        <h2 className="text-2xl font-extrabold">Tonight, know your real numbers.</h2>
+        <p className="mt-1 text-slate-600">Tap, say hi, send one voice note. That is the whole setup.</p>
         <div className="mt-4"><a href={go} className={cta}>💬 Start free on WhatsApp</a></div>
       </section>
 
