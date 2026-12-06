@@ -23,6 +23,7 @@ import { nudgeLine } from '../flows/onboarding.js';
 import { pendingLines, pendingSummary, type PendingSummary } from '../flows/pendingReminder.js';
 import { appNudgeFor, appNudgeText, appUsage, composeMorning, customersAddedBetween, doneLine, gatherMorning, productsUpdatedBetween, tomorrowLine } from '../flows/morning.js';
 import { remindersOff } from '../flows/reminders.js';
+import { runRenewalReminders } from '../flows/renewal.js';
 import { profitView } from '../lib/profit.js';
 import { setAsideText, splitFromString } from '../lib/setAside.js';
 import { periodRange, todayLine } from '../flows/insights.js';
@@ -35,6 +36,7 @@ const TZ = 'Africa/Lagos';
 export async function registerSchedules(): Promise<void> {
   await cronQueue.upsertJobScheduler('hourly-maintenance', { pattern: '5 * * * *', tz: TZ }, { name: 'hourly' });
   await cronQueue.upsertJobScheduler('daily-morning', { pattern: '0 7 * * *', tz: TZ }, { name: 'daily-morning' });
+  await cronQueue.upsertJobScheduler('renewal-reminders', { pattern: '0 10 * * *', tz: TZ }, { name: 'renewal-reminders' });
   await cronQueue.upsertJobScheduler('daily-checkin', { pattern: '0 21 * * *', tz: TZ }, { name: 'daily-checkin' });
   await cronQueue.upsertJobScheduler('daily-push', { pattern: '0 20 * * *', tz: TZ }, { name: 'daily-push' });
   await cronQueue.upsertJobScheduler('storage-cleanup', { pattern: '30 3 * * *', tz: TZ }, { name: 'storage-cleanup' });
@@ -264,6 +266,7 @@ export function startCronWorker() {
         case 'hourly': return hourly();
         case 'ledger-reconcile': { const r = await reconcileOpenCharges(); if (r.applied || r.settled || r.refunded || r.ambiguous.length) console.log('[cron] ledger reconcile', JSON.stringify(r)); return; }
         case 'daily-morning': return dailyMorning();
+        case 'renewal-reminders': { const r = await runRenewalReminders(Date.now(), env.ADMIN_PHONE ?? null); console.log('[cron] renewal reminders', JSON.stringify(r)); return; }
         case 'daily-checkin': return dailyCheckin();
         case 'daily-push': return dailyPush();
         case 'sunday-ceo': return sundayCeo();
