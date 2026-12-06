@@ -8,23 +8,28 @@ const genai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY, httpOptions: { apiVe
 
 export type StudioTheme = 'clean_minimalist' | 'luxury_boutique' | 'outdoor_lifestyle';
 
+/**
+ * Scenes are deliberately PLAIN. Over-polished backdrops (marble, brass, bokeh, "editorial mood") made real products look computer-generated, and a model
+ * that redraws the product each time changes its colour from one photo to the next. The default look keeps the real photo and only tidies it.
+ */
 const SCENES: Record<StudioTheme, string> = {
   clean_minimalist:
-    'a seamless soft off-white studio backdrop with a subtle floor shadow, bright diffused softbox lighting, e-commerce catalogue style',
+    'a plain, neutral surface and a softly lit plain wall, the way a tidy shop or a good phone photo looks; keep the lighting direction and colour of the original photo',
   luxury_boutique:
-    'an upscale boutique display: warm brass accents, marble or dark wood surface, soft spotlight with gentle bokeh, premium editorial mood',
+    'a tidy shop shelf or counter with warm, realistic light and a lightly blurred background; understated, no ornaments, no glow',
   outdoor_lifestyle:
-    'a bright natural daylight lifestyle setting with soft greenery and warm golden-hour light, shallow depth of field, aspirational but realistic',
+    'natural daylight in a simple, realistic outdoor or doorway setting, softly blurred; understated, nothing staged',
 };
 
 const PROMPT = (theme: StudioTheme) => `
-Professional product photo retouch.
-Remove the existing messy background (bed sheets, floors, hands, clutter, other objects) and place the product on ${SCENES[theme]}.
-STRICT PRESERVATION — this is a real product for sale, the customer must receive exactly what they see:
-- Do NOT change the product's shape, proportions, colour, pattern, texture, print, stitching, logo or label text.
-- Do NOT add, remove or "improve" any part of the product. No extra items, props must not overlap it.
-- Keep the product fully in frame, centred, filling ~70% of a vertical 9:16 composition with headroom at the top for captions.
-- Realistic contact shadow. No text, no watermark.
+Tidy this phone photo of a real product for sale. It must still look like a real photograph, not a render or an illustration.
+Replace only the messy background (bed sheets, floors, hands, clutter, other objects) with ${SCENES[theme]}.
+STRICT PRESERVATION: the customer must receive exactly what they see.
+- Keep the product pixel-faithful: same shape, size, proportions, colour (including the exact colour of any liquid, powder or fabric), pattern, texture, print, stitching, logo, label text, cap and wear. Do not redraw, smooth, brighten or "improve" it.
+- If several identical items are in the photo, keep them all, the same count and arrangement.
+- Keep natural texture and small real-life imperfections. No glossy CGI look, no heavy contrast, no oversaturation, no glow, no lens flare, no dramatic lighting.
+- Add no props, no extra objects, no text, no watermark. The scene must not touch or overlap the product.
+- Keep the product fully in frame, centred, filling about 70% of a vertical 9:16 composition with headroom at the top for captions. Realistic contact shadow.
 `.trim();
 
 /**

@@ -45,7 +45,7 @@ import { addressReply, createQuote, payDetailsReply, quoteCancel, quoteExtend, q
 import { parseAddressCommand, parsePayDetailsCommand, parseQuoteCommand } from '../lib/quote.js';
 import { FLYER_HELP, FLYER_PER_DAY, aiPosterReply, colourNamed, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, isFlyerCaption, stripAiWord, wantsAiPoster, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
 import { parseCount } from '../lib/cashCount.js';
-import { askVideoFix, remakeLastVideo, startVideo, videoFixHook } from '../flows/video.js';
+import { askVideoFix, remakeLastVideo, remakeWithRealPhotos, startVideo, videoFixHook } from '../flows/video.js';
 import { isWaitingForFix, stopWaitingForFix } from '../lib/videoFix.js';
 import { looksLikeLedgerEntry } from '../lib/ledgerVerb.js';
 import { addBuyerFromText, startAddBuyer, useAsBuyers } from '../flows/buyers.js';
@@ -866,9 +866,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     if (!PLANS[b.subscription_tier].themes) return reply(c.actor.phone).text('Studio themes are on paid plans.').button('PLANS', '⭐ See plans');
     return reply(c.actor.phone).text(`Current video studio: *${b.studio_theme.replace('_', ' ')}*. Pick one:`)
       .listMenu('Choose theme', [
-        { id: 'THEME:clean_minimalist', title: 'Clean minimalist', description: 'White studio, catalogue look' },
-        { id: 'THEME:luxury_boutique', title: 'Luxury boutique', description: 'Marble, brass, spotlight' },
-        { id: 'THEME:outdoor_lifestyle', title: 'Outdoor lifestyle', description: 'Golden-hour, greenery' },
+        { id: 'THEME:clean_minimalist', title: 'Natural (default)', description: 'Your photo, tidied. Looks real' },
+        { id: 'THEME:luxury_boutique', title: 'Shop shelf', description: 'Tidy shop counter, warm light' },
+        { id: 'THEME:outdoor_lifestyle', title: 'Daylight', description: 'Simple natural daylight' },
       ]);
   } }),
   defineRoute({ id: 'rc-number', match: (c) => c.t.match(/^RC\s*[:#]?\s*(\d{4,8})$/i), capability: 'business_settings', run: async (c, m) => {
@@ -1036,6 +1036,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       return helpTopicReply(actor, a);
     case 'VRES': return recordVideoResult(actor, a, b2);
     case 'VFIX': return askVideoFix(actor);
+    case 'VREAL': return remakeWithRealPhotos(actor);
     case 'MSA': return acceptMarginShield(actor, a!, Number(b2));
     case 'MSK': return reply(actor.phone).text('👍 Price unchanged. I\'ll keep watching your costs.');
     case 'BOOST1': case 'BOOST2': return startBoostPurchase(actor, kind as BoostPackId);

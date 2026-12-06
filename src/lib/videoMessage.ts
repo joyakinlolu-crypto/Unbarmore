@@ -1,33 +1,42 @@
 import { PLANS } from '../config/plans.js';
 import { signedUrl, type getBusiness, type getProduct } from '../db/supabase.js';
 import { displayPhone } from './phone.js';
-import { ngn } from './money.js';
 import { videoWatermark } from './watermark.js';
+import { postText } from './videoPost.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 
-/** The ONE message that delivers a finished video: the video, what to do with it, and the free "Fix this video" button. `late` = it is being handed over after a failed first try. */
-export async function videoMessage(a: { phone: string; videoId: string; business: Awaited<ReturnType<typeof getBusiness>>; product: Awaited<ReturnType<typeof getProduct>>; row: Record<string, unknown>; videoPath: string; bytes: number | null; late?: boolean }): Promise<Reply> {
-  const { videoId, business, product, row } = a;
+type Args = { phone: string; videoId: string; business: Awaited<ReturnType<typeof getBusiness>>; product: Awaited<ReturnType<typeof getProduct>>; row: Record<string, unknown>; videoPath: string; bytes: number | null; late?: boolean };
+
+/**
+ * MESSAGE 1 of 2: the video itself, with ONLY the words to post as its caption. Forwarding or posting the video carries the caption along, and nothing in it
+ * is an instruction or a question. (The questions and buttons are the second message: videoFollowup.)
+ */
+export async function videoMessage(a: Args): Promise<Reply> {
+  const { business, product, row } = a;
+  const shopPhone = displayPhone(business.sales_phone ?? business.owner_phone);
+  return reply(a.phone).video(await signedUrl('videos', a.videoPath, 6 * 3600)).text(
+    postText({ hook: (row.promo_hook as string | null) ?? null, productName: product.name, priceNgn: Number(product.selling_price_ngn) || null, delivery: (row.delivery_info as string | null) ?? null, shopPhone, shopName: business.name }),
+  );
+}
+
+/** MESSAGE 2 of 2: what to do next, and the buttons to change it. Short. Never contains the post text. */
+export function videoFollowup(a: Args): Reply {
+  const { videoId, business, row } = a;
   const plan = PLANS[business.subscription_tier];
   const funded = row.credit_funded === true;
   const mini = !funded && plan.videoLength === 'mini';
   const wm = videoWatermark(row, business.subscription_tier);
-  const price = Number(product.selling_price_ngn) || null;
   const shopPhone = displayPhone(business.sales_phone ?? business.owner_phone);
-  const r = reply(a.phone)
-    .video(await signedUrl('videos', a.videoPath, 6 * 3600))
-    .text(
-      ...(a.late ? ['⏰ *Sorry for the wait.* Your video was ready earlier but could not reach you. Here it is:', ''] : []),
-      `🎬 *${product.name}*${price ? ` — ${ngn(price)}` : ''}`,
-      '',
-      `👉 Post it to your WhatsApp Status and forward it to customers.${shopPhone ? ` Your number *${shopPhone}* is on the video, so they know where to order.` : ''}`,
-      `When someone buys, just tell me: _"sold 1 ${product.name}"_ and I'll log it.`,
-      ...(shopPhone ? [`_Wrong number on it? Reply *MY NUMBER 0803 123 4567* and your next videos will use that one._`] : []),
-      ...(a.bytes !== null ? [`_(${(a.bytes / 1024 / 1024).toFixed(1)}MB — light on data)_`] : []),
-      ...(row.voice_language === 'en-NG' ? ['', '🗣️ Want a Yoruba or Pidgin voice? Reply *YORUBA VIDEO* or *PIDGIN VIDEO*.'] : []),
-      ...(mini ? ['', '🎞️ This is a ~10-second preview. Starter makes full 15–18 second HD ads.'] : []),
-      ...(wm !== 'none' ? ['', `🏷️ This video has the Unbarmore watermark. ${funded ? 'Videos you buy one at a time carry a small one.' : 'Subscribe to Starter and your videos come out clean.'} Tap *Remove watermark*.`] : []),
-      '', '✏️ Something wrong on it (the name, what it says)? Tap *Fix this video*. Fixing it is free.',
-    ).button(`VFIX:${videoId}`, '✏️ Fix this video');
+  const r = reply(a.phone).text(
+    ...(a.late ? ['⏰ *Sorry for the wait.* Your video was ready earlier but could not reach you.', ''] : []),
+    '✅ *Your video is ready.* Post it to your Status and forward it to customers. The words above go with it: hold the caption to copy them.',
+    ...(shopPhone ? [`_Your number *${shopPhone}* is on the video. Wrong? Reply *MY NUMBER 0803 123 4567*._`] : []),
+    ...(a.bytes !== null ? [`_(${(a.bytes / 1024 / 1024).toFixed(1)}MB, light on data)_`] : []),
+    ...(mini ? ['', '🎞️ This is a ~10-second preview. Starter makes full 15–18 second HD ads.'] : []),
+    ...(wm !== 'none' ? ['', `🏷️ This video has the Unbarmore watermark. ${funded ? 'A video you buy one at a time carries a small one.' : 'On Starter your videos come out clean.'}`] : []),
+    '', 'Something wrong? Pick one (free):',
+    '✏️ *Fix words*: the name or what it says',
+    '🖼️ *Real photos*: if the picture looks too edited or "AI", I remake it from your own photos',
+  ).button(`VFIX:${videoId}`, '✏️ Fix words').button(`VREAL:${videoId}`, '🖼️ Real photos');
   return wm !== 'none' ? r.button('PLANS', '⭐ Remove watermark') : r;
 }

@@ -43,4 +43,6 @@ export interface VideoJob {
   redo?: boolean;
   /** A few words the owner said about the product when fixing it; the script may use them and nothing else. */
   about?: string | null;
+  /** The owner said the cleaned photos look wrong: remake it from their ORIGINAL photos, with no AI changes to the product. Free (counts as one of the two free fixes). */
+  realPhotos?: boolean;
 }

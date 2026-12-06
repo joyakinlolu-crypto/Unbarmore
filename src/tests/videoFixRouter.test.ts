@@ -167,6 +167,21 @@ describe('fixing a video that got the product wrong', () => {
     expect(jobUpdates().some((u) => u.status === 'queued')).toBe(true);
     expect(charged()).toBe(false);                                     // nothing taken from the plan or credits
   });
+  it('"Real photos" (button or typed): remakes it from the ORIGINAL photos, free, same name, and it uses up one of the two free fixes', async () => {
+    as('owner'); session('IDLE', {}, OWNER); seed();
+    const r = await press(OWNER, 'VREAL:v1');
+    expect(r).toMatch(/own photos/); expect(r).toMatch(/Free: no video used/);
+    expect(h.state.queued[0]!.data).toMatchObject({ videoId: 'v1', redo: true, realPhotos: true });
+    expect(h.state.queued[0]!.opts.jobId).toBe('video-v1-fix1');
+    expect(productRenames()).toEqual([]);                              // the name is untouched
+    expect(charged()).toBe(false);
+    h.state.queued.length = 0; session('IDLE', {}, OWNER);
+    expect(await say(OWNER, 'REAL PHOTOS')).toMatch(/own photos/);
+    expect(h.state.queued[0]!.data).toMatchObject({ realPhotos: true });
+    h.state.queued.length = 0; session('IDLE', {}, OWNER);
+    expect(await say(OWNER, 'use my photos')).toMatch(/already fixed that video 2 times/);   // the free fixes are used up
+    expect(h.state.queued).toHaveLength(0);
+  });
   it('tap "Fix this video", then type the name and what it is: the words about it go to the script writer', async () => {
     as('owner'); session('IDLE', {}, OWNER); seed();
     expect(await press(OWNER, 'VFIX:v1')).toMatch(/What is it really called/);

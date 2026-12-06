@@ -229,3 +229,10 @@ From the owner's screen recording (6 Dec): the PLANS message was long (over What
 - **Watermark**: Starter videos are now clean like Growth (`src/lib/watermark.ts`, one rule for the renderer and the message). Starter receipts, invoices and flyers keep the small Unbarmore invitation. A free/trial video's delivery message now says it has the watermark and has a "Remove watermark" button; one-off bought videos carry a small mark.
 - No database change. Rollback: redeploy the previous build.
 - Merge note: `src/server.ts` also changes on `feat/referral-hold` (neighbouring lines): resolve by keeping both.
+
+## Natural-looking photos, words to post, and "Real photos" (branch feat/natural-photos)
+From a real video (6 Dec, palm oil): the photo model rebuilt the bottle on a marble-and-brass set, so it looked AI-made, and the oil changed colour from one scene to the next.
+- **Photo prompt rewritten** (`src/services/imageStudio.ts`): the product must stay pixel-faithful (exact colour of liquids, label, cap, count of items), the result must look like a real photograph (no glow, no CGI, no heavy contrast) and the scenes are plain. Theme names: *Natural (default)*, *Shop shelf*, *Daylight* (the stored values did not change, so no migration). Unverified until a real video is made: prompts only reduce, not remove, the chance of drift.
+- **Two messages on delivery** (`src/lib/videoMessage.ts`): (1) the video with ONLY the words to post as its caption, built without any AI call from the video's hook, product, price, delivery text and the shop number (`src/lib/videoPost.ts`); (2) a short message with the buttons *Fix words*, *Real photos* and (free plans) *Remove watermark*.
+- **Real photos** (`REAL PHOTOS`, `USE MY PHOTOS`, or the button): remakes the same video from the owner's original photos with no AI edits. Free, uses one of the 2 free fixes, product name unchanged.
+- No database change. Rollback: redeploy the previous build.

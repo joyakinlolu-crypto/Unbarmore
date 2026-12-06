@@ -68,7 +68,8 @@ describe.skipIf(!pgAvailable())('video settlement and refunds (real PostgreSQL l
     await settleScope(v.scope); await settleScope(v.scope);
     await announceVideo({ videoId: v.videoId, phone: v.phone, business: v.business, product: v.product, row: v.row, videoPath: 'p.mp4', bytes: 1_000_000 });
     await announceVideo({ videoId: v.videoId, phone: v.phone, business: v.business, product: v.product, row: v.row, videoPath: 'p.mp4', bytes: null });   // the re-run
-    expect(sends(v.phone)).toBe(1); expect(await state(v.incl)).toBe('settled'); expect(await col(v.biz, 'videos_used_this_month')).toBe(1);
+    expect(sends(v.phone)).toBe(2);   // the video with its caption, then the buttons: each exactly once; the re-run adds none
+    expect(await state(v.incl)).toBe('settled'); expect(await col(v.biz, 'videos_used_this_month')).toBe(1);
     // …and a later failure path can no longer take it back
     await failVideoForGood({ videoId: v.videoId, businessId: v.biz, phone: v.phone, productName: 'Gown', creditFunded: false });
     expect(await state(v.incl)).toBe('settled'); expect(await col(v.biz, 'videos_used_this_month')).toBe(1);
