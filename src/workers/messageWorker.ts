@@ -12,9 +12,9 @@ import { Redis } from 'ioredis';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { foundingPrice } from '../lib/pricing.js';
-import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
+import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, TRIAL_DAYS, VIDEO_CREDIT_PACKS } from '../config/plans.js';
 import {
-  addStaff, claimMessage, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
+  addStaff, getBusiness, claimMessage, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
   resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, flagScopeForReview, refundUnlessLedgered, createBusiness, debtors,
   type Actor, type Session,
 } from '../db/supabase.js';
@@ -26,6 +26,7 @@ import { connectSheet, extractSheetId, SHEETS_SERVICE_EMAIL } from '../services/
 import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../services/paystack.js';
 import { pendingPayout } from '../services/payouts.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
+import { isPaidTier, planCard } from '../lib/planCard.js';
 import { REFERRAL } from '../config/plans.js';
 import { downloadMedia, markReadWithTyping, reply, type Reply, type WaInboundMessage } from '../services/whatsapp.js';
 import { answerQuery } from '../flows/insights.js';
@@ -829,7 +830,15 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'help-text', match: (c) => parseHelpCommand(c.t), capability: 'use_help', run: (c, m) => helpFromText(c.actor, m.text) }),
   defineRoute({ id: 'menu', match: (c) => ['MENU', '?'].includes(c.upper), capability: 'use_help', run: (c) => helpMenu(c.actor) }),
   defineRoute({ id: 'i-have-paid', match: (c) => c.upper === 'I HAVE PAID', capability: 'view_subscription',
-    run: (c) => reply(c.actor.phone).text(`Thanks! Your plan: *${c.actor.business.subscription_tier}*. If you just paid, it updates within a minute.`) }),
+    run: async (c) => {
+      const card = planCard((await getBusiness(c.actor.business.id)) ?? c.actor.business, true);
+      return reply(c.actor.phone).text(...(card.length ? card : ['Thanks! If you just paid, your plan switches on within a minute. Send *MY PLAN* to check.']));
+    } }),
+  defineRoute({ id: 'my-plan', match: (c) => ['MY PLAN', 'MYPLAN', 'PLAN'].includes(c.upper), capability: 'view_subscription',
+    run: async (c) => {
+      const card = planCard((await getBusiness(c.actor.business.id)) ?? c.actor.business);
+      return card.length ? reply(c.actor.phone).text(...card) : plansMenu(c.actor);
+    } }),
   defineRoute({ id: 'withdraw', match: (c) => ['WITHDRAW', 'CASH OUT', 'CASHOUT', 'PAYOUT'].includes(c.upper), capability: 'view_wallet', run: (c) => withdrawStart(c.actor) }),
   // The bare words CASH and CREDIT are also how a person answers "how did they pay?". For staff only the explicit commands are commands, so an ordinary
   // reply from a staff member goes to the AI instead of being refused as a wallet command.
@@ -936,26 +945,44 @@ function welcomeReply(actor: Actor): Reply {
 
 function plansMenu(actor: Actor): Reply {
   const b = actor.business;
+  const paid = isPaidTier(b.subscription_tier);
+  const free = b.subscription_tier === 'free_limited' || b.subscription_tier === 'boost';
+  const trying = paid ? false : true;                       // anyone not on a paid plan can try a single video
+  const growthMonthly = foundingPrice(b);
+  const rows = [
+    { id: 'PAY:starter_5k:monthly', title: 'Starter monthly', description: `${ngn(PRICES_NGN.starter_5k.monthly)} / month` },
+    { id: 'PAY:starter_5k:annual', title: 'Starter yearly', description: `${ngn(PRICES_NGN.starter_5k.annual)} / year — 2 months free` },
+    { id: 'PAY:growth_15k:monthly', title: 'Growth monthly', description: growthMonthly ? `${ngn(growthMonthly)} / month (founding)` : `${ngn(PRICES_NGN.growth_15k.monthly)} / month` },
+    { id: 'PAY:growth_15k:annual', title: 'Growth yearly', description: `${ngn(PRICES_NGN.growth_15k.annual)} / year — 2 months free` },
+    ...(trying ? [
+      { id: 'BUYV1', title: 'Try 1 video', description: `${VIDEO_CREDIT_PACKS.BUYV1.label}: pay once, no plan` },
+      { id: 'BUYV3', title: 'Try 3 videos', description: `${VIDEO_CREDIT_PACKS.BUYV3.label}: pay once, no plan` },
+    ] : []),
+    ...(free ? [
+      { id: 'BOOST1', title: 'Boost 2 days', description: `${ngn(BOOST_PACKS.BOOST1.ngn)}: Starter-style features` },
+      { id: 'BOOST2', title: 'Boost 5 days', description: `${ngn(BOOST_PACKS.BOOST2.ngn)}: Starter-style features` },
+    ] : []),
+  ];
   return reply(actor.phone)
     .text(
+      ...(paid ? [`✅ You are on *${b.subscription_tier === 'growth_15k' ? 'Growth' : 'Starter'} · ${b.billing_cycle === 'annual' ? 'Yearly' : 'Monthly'}*. Send *MY PLAN* for the details.`, ''] : []),
       '*Unbarmore plans*',
-      `⭐ *Starter*: ${ngn(PRICES_NGN.starter_5k.monthly)}/mo (about ${ngn(Math.round(PRICES_NGN.starter_5k.monthly / 30))} a day) or ${ngn(PRICES_NGN.starter_5k.annual)}/yr (2 months free)`,
-      '💡 One recovered debt of ₦20,000 pays for two months. Say *CHASE* and I write the reminders.',
-      `*You get:* unlimited logging by text or voice note · all your debt reminders · the 7 AM follow-up list and 9 PM check-in · Sunday business report · ${PLANS.starter_5k.videos_used_this_month} HD videos a month`,
-      '_Plus invoices, flyers, the marketing calendar and more. Send *HELP* to see everything._',
       '',
-      foundingPrice(b) ? `🚀 *Growth*: *${ngn(foundingPrice(b)!)}/mo, your founding-shop price, locked until ${new Date(b.founding_until!).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}* (normally ${ngn(PRICES_NGN.growth_15k.monthly)}/mo)` : `🚀 *Growth*: ${ngn(PRICES_NGN.growth_15k.monthly)}/mo (about ${ngn(Math.round(PRICES_NGN.growth_15k.monthly / 30))} a day) or ${ngn(PRICES_NGN.growth_15k.annual)}/yr (2 months free)`,
-      '*Everything in Starter, plus:* 30 videos a month with no watermark · up to 10 staff numbers (every staff sale is shown to you) · live Google Sheet · priority help',
-      b.subscription_tier === 'free_limited' || b.subscription_tier === 'boost' ? `⚡ Not ready for a monthly plan? *BOOST*: ${BOOST_PACKS.BOOST1.label} or ${BOOST_PACKS.BOOST2.label}. Pay a little, use more, pay again when it ends.` : '',
-      Number(b.referral_wallet_ngn) > 0 ? `\n🎁 Your ${ngn(b.referral_wallet_ngn)} wallet is applied automatically.` : '',
+      `⭐ *Starter*: ${ngn(PRICES_NGN.starter_5k.monthly)}/mo or ${ngn(PRICES_NGN.starter_5k.annual)}/yr (2 months free)`,
+      `• Unlimited logging, voice notes, debt reminders`,
+      `• ${PLANS.starter_5k.videos_used_this_month} HD videos a month, no watermark`,
+      '',
+      growthMonthly ? `🚀 *Growth*: *${ngn(growthMonthly)}/mo* founding price, locked until ${new Date(b.founding_until!).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : `🚀 *Growth*: ${ngn(PRICES_NGN.growth_15k.monthly)}/mo or ${ngn(PRICES_NGN.growth_15k.annual)}/yr (2 months free)`,
+      `• Everything in Starter`,
+      `• ${PLANS.growth_15k.videos_used_this_month} videos a month · 10 staff numbers · Google Sheets`,
+      '',
+      '💡 One recovered debt of ₦20,000 pays for two months.',
+      ...(trying ? [`🎟️ *Just trying?* Pick *Try 1 video* (${ngn(VIDEO_CREDIT_PACKS.BUYV1.ngn)}) in the list.`] : []),
+      Number(b.referral_wallet_ngn) > 0 ? `🎁 Your ${ngn(b.referral_wallet_ngn)} wallet is applied automatically.` : '',
       !paymentsLive() ? '\n_Online payment opens very soon — pick a plan and we\'ll sort it with you._' : '',
+      '', '👇 Tap *Choose plan*',
     )
-    .listMenu('Choose plan', [
-      { id: 'PAY:starter_5k:monthly', title: 'Starter monthly', description: `${ngn(PRICES_NGN.starter_5k.monthly)} / month` },
-      { id: 'PAY:starter_5k:annual', title: 'Starter yearly', description: `${ngn(PRICES_NGN.starter_5k.annual)} / year — 2 months free` },
-      { id: 'PAY:growth_15k:monthly', title: 'Growth monthly', description: foundingPrice(b) ? `${ngn(foundingPrice(b)!)} / month (founding)` : `${ngn(PRICES_NGN.growth_15k.monthly)} / month` },
-      { id: 'PAY:growth_15k:annual', title: 'Growth yearly', description: `${ngn(PRICES_NGN.growth_15k.annual)} / year — 2 months free` },
-    ]);
+    .listMenu('Choose plan', rows);
 }
 
 // ═════════════════════════ BUTTONS ═════════════════════════

@@ -1,0 +1,18 @@
+import { PLANS, type Tier } from '../config/plans.js';
+
+export type Watermark = 'full' | 'subtle' | 'none';
+
+/**
+ * The watermark a VIDEO gets. One rule for the renderer and for the message that tells the owner about it:
+ *  - a bought one-off video credit always carries the small mark;
+ *  - Starter and Growth videos are clean (the plan's `watermark` setting still controls the small invitation on receipts, invoices and flyers,
+ *    which is how customers of a Starter shop find Unbarmore);
+ *  - free / trial / Boost videos follow the plan (big mark), unless the job says none.
+ */
+export function videoWatermark(row: { credit_funded?: unknown; include_watermark?: unknown }, tier: Tier): Watermark {
+  if (row.credit_funded === true) return 'subtle';
+  if (tier === 'starter_5k' || tier === 'growth_15k') return 'none';
+  if (!row.include_watermark) return 'none';
+  const w = PLANS[tier].watermark;
+  return w === 'none' ? 'subtle' : w;
+}

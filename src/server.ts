@@ -7,7 +7,7 @@ import { deliveryJob } from './lib/delivery.js';
 import { extractMessages, verifyMetaSignature, reply, type WaWebhookBody } from './services/whatsapp.js';
 import { handlePaystackEvent, paymentsLive, verifyPaystackSignature, type BoostOutcome, type CreditOutcome, type PaymentOutcome } from './services/paystack.js';
 import { ngn } from './lib/money.js';
-import { PLANS } from './config/plans.js';
+import { planCard } from './lib/planCard.js';
 import { startMessageWorkers } from './workers/messageWorker.js';
 import { startVideoWorker } from './workers/videoWorker.js';
 import { registerSchedules, startCronWorker } from './jobs/cronJobs.js';
@@ -134,13 +134,8 @@ app.post('/webhooks/paystack', async (req, res) => {
     }
 
     const { business: b, tier, interval, referrerId, referralCredited, referralRewardNgn } = outcome as PaymentOutcome;
-    const label = tier === 'growth_15k' ? 'Growth' : 'Starter';
-    // Payer just interacted (they were on the checkout link) — but the window may be stale; failure is non-fatal.
-    await reply(b.owner_phone).text(
-      `🎉 *Payment received — you're on ${label}${interval === 'annual' ? ' (yearly)' : ''}!*`,
-      tier === 'growth_15k' ? '30 videos, no watermark · 10 staff numbers · Google Sheets sync · priority help · everything in Starter' : `unlimited logging · ${PLANS.starter_5k.videos_used_this_month} videos · all debt reminders · voice notes · Sunday report · flyers · marketing calendar`,
-      '', 'Send a voice note or photos to get going.',
-    ).send().catch(() => undefined);
+    // One clear card that proves the plan changed: plan, monthly/yearly, end date, videos a month, what is unlocked. Failure is non-fatal.
+    await reply(b.owner_phone).text(...planCard(b, true)).send().catch(() => undefined);
 
     if (referralCredited && referrerId) {
       const { data: ref } = await db.from('businesses').select('owner_phone, referral_wallet_ngn').eq('id', referrerId).single();

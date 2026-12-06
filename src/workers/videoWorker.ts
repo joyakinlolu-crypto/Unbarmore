@@ -1,3 +1,4 @@
+import { videoWatermark } from '../lib/watermark.js';
 import { Worker, type Job } from 'bullmq';
 import { recordRender } from '../lib/videoLane.js';
 import ffmpeg from 'fluent-ffmpeg';
@@ -306,7 +307,7 @@ export async function processVideo(job: Job<VideoJob>): Promise<void> {
     const outPath = path.join(workDir, 'out.mp4');
     const { bytes } = await renderVideo({
       images: localImages, voiceover: voicePath, bgm: await pickBgm(), captions: script.captions.slice(0, 3),
-      priceText: price ? ngn(price) : null, contactPhone: shopPhone, watermark: funded ? 'subtle' : row.include_watermark ? plan.watermark === 'none' ? 'subtle' : plan.watermark : 'none',
+      priceText: price ? ngn(price) : null, contactPhone: shopPhone, watermark: videoWatermark(row, business.subscription_tier),
       clearance: row.is_clearance as boolean, mini, fontPath: path.resolve(env.FONT_PATH), outPath, workDir,
     });
 
