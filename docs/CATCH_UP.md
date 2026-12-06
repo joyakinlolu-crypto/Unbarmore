@@ -221,3 +221,11 @@ Files: `src/lib/morningPraise.ts` (pure, tested), `src/flows/morning.ts`. No DB 
 
 ## WEEKLY growth report, admin only (branch feat/weekly-report)
 `WEEKLY [weeks]`: signups by week and source, registration (proxy), activation with each component, never-confirmed, trial/paid/Starter-Growth/lapsed/revenue. Read-only (selects only), no migration, no config, no change to onboarding, payments or trials. Definitions: `docs/WEEKLY_REPORT.md`. Rollback: redeploy the previous build; nothing to undo in the database.
+
+## Plans clarity: shorter PLANS, plan card after payment, watermark note, "just trying" options (branch feat/plans-clarity)
+From the owner's screen recording (6 Dec): the PLANS message was long (over WhatsApp's 1,024-character limit, so it was cut off), and nothing clearly proved the plan had changed.
+- **PLANS** is now ~470 characters, spaced, with the "Choose plan" list right after it. The list also offers **Try 1 video ₦500 / Try 3 videos ₦1,200** (already existed, were hidden) and, on the free plan, **Boost 2 days ₦1,000 / 5 days ₦2,000**. No new price points were added.
+- **Plan card** (`src/lib/planCard.ts`), sent after payment and on `MY PLAN`: plan, Monthly/Yearly, active-until date, "8 HD videos every month" (30 for Growth), no watermark, what is unlocked. `I HAVE PAID` shows the same card instead of the raw plan id.
+- **Watermark**: Starter videos are now clean like Growth (`src/lib/watermark.ts`, one rule for the renderer and the message). Starter receipts, invoices and flyers keep the small Unbarmore invitation. A free/trial video's delivery message now says it has the watermark and has a "Remove watermark" button; one-off bought videos carry a small mark.
+- No database change. Rollback: redeploy the previous build.
+- Merge note: `src/server.ts` also changes on `feat/referral-hold` (neighbouring lines): resolve by keeping both.
