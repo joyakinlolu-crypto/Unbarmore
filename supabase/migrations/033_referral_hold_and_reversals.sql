@@ -11,8 +11,11 @@
 --    Old rewards keep hold_state NULL and count as already available.
 --  • Replaces apply_subscription_payment (adds available_at to what it returns; the reward line is the 30%/20% rule from 032, now held).
 --
--- Rollback: run 032 again to restore the pre-hold function (rewards credited straight to the wallet), after releasing any held rewards:
---   SELECT release_due_referral_rewards(NULL, 'infinity');   -- moves every held reward to its wallet first, so nothing is left stranded
+-- Rollback (rewards credited straight to the wallet again), in this order:
+--   1) SELECT release_due_referral_rewards(NULL, 'infinity');   -- moves every held reward to its wallet first, so nothing is left stranded
+--   2) DROP FUNCTION apply_subscription_payment(UUID, UUID, TEXT, TEXT, NUMERIC, NUMERIC);   -- 033 changed its return type, so 032 cannot replace it directly
+--   3) run 032 again.
+-- Do NOT run 032 on its own after 033 (it fails with "cannot change return type"). The ready-made docs/apply_032_033.sql handles this.
 -- ============================================================================
 
 -- 1. Ledger: hold state, release time, and the payment a reward came from.
