@@ -8,7 +8,8 @@ import { clientStats, lapsed } from './clients.js';
 import { periodRange } from './insights.js';
 import { firstName, reminderText } from '../lib/debtReminders.js';
 import { waLink } from '../lib/waLink.js';
-import { quotesDue, type QuoteDue } from './quotesDue.js';
+import { openInstalmentsDue, quotesDue, type QuoteDue } from './quotesDue.js';
+import type { InstalmentDue } from '../lib/quote.js';
 import { runOutFocus, runOutLine, runOutRisk, WINDOW_DAYS, type RunOut } from '../lib/runOut.js';
 
 /**
@@ -24,6 +25,8 @@ export interface MorningFacts {
   lowStock: { name: string; left: number }[];
   /** Open invoices that expire tomorrow/today or expired yesterday (Starter+ only: free invoices have no expiry). */
   quotes?: QuoteDue[];
+  /** Open invoices whose deposit / first instalment is due or late and was never marked paid. */
+  instalments?: InstalmentDue[];
   /** Items that will sell out within days at their real selling speed (see lib/runOut.ts). Preferred over the flat lowStock line. */
   runningOut?: RunOut[];
   /** Entries logged in the last 3 days that were never confirmed: they are NOT in any total until the owner taps Confirm. */
@@ -88,6 +91,14 @@ function debtLine(d: DueDebt): string {
 
 const whoFor = (q: QuoteDue) => `${q.label}${q.customer ? ` (${q.customer}, ${ngn(q.total)})` : ` (${ngn(q.total)})`}`;
 const quoteWhen = (left: number) => (left < 0 ? 'expired yesterday' : left === 0 ? 'expires today' : 'expires tomorrow');
+function instalmentLine(i: InstalmentDue): string {
+  const who = i.customer ? `${i.customer}'s ` : '';
+  return `• ${who}${i.instalment} on ${i.label} (${ngn(i.amount)}) ${i.late === 0 ? 'is due today' : `was due ${plural(i.late, 'day')} ago`} and is not marked paid`;
+}
+function instalmentFocus(i: InstalmentDue): string {
+  return `👉 *Did ${i.customer ?? 'the customer'} pay the ${i.instalment} on ${i.label}?* If yes, say *${i.label} PAID ${shortMoneyLine(i.amount)}* so I record it. If not, a kind reminder today.`;
+}
+const shortMoneyLine = (n: number) => (n >= 1000 && n % 1000 === 0 ? `${n / 1000}k` : String(n));
 function quoteLine(q: QuoteDue): string { return `• Invoice ${whoFor(q)} ${quoteWhen(q.left)}`; }
 function quoteFocus(q: QuoteDue): string {
   return q.left < 0
@@ -97,7 +108,7 @@ function quoteFocus(q: QuoteDue): string {
 
 /** Pure: facts in, message out. Priority of the single "start with" line: overdue/today debts > upcoming > quiet customers > low stock > log yesterday. */
 export function composeMorning(f: MorningFacts): MorningMessage {
-  const quotes = (f.quotes ?? []).slice(0, 2), debts = f.debts.slice(0, 3), quiet = f.quiet.slice(0, 1), ro = f.runningOut?.[0], low = ro ? [] : f.lowStock.slice(0, 1);
+  const inst = (f.instalments ?? []).slice(0, 2), quotes = (f.quotes ?? []).slice(0, 2), debts = f.debts.slice(0, 3), quiet = f.quiet.slice(0, 1), ro = f.runningOut?.[0], low = ro ? [] : f.lowStock.slice(0, 1);
   const lines: string[] = [`☀️ *Good morning, ${f.businessName}!*`];
   const unconfirmed = Math.max(0, f.unconfirmed ?? 0), prods = Math.max(0, f.productsUpdated ?? 0), custs = Math.max(0, f.customersAdded ?? 0), touched = prods + custs;
   if (f.yesterday && f.yesterday.count > 0) { lines.push(`Yesterday: ${f.yesterday.line}`); if (f.praise) lines.push(...praiseLines(f.praise)); }
@@ -108,6 +119,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
 
   const items = [
     ...debts.map(debtLine),
+    ...inst.map(instalmentLine),
     ...quotes.map(quoteLine),
     ...quiet.map((c) => `• ${c.name} hasn't bought in ${plural(c.days, 'day')} (spent ${ngn(c.spent)})`),
     ...(ro ? [`• ${runOutLine(ro)}`] : []),
@@ -121,6 +133,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   if (urgent) focus = `👉 *Start with ${urgent.name}: ${ngn(urgent.amount)}.* A kind message this morning beats chasing later.`;
   else if (debts[0] && debts[0].late === null) focus = `👉 *Start with ${debts[0].name}:* ${ngn(debts[0].amount)} is still waiting. A friendly nudge today.`;
   else if (upcoming) focus = `👉 Get ready: ${upcoming.name}'s ${ngn(upcoming.amount)} is due soon. Remind them early.`;
+  else if (inst[0]) focus = instalmentFocus(inst[0]);
   else if (quotes[0]) focus = quoteFocus(quotes[0]);
   else if (quiet[0]) focus = `👉 *Message ${quiet[0].name} today.* A past customer is the cheapest sale you can make.`;
   else if (ro) focus = runOutFocus(ro);
@@ -221,6 +234,7 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
     lowStock: (prods.data ?? []).map((p) => ({ name: p.name as string, left: Math.max(0, Number(p.stock_qty)) })),
     runningOut: isServiceShop(biz) ? [] : await runningOutFor(biz.id).catch(() => []),
     quotes: PLANS[biz.subscription_tier].quoteExpiry ? await quotesDue(biz.id).catch(() => []) : [],
+    instalments: await openInstalmentsDue(biz.id).catch(() => []),
     praise: v.revenue > 0 || s.tx_count > 0 ? await gatherPraise(biz, from, to, v.revenue).catch(() => null) : null,
     unconfirmed: await unconfirmedCount(biz.id).catch(() => 0),
     productsUpdated: await productsUpdatedBetween(biz.id, from, to).catch(() => 0),
