@@ -25,7 +25,7 @@ const FEATURES = [
   { e: '🎬', t: 'Sales videos from photos', d: 'Send product photos, get a short video with voiceover, your price and your number. Post it to your Status.' },
   { e: '📊', t: 'Know your real profit', d: 'A Sunday report and a 9 PM check: what came in, what went out, what you really made.' },
   { e: '🛡️', t: 'Catch fake transfer alerts', d: 'Send the bank alert screenshot before you hand over the goods.' },
-  { e: '🧾', t: 'Receipts and invoices', d: 'A branded receipt or invoice for any sale, sent in the same chat.' },
+  { e: '🧾', t: 'Professional invoices in seconds', d: 'Say it, get a branded PDF with your logo, payment plan and due dates. Forward it to your customer. Receipts too.' },
 ];
 const FAQ = [
   ['I am not good with phones or apps.', 'If you can send a voice note on WhatsApp, you can use Unbarmore. There is nothing to install and nothing to learn: you talk, it writes.'],
@@ -92,6 +92,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
               <li>❌ Debts remembered only when you feel bold enough to ask.</li>
               <li>❌ No time for adverts, so nothing gets posted.</li>
               <li>❌ Old customers go quiet and you never notice.</li>
+              <li>❌ “Please send me an invoice” means retyping it in Word.</li>
             </ul>
           </div>
           <div className="rounded-2xl border-2 border-profit p-5">
@@ -101,10 +102,31 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
               <li>✅ A polite reminder is written for you, ready to send.</li>
               <li>✅ Send photos, get a sales video with voice and price.</li>
               <li>✅ Quiet customers are spotted so you can bring them back.</li>
+              <li>✅ A branded invoice with a payment plan, in one voice note.</li>
             </ul>
           </div>
         </div>
         <p className="mt-4 rounded-2xl bg-mist p-4 text-center text-sm text-slate-700">A part-time assistant to write down sales, chase debts and make adverts can cost <b>₦100,000 a month or more</b>. Unbarmore Starter is <b>{ngn(P.starter.monthly)}</b>, and the first {P.trialDays} days are free.</p>
+      </section>
+
+      <section className="pb-6">
+        <p className="text-sm font-semibold uppercase tracking-wide text-accent">Look professional. Get paid on time.</p>
+        <h2 className="mt-1 text-2xl font-extrabold">A proper invoice in one voice note</h2>
+        <p className="mt-2 text-slate-600">Customers take you more seriously, and pay faster, when you send a real invoice. No Word, no Excel, no retyping.</p>
+        <div className="mt-4 space-y-2">
+          <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-tr-sm bg-emerald-100 p-3 text-sm">🎙️ “Invoice for Mama Tunde, 2 lace 50 thousand each, half now, half in 2 weeks.”</div>
+          <div className="w-fit max-w-[90%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white p-3 text-sm shadow-sm">
+            <b>🧾 INVOICE INV-014</b> · Mama Tunde<br />2 × Lace — ₦100,000<br /><b>Payment plan:</b> ₦50,000 now · ₦50,000 in 2 weeks<br />⏳ Valid until Friday<br /><span className="text-slate-500">📎 PDF with your logo and bank details, ready to forward.</span>
+          </div>
+        </div>
+        <ul className="mt-4 space-y-2 text-slate-700">
+          <li>🎨 <b>Your brand on it:</b> your logo, business name and contact.</li>
+          <li>📅 <b>Payment plans and due dates:</b> “half now, half in 2 weeks” is understood.</li>
+          <li>💰 <b>Part-payments tracked:</b> say “INV-014 paid 20k” and it keeps what they still owe.</li>
+          <li>✅ <b>Paid? It lands in your books</b> as a sale, so your profit stays true.</li>
+          <li>⏳ <b>Starter adds a validity period and expiry reminders</b> in your morning note, so an old offer does not stay open forever.</li>
+        </ul>
+        <div className="mt-4 text-center"><a href={go} className={cta}>💬 Send my first invoice</a></div>
       </section>
 
       <section id="how" className="py-10">

@@ -35,6 +35,7 @@ export function introLines(firstName: string | null, referralSaved: boolean, que
     'I am your business assistant on WhatsApp. Talk to me or send a voice note, and I will:',
     '💰 record your sales and expenses, and show what you *really* make',
     '💸 tell you who owes you, and write the reminders',
+    '🧾 send branded invoices, with payment plans',
     '🖼️ turn your product photos into flyers and sales videos',
     '',
     `You get *${TRIAL_DAYS} days free*, no card.${referralSaved ? ' 🎁 Your friend\'s referral is saved.' : ''}`,
