@@ -295,3 +295,11 @@ Real tap (7 Dec): the Starter button on the website opened WhatsApp as "Hi Unbar
 - A returning customer who taps the Starter or Growth button now gets "You picked Starter: ₦10,000/month or ₦100,000/year. How do you want to pay?" with Monthly / Yearly / See all plans, i.e. two taps to the Paystack link. Someone already on that plan or higher is told so and shown their plan card. New people still get the normal welcome and free trial (the tag is saved as before).
 - **"Test it first"** is now a visible box on the website (not a small line): "Make 3 videos for ₦1,200, no plan, pay once". The plans list in WhatsApp leads with "Test: 3 videos" (₦1,200) before "Test: 1 video" (₦500). Prices are unchanged: ₦1,200 leaves more after the payment fee (₦500 loses about a fifth to it) and 3 videos shows real results.
 - No database change. Rollback: redeploy the previous build (bot and web).
+
+## ONE test offer: 3 videos, no watermark, ₦1,500 (branch feat/single-test-pack)
+Replaces the ₦500 single video and the ₦1,200 three-pack. One price to say and remember; the bought videos are clean (no watermark), so a ₦1,500 test shows the real difference.
+- Margin at today's estimates (≈₦200 AI cost a video; Paystack 1.5% and NO flat ₦100 under ₦2,500): ₦500 pack leaves about ₦290, ₦1,200 pack about ₦575, ₦1,500 pack about ₦870 (58%). **Correction:** an earlier message said the ₦500 payment loses ₦107 to Paystack. That was wrong: the ₦100 flat fee does not apply under ₦2,500, so the fee on ₦500 is about ₦8. The reason for the change is the video's AI cost, not the fee.
+- **Safe change:** old payment links (₦500 for 1, ₦1,200 for 3) still credit correctly if paid after the change (`LEGACY_VIDEO_PACKS`, `packFor`); an old "Buy 1 credit" button in an old chat now opens the ₦1,500 pack. Nothing new offers the old prices.
+- Where it shows: plans list row "Test: 3 videos", BUY VIDEOS, the video-limit message, the flyer upsell, help text, the website's "Want to test it first?" box and FAQ.
+- Bought videos used to carry a small watermark; now none. Starter and Growth videos are clean as before; free-trial videos keep the big mark.
+- No database change. Rollback: redeploy the previous build (bot and web).

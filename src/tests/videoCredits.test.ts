@@ -40,18 +40,21 @@ const charge = (reference: string, amountNgn: number, qty: unknown, kind = 'vide
 describe('pay-as-you-go video credits via the Paystack webhook', () => {
   beforeEach(() => { m.seen.clear(); m.addVideoCredits.mockReset(); m.addVideoCredits.mockResolvedValue(3); });
 
-  it('₦1,200 for the 3-video pack adds 3 credits and says so', async () => {
-    const out = await handlePaystackEvent(charge('r1', 1200, 3));
-    expect(out).toMatchObject({ kind: 'video_credits', qty: 3, balance: 3, amountNgn: 1200 });
+  it('₦1,500 for the 3-video test pack adds 3 credits and says so', async () => {
+    const out = await handlePaystackEvent(charge('r1', 1500, 3));
+    expect(out).toMatchObject({ kind: 'video_credits', qty: 3, balance: 3, amountNgn: 1500 });
     expect(m.addVideoCredits).toHaveBeenCalledWith('b1', 3);
   });
-  it('₦500 for 1 video adds 1 credit', async () => {
+  it('a payment link made under the OLD price (₦1,200 for 3) and paid after the change still adds its 3 credits', async () => {
+    expect(await handlePaystackEvent(charge('r1b', 1200, 3))).toMatchObject({ kind: 'video_credits', qty: 3 });
+  });
+  it('the old ₦500 single video (paid on an older link) still adds 1 credit', async () => {
     m.addVideoCredits.mockResolvedValue(1);
     expect(await handlePaystackEvent(charge('r2', 500, 1))).toMatchObject({ kind: 'video_credits', qty: 1, balance: 1 });
   });
   it('a replayed webhook (same reference) never adds credits twice', async () => {
-    await handlePaystackEvent(charge('r3', 1200, 3));
-    expect(await handlePaystackEvent(charge('r3', 1200, 3))).toBeNull();
+    await handlePaystackEvent(charge('r3', 1500, 3));
+    expect(await handlePaystackEvent(charge('r3', 1500, 3))).toBeNull();
     expect(m.addVideoCredits).toHaveBeenCalledTimes(1);
   });
   it('underpaying is refused: ₦100 for the 3-video pack gets nothing', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLANS, VIDEOS_PER_DAY, VIDEO_CREDIT_PACKS, packByQty } from '../config/plans.js';
+import { LEGACY_VIDEO_PACKS, PLANS, VIDEOS_PER_DAY, VIDEO_CREDIT_PACKS, packFor } from '../config/plans.js';
 import { PRICE_USD_PER_M, summariseUsage, usdNgn } from '../lib/aiCost.js';
 
 describe('pricing protection', () => {
@@ -8,11 +8,14 @@ describe('pricing protection', () => {
     expect(PLANS.trial.videos_used_this_month).toBe(2);
     expect(VIDEOS_PER_DAY).toBe(2);
   });
-  it('video credits: ₦500 for 1, ₦1,200 for 3 (₦400 each)', () => {
-    expect(VIDEO_CREDIT_PACKS.BUYV1).toMatchObject({ qty: 1, ngn: 500 });
-    expect(VIDEO_CREDIT_PACKS.BUYV3).toMatchObject({ qty: 3, ngn: 1200 });
-    expect(packByQty(3)?.ngn).toBe(1200);
-    expect(packByQty(2)).toBeNull();           // no other pack sizes can be bought (or faked in a webhook)
+  it('video credits: ONE offer, 3 videos for ₦1,500 (₦500 each). The old ₦500 and ₦1,200 prices are accepted from the webhook only, never offered.', () => {
+    expect(Object.keys(VIDEO_CREDIT_PACKS)).toEqual(['BUYV3']);
+    expect(VIDEO_CREDIT_PACKS.BUYV3).toMatchObject({ qty: 3, ngn: 1500 });
+    expect(packFor(3, 1500)).toMatchObject({ qty: 3, ngn: 1500 });
+    expect(packFor(3, 1200)).not.toBeNull(); expect(packFor(1, 500)).not.toBeNull();     // a payment link made under the old prices still pays out
+    expect(LEGACY_VIDEO_PACKS).toHaveLength(2);
+    expect(packFor(2, 1000)).toBeNull();                                                   // no other pack sizes can be bought (or faked in a webhook)
+    expect(packFor(3, 500)).toBeNull(); expect(packFor(1, 1500)).toBeNull();               // the amount must match the quantity
   });
   it('a credit always earns more than a full video costs us (3 photos + voice ≈ ₦180), even if the naira weakens a lot and prices triple', () => {
     const costPerVideo = (3 * 1290 * PRICE_USD_PER_M.imageOut / 1e6 + 295 * PRICE_USD_PER_M.ttsOut / 1e6) * usdNgn();
@@ -20,7 +23,7 @@ describe('pricing protection', () => {
     expect(costPerVideo).toBeGreaterThan(150);
     expect(costPerVideo).toBeLessThan(220);
     expect(VIDEO_CREDIT_PACKS.BUYV3.ngn / VIDEO_CREDIT_PACKS.BUYV3.qty).toBeGreaterThan(costPerVideo * 2);  // pack price is more than 2x cost today
-    expect(VIDEO_CREDIT_PACKS.BUYV1.ngn).toBeGreaterThan(worstCase * 0.4);                                    // sanity: price is not absurdly below even a tripled cost
+    expect(VIDEO_CREDIT_PACKS.BUYV3.ngn / VIDEO_CREDIT_PACKS.BUYV3.qty).toBeGreaterThan(worstCase * 0.4);                                    // sanity: price is not absurdly below even a tripled cost
   });
 });
 

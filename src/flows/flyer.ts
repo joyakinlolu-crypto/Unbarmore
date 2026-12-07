@@ -109,7 +109,7 @@ export async function aiPosterReply(actor: Actor, photo: { data: Buffer; mimeTyp
   if (!parsed) return reply(actor.phone).text('I need the product name and price, like: _AI flyer Oyin Ado 7k_');
   const creditRef = opRef('vc');
   if (!(await consumeVideoCredit(actor.business.id, creditRef))) {
-    return reply(actor.phone).text('🎨 An AI poster is fully designed for you, and it uses *1 video credit* (₦500).', 'Send *BUY VIDEOS* to get credits, then send this photo again. Or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_').button('BUYV1', 'Buy 1 credit');
+    return reply(actor.phone).text('🎨 An AI poster is fully designed for you, and it uses *1 video credit*. A pack of 3 credits is ₦1,500.', 'Send *BUY VIDEOS* to get credits, then send this photo again. Or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_').button('BUYV3', 'Buy 3 credits');
   }
   // The credit is taken above. A failure after that point (not only "the AI returned nothing") must give it back exactly once, because a failed
   // photo batch is now retried and a retry takes the credit again.

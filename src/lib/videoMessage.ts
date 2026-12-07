@@ -33,7 +33,7 @@ export function videoFollowup(a: Args): Reply {
     ...(shopPhone ? [`_Your number *${shopPhone}* is on the video. Wrong? Reply *MY NUMBER 0803 123 4567*._`] : []),
     ...(a.bytes !== null ? [`_(${(a.bytes / 1024 / 1024).toFixed(1)}MB, light on data)_`] : []),
     ...(mini ? ['', '🎞️ This is a ~10-second preview. Starter makes full 15–18 second HD ads.'] : []),
-    ...(wm !== 'none' ? ['', `🏷️ This video has the Unbarmore watermark. ${funded ? 'A video you buy one at a time carries a small one.' : 'On Starter your videos come out clean.'}`] : []),
+    ...(wm !== 'none' ? ['', `🏷️ This video has the Unbarmore watermark. On Starter or with a ₦1,500 test pack your videos come out clean.`] : []),
     '', 'Something wrong? Pick one (free):',
     '✏️ *Fix words*: the name or what it says',
     '🖼️ *Real photos*: if the picture looks too edited or "AI", I remake it from your own photos',

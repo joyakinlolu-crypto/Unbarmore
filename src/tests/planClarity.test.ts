@@ -34,9 +34,9 @@ describe('watermark: paid plans are clean, free is marked, a bought credit video
     expect(videoWatermark({ include_watermark: false }, 'starter_5k')).toBe('none');
     expect(videoWatermark({ include_watermark: false }, 'growth_15k')).toBe('none');
   });
-  it('free trial video keeps the full mark; a bought credit is small', () => {
+  it('free trial video keeps the full mark; a bought test-pack video is clean', () => {
     expect(videoWatermark({ include_watermark: true }, 'trial')).toBe('full');
-    expect(videoWatermark({ credit_funded: true, include_watermark: true }, 'free_limited')).toBe('subtle');
-    expect(videoWatermark({ credit_funded: true, include_watermark: false }, 'starter_5k')).toBe('subtle');
+    expect(videoWatermark({ credit_funded: true, include_watermark: true }, 'free_limited')).toBe('none');
+    expect(videoWatermark({ credit_funded: true, include_watermark: false }, 'trial')).toBe('none');
   });
 });
