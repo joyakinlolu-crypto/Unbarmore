@@ -263,7 +263,8 @@ describe('typing RECEIPT on a batch with several sales keeps its question, and t
   });
   it('"Different customers" on three IDENTICAL unnamed sales gives three buttons with different titles (this is what went silent on the owner\'s phone)', async () => {
     owner(); h.state.tables.transactions = [sale(1), sale(2), sale(3)];
-    const r = await press(OWNER, 'RCPT:b1:pick');
+    expect(await press(OWNER, 'RCPT:b1:pick')).toMatch(/3 of your 3 sales have no buyer name yet/);   // the names are asked for first…
+    const r = await press(OWNER, 'RCPT:b1:pick+anon');                                              // …and "Receipts anyway" gives the choice
     expect(r).toMatch(/Which sale is this receipt for/);
     const t = btns(r).map((b) => b.title); expect(t).toHaveLength(3); expect(new Set(t.map((x) => x.toLowerCase())).size).toBe(3);
     expect(btns(r).map((b) => b.id)).toEqual(['RCPT:b1:L0', 'RCPT:b1:L1', 'RCPT:b1:L2']);

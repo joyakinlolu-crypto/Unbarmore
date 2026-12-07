@@ -354,7 +354,7 @@ describe('receipt: never assume several sales are one person', () => {
   });
   it('"Different customers" → lets the owner pick which sale (buttons for ≤3)', async () => {
     m.getBatchRows.mockResolvedValueOnce(two());
-    const r = await customerReceiptReply(actor(), 'batch1', undefined, 'pick');
+    const r = await customerReceiptReply(actor(), 'batch1', undefined, 'pick+anon');     // the owner chose to go on without the names
     expect(buttons(r)).toEqual(['RCPT:batch1:L0', 'RCPT:batch1:L1']);
     expect(JSON.stringify(r.toPayload())).toContain('Lace');
   });
@@ -367,7 +367,7 @@ describe('receipt: never assume several sales are one person', () => {
   });
   it('more than 3 sales → a list to pick from', async () => {
     m.getBatchRows.mockResolvedValueOnce([...two(), ...two()]);
-    const p = (await customerReceiptReply(actor(), 'batch1', undefined, 'pick')).toPayload() as any;
+    const p = (await customerReceiptReply(actor(), 'batch1', undefined, 'pick+anon')).toPayload() as any;
     expect(p.interactive.type).toBe('list');
     expect(p.interactive.action.sections[0].rows).toHaveLength(4);
   });

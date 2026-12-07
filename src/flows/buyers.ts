@@ -93,7 +93,7 @@ async function saleLines(actor: Actor, batchId: string): Promise<SaleLine[]> {
     .map((r, i) => ({ id: r.id, no: i + 1, description: r.description, quantity: Number(r.quantity), total: Number(r.total_amount_ngn), customerId: r.customer_id, buyer: r.customers?.name ?? null }));
 }
 const lineText = (l: SaleLine) => `${l.no}. ${l.description}, ${ngn(l.total)}${l.buyer ? ` ✅ ${l.buyer}` : l.customerId ? ' ✅' : ''}`;
-const LINES_GUIDE = 'Reply with the number and the name, like *1 Ada, 2 Femi, 3 Femi*. The same buyer for several in a row: *1-5 Ada*. One name for all of them: just the name.';
+const LINES_GUIDE = 'Reply with the number and the name, like *1 Ada, 2 Femi, 3 Femi*. The same buyer for several in a row: *1-5 Ada*. One name for all of them: *ALL Ada*.';
 const LINE_INVALID: Record<string, (d?: string) => string> = {
   mixed: () => `Please put a number before every name, like *1 Ada, 2 Femi*, or send just one name for all. ${''}`.trim(),
   bad_name: (d) => `I could not read "${d ?? ''}" as a name. Reply like *1 Ada, 2 Femi*.`,
@@ -215,8 +215,22 @@ async function addBuyerNames(actor: Actor, text: string, batchId?: string | null
     if (lines.every((l) => l.customerId)) await setSession(actor.phone, 'IDLE', {}); else await setSession(actor.phone, 'AWAITING_BUYER', { batch_id: target.batchId });
     return out;
   }
-  const out = await applySpec(actor, target, spec);
-  const failed = spec.kind === 'invalid';
+  // ONE name for SEVERAL unnamed sales is ambiguous: a single buyer of everything, or only one of several buyers? Never guess (a guess puts every sale on one
+  // person, and every receipt after it is wrong). "ALL Ada" says it is everything.
+  const everyone = /^all\s+(.{2,60})$/i.exec(text.trim());
+  const effective: BuyerSpec = everyone ? parseBuyerSpec(everyone[1]!) : spec;
+  if (!everyone && effective.kind === 'single' && target.rows.length >= 2) {
+    await setSession(actor.phone, 'AWAITING_BUYER', { batch_id: target.batchId });
+    const shown = await saleLines(actor, target.batchId);
+    return reply(actor.phone).text(
+      `👥 You gave one name, *${effective.name}*, but there are *${target.rows.length} sales* without a buyer. Did ${effective.name} buy all of them?`,
+      `• If yes, reply *ALL ${effective.name}*`,
+      '• If they went to different people, name each one with its number:',
+      ...shown.map(lineText), '', 'Like *1 Ada, 2 Femi, 3 Femi*. I will not make receipts until every sale has the right name.',
+    );
+  }
+  const out = await applySpec(actor, target, effective);
+  const failed = effective.kind === 'invalid';
   if (!failed) await setSession(actor.phone, 'IDLE', {});       // done (or refused for a reason the owner cannot fix by retyping); an unreadable answer keeps waiting
   return out;
 }
