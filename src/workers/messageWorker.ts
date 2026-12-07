@@ -977,6 +977,7 @@ function plansMenu(actor: Actor): Reply {
       `⭐ *Starter*: ${ngn(PRICES_NGN.starter_5k.monthly)}/mo or ${ngn(PRICES_NGN.starter_5k.annual)}/yr (2 months free)`,
       `• Unlimited logging, voice notes, debt reminders`,
       `• ${PLANS.starter_5k.videos_used_this_month} HD videos a month, no watermark`,
+      `• Branded invoices with payment plans and expiry reminders`,
       '',
       growthMonthly ? `🚀 *Growth*: *${ngn(growthMonthly)}/mo* founding price, locked until ${new Date(b.founding_until!).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : `🚀 *Growth*: ${ngn(PRICES_NGN.growth_15k.monthly)}/mo or ${ngn(PRICES_NGN.growth_15k.annual)}/yr (2 months free)`,
       `• Everything in Starter`,
