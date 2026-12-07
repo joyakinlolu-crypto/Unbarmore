@@ -170,7 +170,7 @@ describe('"Send all": one receipt per buyer, only after an explicit tap', () => 
 
   it('20 sales / 14 buyers / 3 unnamed: the first tap only COUNTS (17 receipts), sends nothing, makes nothing', async () => {
     owner(); h.state.tables.transactions = catchUp();
-    const r = await press(OWNER, 'RCPT:b1:all');
+    const r = await press(OWNER, 'RCPT:b1:all+anon');
     expect(r).toMatch(/20 sales, 14 buyers and 3 with no name/); expect(r).toMatch(/Walk-in customer/); expect(r).toMatch(/17 receipts/);
     expect(btns(r)).toEqual([{ id: 'RCPT:b1:go', title: '📤 Send all 17' }]);
     expect(h.state.pdfs).toHaveLength(0); expect(docs()).toHaveLength(0); expect(rpcCalled('consume_quota')).toBe(false);
@@ -178,9 +178,11 @@ describe('"Send all": one receipt per buyer, only after an explicit tap', () => 
 
   it('the typed ways in all count first too: RECEIPTS, RECEIPT ALL, receipt everyone', async () => {
     owner(); h.state.tables.transactions = catchUp();
+    // 3 of the 20 sales have no name, so the first answer is the names question; "Receipts anyway" then shows the count.
     for (const t of ['RECEIPTS', 'receipt all', 'Receipt everyone', 'receipt each']) {
-      const r = await say(OWNER, t); expect(r, t).toMatch(/17 receipts/); expect(btns(r)[0]!.id, t).toBe('RCPT:b1:go');
+      const r = await say(OWNER, t); expect(r, t).toMatch(/3 of your 20 sales have no buyer name yet/); expect(btns(r).map((b) => b.id), t).toEqual(['TXB:b1', 'RCPT:b1:all+anon']);
     }
+    const counted = await press(OWNER, 'RCPT:b1:all+anon'); expect(counted).toMatch(/17 receipts/); expect(btns(counted)[0]!.id).toBe('RCPT:b1:go');
     expect(h.state.pdfs).toHaveLength(0);
   });
 
@@ -236,7 +238,7 @@ describe('"Send all": one receipt per buyer, only after an explicit tap', () => 
 describe('the plan limit is checked first and said plainly', () => {
   it('free plan with 2 receipts left and 17 needed: says so, offers the 2 and the upgrade, sends nothing yet', async () => {
     owner({ subscription_tier: 'free_limited', pdf_receipts_used_this_month: 1 }); h.state.tables.transactions = catchUp();
-    const r = await press(OWNER, 'RCPT:b1:all');
+    const r = await press(OWNER, 'RCPT:b1:all+anon');
     expect(r).toMatch(/2\* free receipts left this month and this needs \*17/); expect(r).toMatch(/Starter/);
     expect(btns(r)).toEqual([{ id: 'RCPT:b1:go2', title: '📤 Send first 2' }, { id: 'PLANS', title: '⭐ See plans' }]);
     expect(docs()).toHaveLength(0);
@@ -256,7 +258,7 @@ describe('the plan limit is checked first and said plainly', () => {
 
   it('no receipts left at all: nothing is offered to send, only the upgrade', async () => {
     owner({ subscription_tier: 'free_limited', pdf_receipts_used_this_month: 3 }); h.state.tables.transactions = catchUp();
-    const r = await press(OWNER, 'RCPT:b1:all');
+    const r = await press(OWNER, 'RCPT:b1:all+anon');
     expect(r).toMatch(/0\* free receipts left/); expect(btns(r).map((b) => b.id)).toEqual(['PLANS']);
     const sent = await press(OWNER, 'RCPT:b1:go'); expect(docs()).toHaveLength(0); expect(sent).toMatch(/0 of 0/);
   });
@@ -265,7 +267,7 @@ describe('the plan limit is checked first and said plainly', () => {
     for (const tier of ['starter_5k', 'growth_15k', 'trial']) {
       h.state.fetches = []; h.state.pdfs = [];
       owner({ subscription_tier: tier, pdf_receipts_used_this_month: 500 }); h.state.tables.transactions = catchUp();
-      expect(btns(await press(OWNER, 'RCPT:b1:all')).map((b) => b.id), tier).toEqual(['RCPT:b1:go']);
+      expect(btns(await press(OWNER, 'RCPT:b1:all+anon')).map((b) => b.id), tier).toEqual(['RCPT:b1:go']);
     }
   });
 

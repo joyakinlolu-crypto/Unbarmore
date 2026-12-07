@@ -244,9 +244,11 @@ describe('naming every line of a long batch', () => {
     expect(attaches().map((a) => a.p_tx_id)).toEqual(['t1', 't2']); expect(r).toMatch(/2 sales named/);
   });
 
-  it('still understands one name for all of it', async () => {
+  it('one name for all of it needs "ALL": a bare name is asked about, never guessed onto six sales', async () => {
     seed(); waiting();
-    const r = await say(OWNER, 'Ada');
+    const ask = await say(OWNER, 'Ada');
+    expect(attaches()).toHaveLength(0); expect(ask).toMatch(/ALL Ada/);
+    const r = await say(OWNER, 'ALL Ada');
     expect(attaches().map((a) => a.p_tx_id)).toEqual(['t1', 't2', 't3', 't4', 't5', 't6']); expect(r).toMatch(/Ada\* is now the buyer/);
   });
 

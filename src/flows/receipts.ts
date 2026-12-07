@@ -123,6 +123,16 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
       .button(`RCPT:${batchId}:pick`, '👥 Different customers')
       .button(`RCPT:${batchId}:all`, '📤 Send all');
   }
+  // Several sales for DIFFERENT people (the owner said so, or asked for every receipt) and some still have no buyer name: bring those to the table BEFORE any
+  // receipt is made, so no receipt goes to the wrong person and none is made for "a walk-in" by accident. "Receipts anyway" skips this once.
+  const unnamedSales = sales.filter((t) => !t.customer_id);
+  if (!anonOk && !forName && sales.length >= 2 && unnamedSales.length > 0 && /^(?:all|pick\d*)$/.test(mode ?? '')) {
+    return reply(actor.phone)
+      .text(`👥 *${unnamedSales.length} of your ${sales.length} sales have no buyer name yet:*`, ...unnamedSales.slice(0, 6).map((t) => `• ${short(t.description, 40)}, ${ngn(Number(t.total_amount_ngn))}`),
+        ...(unnamedSales.length > 6 ? [`…and ${unnamedSales.length - 6} more`] : []), '', 'Add the names first, so each receipt goes to the right person.')
+      .button(BTN.buyer(batchId), '👤 Add names')
+      .button(`RCPT:${batchId}:${mode}+anon`, '🧾 Receipts anyway');
+  }
   const pickPage = /^pick(\d*)$/.exec(mode ?? '');
   if (pickPage) {
     const r = reply(actor.phone).text('Which sale is this receipt for?');
