@@ -7,7 +7,9 @@ export const SITE_PRICES = {
 } as const;
 
 /** The first message a visitor sends. A referral code (?ref=UNBAR-XXXX) rides along so the friend who shared the link is credited. */
-export function firstMessage(ref: string | null | undefined): string {
+export function firstMessage(ref: string | null | undefined, tag?: string | null): string {
   const code = (ref ?? '').trim().toUpperCase();
-  return /^UNBAR-[A-Z0-9]{3,10}$/.test(code) ? `Hi Unbarmore ${code}` : 'Hi Unbarmore';
+  const t = (tag ?? '').trim().toLowerCase();
+  // #tag records where this person came from (the bot's WEEKLY report counts it): letters, numbers and dashes only, nothing injected.
+  return `Hi Unbarmore${/^UNBAR-[A-Z0-9]{3,10}$/.test(code) ? ` ${code}` : ''}${/^[a-z0-9][a-z0-9-]{1,19}$/.test(t) ? ` #${t}` : ''}`;
 }

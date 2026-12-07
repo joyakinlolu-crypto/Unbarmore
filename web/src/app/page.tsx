@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
 
 const STEPS = [
   { n: '1', t: 'Tap the green button', d: 'WhatsApp opens with “Hi Unbarmore” ready. Just press send.' },
-  { n: '2', t: 'Answer 3 quick questions', d: 'Your shop name, what you sell, and how you heard about us. Under a minute.' },
+  { n: '2', t: 'Answer a few quick questions', d: 'Your shop name, what you sell, and how you heard about us. You can answer by voice. About a minute.' },
   { n: '3', t: 'Send your first voice note or photos', d: 'Say “sold 2 bags of rice, 30 thousand” or send 2–3 product photos. You get a record, or your first sales video, right there.' },
 ];
 const FEATURES = [
@@ -37,11 +37,14 @@ const FAQ = [
   ['I saw an Unbarmore video. How do I make mine?', 'Tap the green button on this page, send “Hi”, then send 2–3 photos of your product with its name and price.'],
 ];
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ ref?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ ref?: string; src?: string }> }) {
   // Someone already logged in goes straight to their dashboard; a failed lookup just shows the page.
   try { if (await getSession()) redirect('/dashboard'); } catch (e) { if ((e as { digest?: string })?.digest?.startsWith('NEXT_REDIRECT')) throw e; }
-  const { ref } = await searchParams;
-  const go = waLink(botNumber(), firstMessage(ref));
+  const { ref, src } = await searchParams;
+  // ?src=flyer (or video, radio...) tags the visitor's first message so the WEEKLY report shows which channel brought them.
+  const go = waLink(botNumber(), firstMessage(ref, src ?? 'web'));
+  const goPlan = (plan: 'starter' | 'growth') => waLink(botNumber(), firstMessage(ref, `${src ?? 'web'}-${plan}`));
+  const myPlans = waLink(botNumber(), 'PLANS');
   const cta = 'inline-flex items-center justify-center gap-2 rounded-2xl bg-profit px-6 py-4 text-base font-bold text-white shadow-lg shadow-emerald-900/10 active:scale-[0.99]';
 
   return (
@@ -137,15 +140,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
             <p className="mt-1 text-3xl font-extrabold">{ngn(P.starter.monthly)}<span className="text-base font-medium text-slate-500">/month</span></p>
             <p className="text-sm text-slate-500">or {ngn(P.starter.annual)}/year (2 months free)</p>
             <ul className="mt-3 space-y-1 text-sm"><li>✅ Unlimited sales and expense logging</li><li>✅ Voice notes in your language</li><li>✅ {P.starter.videos} sales videos a month, no watermark</li><li>✅ Debt reminders, receipts, flyers, Sunday report</li></ul>
+            <a href={goPlan('starter')} className="mt-4 block rounded-xl bg-accent py-3 text-center font-bold text-white">Start free, then choose Starter</a>
           </div>
           <div className="rounded-3xl border border-slate-200 p-5">
             <b className="text-lg">🚀 Growth</b>
             <p className="mt-1 text-3xl font-extrabold">{ngn(P.growth.monthly)}<span className="text-base font-medium text-slate-500">/month</span></p>
             <p className="text-sm text-slate-500">or {ngn(P.growth.annual)}/year (2 months free)</p>
             <ul className="mt-3 space-y-1 text-sm"><li>✅ Everything in Starter</li><li>✅ {P.growth.videos} videos a month</li><li>✅ Up to 10 staff numbers, with sale alerts to you</li><li>✅ Live Google Sheets and priority help</li></ul>
+            <a href={goPlan('growth')} className="mt-4 block rounded-xl border border-accent py-3 text-center font-bold text-accent">Start free, then choose Growth</a>
           </div>
         </div>
         <p className="mt-3 text-center text-sm text-slate-500">Just want to test it? Buy a single video for {ngn(P.tryVideo)}, no plan needed.</p>
+        <p className="mt-2 text-center text-sm">Already using Unbarmore? <a href={myPlans} className="font-semibold text-accent underline">Open my plans and pay on WhatsApp</a></p>
       </section>
 
       <section className="py-6">

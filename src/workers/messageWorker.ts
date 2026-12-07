@@ -26,6 +26,7 @@ import { connectSheet, extractSheetId, SHEETS_SERVICE_EMAIL } from '../services/
 import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../services/paystack.js';
 import { pendingPayout } from '../services/payouts.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
+import { voiceCommand } from '../lib/voiceCommand.js';
 import { isPaidTier, planCard } from '../lib/planCard.js';
 import { referralSummary } from '../services/referralHold.js';
 import { walletLines } from '../lib/referralHold.js';
@@ -410,7 +411,9 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
     if (arrival.source) await updateBusiness(biz.id, { heard_from: arrival.source }).catch(() => undefined);   // migration 030 not run yet: skip quietly
     await setSession(phone, 'ONBOARDING_NAME', { hook: arrival.hook, skipHeard: heardKnown }, biz.id);
     await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400);   // still unnamed after the questions (they skipped)? the soft name ask keeps going
-    return reply(phone).text(...introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 3 : 4, arrival.source));
+    const intro = introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 3 : 4, arrival.source);
+    // They opened with a voice note: it cannot be used before the shop is set up, so say so kindly. They can answer the questions by voice too.
+    return reply(phone).text(...(msg.type === 'audio' ? ['🎙️ I got your voice note! Answer these quick questions first (you can answer by voice too), then send it again and I will record it.', '', ...intro] : intro));
   }
 
   if (session.current_state === 'ONBOARDING_NAME') {
@@ -1131,6 +1134,11 @@ async function runBrain(
       kind: shopKind(actor.business),
     },
   });
+  // A voice note that just says a command word ("plans", "refer", "statement") does what typing it does.
+  if (input.audio && brain.transcript) {
+    const spoken = voiceCommand(brain.transcript);
+    if (spoken) { const ran = await onCommand(actor, spoken, session); if (ran) return ran; }
+  }
   const source = input.audio ? 'whatsapp_voice' : input.image ? 'whatsapp_image'
     : /\b(credit|cr|acct|amt|ngn)\b.*\d/i.test(text ?? '') ? 'sms_forward' : 'whatsapp_text';
   void session;
