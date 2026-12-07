@@ -318,3 +318,11 @@ Replaces the ₦500 single video and the ₦1,200 three-pack. One price to say a
 - Where it shows: plans list row "Test: 3 videos", BUY VIDEOS, the video-limit message, the flyer upsell, help text, the website's "Want to test it first?" box and FAQ.
 - Bought videos used to carry a small watermark; now none. Starter and Growth videos are clean as before; free-trial videos keep the big mark.
 - No database change. Rollback: redeploy the previous build (bot and web).
+
+## 9 PM money check in plain words, and it no longer calls unpaid money profit (branch fix/evening-plain-words)
+Real screenshot (7 Dec): a ₦6,000,000 land sale with ₦500,000 paid showed "Sales ₦6,000,000 · Profit up to ₦6,000,000 · Money received ₦500,000", then a paragraph about "Set-aside".
+- New `src/lib/evening.ts` keeps three things apart: **Sold today** (the price), **Money you received** (what arrived, with old debts paid shown separately) and **Still owed to you from today**. Profit is only shown as a plain figure when costs are known, with "only ₦X of today's sales has come in" when part is unpaid; when costs are missing it says so and shows how to add one (_lace costs me 15k_), instead of "up to ₦6,000,000".
+- The put-aside split (restock / rent and tax / you) is now shown ONLY when the profit is really in hand; otherwise: "Put money aside when the rest is paid".
+- Waiting-entries and drawer-count lines rewritten in short sentences; the title "Cash-in-hand check" is now "today's money".
+- Not changed: the morning note and the web pages still use the older "Sales … Profit" line (same idea, worth the same treatment).
+- No database change. Rollback: redeploy the previous build.

@@ -26,8 +26,9 @@ import { appNudgeFor, appNudgeText, appUsage, composeMorning, customersAddedBetw
 import { remindersOff } from '../flows/reminders.js';
 import { runRenewalReminders } from '../flows/renewal.js';
 import { profitView } from '../lib/profit.js';
-import { setAsideText, splitFromString } from '../lib/setAside.js';
-import { periodRange, todayLine } from '../flows/insights.js';
+import { splitFromString } from '../lib/setAside.js';
+import { eveningLines } from '../lib/evening.js';
+import { periodRange } from '../flows/insights.js';
 import { buildWeeklyReport, reportTemplateParams, reportText } from '../flows/reports.js';
 
 const TZ = 'Africa/Lagos';
@@ -143,16 +144,12 @@ async function dailyCheckin(): Promise<void> {
       if (np + nc > 0) r.text(`🌙 *${biz.name}*`, `${doneLine(np, nc)} today, thank you. No sales are recorded yet.`, 'Did you sell anything? Send a quick voice note and I\'ll add it.');
       else r.text(`🌙 *${biz.name}* — nothing recorded today.`, 'Did you sell anything? Send a quick voice note and I\'ll add it.');
     } else {
-      r.text(
-        `🌙 *Cash-in-hand check*`,
-        await todayLine(biz.id),
-        `Money received today: ${ngn(t.cash_in_ngn)}`,
-      );
       const pv = profitView(t);
-      const aside = pv.basis === 'true' ? setAsideText(pv.profit, pv.incomplete, splitFromString(biz.setaside_split)) : null;
-      if (pend.entries > 0) r.text('', ...pendingLines(pend, t.tx_count));
-      if (aside) r.text('', ...aside);
-      r.text('', '💵 *Count your drawer* and send *COUNT 85000* (your real amount). If any money is missing, I\'ll tell you by how much.');
+      r.text(...eveningLines({
+        shop: biz.name, sold: t.revenue_ngn, received: t.cash_in_ngn, oldDebtsPaid: t.debt_collected_ngn, spent: t.expenses_ngn + t.restock_ngn,
+        profit: pv.basis === 'true' ? pv.profit : null, costsMissing: pv.incomplete, basis: pv.basis, split: splitFromString(biz.setaside_split),
+        entriesWaiting: pend.entries, manyWaiting: pend.batches > 1,
+      }));
     }
     // Growth: EOD owner audit of staff activity, folded into the same message (no extra send).
     if (biz.subscription_tier === 'growth_15k') {
