@@ -45,6 +45,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const go = waLink(botNumber(), firstMessage(ref, src ?? 'web'));
   const goPlan = (plan: 'starter' | 'growth') => waLink(botNumber(), firstMessage(ref, `${src ?? 'web'}-${plan}`));
   const myPlans = waLink(botNumber(), 'PLANS');
+  const buyVideos = waLink(botNumber(), 'BUY VIDEOS');
+  const goTest = waLink(botNumber(), firstMessage(ref, `${src ?? 'web'}-test`));
   const cta = 'inline-flex items-center justify-center gap-2 rounded-2xl bg-profit px-6 py-4 text-base font-bold text-white shadow-lg shadow-emerald-900/10 active:scale-[0.99]';
 
   return (
@@ -173,8 +175,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
             <a href={goPlan('growth')} className="mt-4 block rounded-xl border border-accent py-3 text-center font-bold text-accent">Start free, then choose Growth</a>
           </div>
         </div>
-        <p className="mt-3 text-center text-sm text-slate-500">Just want to test it? Buy a single video for {ngn(P.tryVideo)}, no plan needed.</p>
-        <p className="mt-2 text-center text-sm">Already using Unbarmore? <a href={myPlans} className="font-semibold text-accent underline">Open my plans and pay on WhatsApp</a></p>
+        <div className="mt-4 rounded-3xl bg-mist p-5 text-center">
+          <b className="text-lg">🎟️ Want to test it first?</b>
+          <p className="mt-1 text-slate-700">Your free trial already includes sales videos. Want more before you decide? <b>Make 3 videos for {ngn(P.tryVideo3)}.</b> No plan, no card on file, pay once.</p>
+          <a href={goTest} className="mt-3 inline-flex rounded-xl bg-accent px-5 py-3 font-bold text-white">Start free, then test 3 videos</a>
+        </div>
+        <p className="mt-2 text-center text-sm">Already using Unbarmore? <a href={myPlans} className="font-semibold text-accent underline">Open my plans and pay on WhatsApp</a> · <a href={buyVideos} className="font-semibold text-accent underline">Buy 3 videos ({ngn(P.tryVideo3)})</a></p>
       </section>
 
       <section className="py-6">
