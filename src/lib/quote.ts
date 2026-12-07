@@ -145,3 +145,28 @@ export function quoteSummaryLines(no: number, customer: string | null, lines: Qu
     `*Total ${ngn(total)}*`,
   ].filter(Boolean);
 }
+
+/**
+ * An OPEN invoice with a payment plan whose first instalment (the deposit) is due today or past due and was never marked paid.
+ * Once a part-payment is recorded the balance becomes the customer's debt with the next due date, and the morning note already follows that up;
+ * this covers the gap before it: "I sent the invoice, did they ever pay the deposit?". Nothing for an invoice issued today (they just got it),
+ * and nothing more than 30 days overdue (a stale invoice is not a morning priority).
+ */
+export interface InstalmentDue { label: string; customer: string | null; instalment: string; amount: number; late: number }
+export const INSTALMENT_NUDGE_MAX_LATE_DAYS = 30;
+export function instalmentsDue(
+  rows: { quote_no: number; customer_name: string | null; payment_plan: PlanInstalment[] | null; created_at: string }[],
+  today: string,
+): InstalmentDue[] {
+  const out: InstalmentDue[] = [];
+  for (const r of rows) {
+    const first = Array.isArray(r.payment_plan) ? r.payment_plan[0] : undefined;
+    if (!first || !(first.amount > 0) || !first.due) continue;
+    const issuedLagos = msYmd(new Date(r.created_at).getTime() + 3_600_000);          // Lagos date it was made
+    if (issuedLagos >= today) continue;                                                // made today: they only just received it
+    const late = Math.round((ymdMs(today) - ymdMs(first.due)) / DAY);
+    if (late < 0 || late > INSTALMENT_NUDGE_MAX_LATE_DAYS) continue;
+    out.push({ label: quoteLabel(r.quote_no), customer: r.customer_name, instalment: (first.label || 'First payment').toLowerCase(), amount: first.amount, late });
+  }
+  return out.sort((a, b) => b.late - a.late);
+}

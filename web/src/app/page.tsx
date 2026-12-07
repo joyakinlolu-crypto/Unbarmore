@@ -123,6 +123,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
           <li>🎨 <b>Your brand on it:</b> your logo, business name and contact.</li>
           <li>📅 <b>Payment plans and due dates:</b> “half now, half in 2 weeks” is understood.</li>
           <li>💰 <b>Part-payments tracked:</b> say “INV-014 paid 20k” and it keeps what they still owe.</li>
+          <li>⏰ <b>Reminded when a payment is due:</b> your morning note asks “did Mama Tunde pay the deposit?” so nothing slips.</li>
           <li>✅ <b>Paid? It lands in your books</b> as a sale, so your profit stays true.</li>
           <li>⏳ <b>Starter adds a validity period and expiry reminders</b> in your morning note, so an old offer does not stay open forever.</li>
         </ul>
