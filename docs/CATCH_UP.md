@@ -295,3 +295,10 @@ Real tap (7 Dec): the Starter button on the website opened WhatsApp as "Hi Unbar
 - A returning customer who taps the Starter or Growth button now gets "You picked Starter: ₦10,000/month or ₦100,000/year. How do you want to pay?" with Monthly / Yearly / See all plans, i.e. two taps to the Paystack link. Someone already on that plan or higher is told so and shown their plan card. New people still get the normal welcome and free trial (the tag is saved as before).
 - **"Test it first"** is now a visible box on the website (not a small line): "Make 3 videos for ₦1,200, no plan, pay once". The plans list in WhatsApp leads with "Test: 3 videos" (₦1,200) before "Test: 1 video" (₦500). Prices are unchanged: ₦1,200 leaves more after the payment fee (₦500 loses about a fifth to it) and 3 videos shows real results.
 - No database change. Rollback: redeploy the previous build (bot and web).
+
+## Free-plan walls say what they cost THEM, and free voice notes work (branch feat/personal-walls)
+Step 1 of the free-to-paid review. No database change.
+- **Limit messages are personal** (free plan only; `src/lib/walls.ts`). At the 60-message cap: "You've used all 60 messages this month (about 2 a day). Starter: unlimited logging, by text or voice note." and, when more than 3 people owe money: "5 people owe you ₦200,000. The free plan writes reminders for your 3 biggest. Starter writes all 5." Receipt and Sunday-report limits have their own wording. Paid plans keep the standard wording. Staff are never shown the owner's debts.
+- **Voice notes now work on the free plan,** inside the 60 messages (a voice note counts as a message), with a limit of 10 a day (`FREE_VOICE_PER_DAY`) because each transcription costs a little even if never confirmed. Starter and up: no limit. The trial-ended message, the Boost description and the tests were updated to match.
+- The CHASE message for free shops already named the naira behind the lock; unchanged.
+- Rollback: redeploy the previous build.

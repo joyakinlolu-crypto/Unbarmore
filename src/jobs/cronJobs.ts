@@ -71,8 +71,8 @@ async function hourly(): Promise<void> {
       await reply(b.owner_phone as string)
         .text(
           `⏰ Your ${TRIAL_DAYS}-day trial has ended — but you are *not* locked out.`,
-          'You keep: 1 video/month · 60 text/SMS messages · 3 PDF receipts · 3 flyers.',
-          `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) unlocks voice notes, fake-alert checks, ${PLANS.starter_5k.videos_used_this_month} videos and the Sunday CEO report. Or get a *Boost* for a few days: ${BOOST_PACKS.BOOST1.label}.`,
+          'You keep: 60 messages a month (voice notes too) · 3 PDF receipts · 3 flyers · 1 video/month.',
+          `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) unlocks unlimited logging, fake-alert checks, ${PLANS.starter_5k.videos_used_this_month} videos and the Sunday CEO report. Or get a *Boost* for a few days: ${BOOST_PACKS.BOOST1.label}.`,
         )
         .button('PLANS', '⭐ See plans')
         .send()

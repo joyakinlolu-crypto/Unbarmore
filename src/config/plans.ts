@@ -37,7 +37,7 @@ export const PLANS: Record<Tier, PlanCaps> = {
   },
   free_limited: {
     videos_used_this_month: 1, tx_logged_this_month: 60, ocr_scans_used_this_month: 0, pdf_receipts_used_this_month: 3, ceo_reports_used_this_month: 0,
-    voiceNotes: false, watermark: 'full', videoLength: 'mini', themes: false, dailyCheckin: true, inflationShield: false, quoteExpiry: false, marketingCalendar: false,
+    voiceNotes: true, watermark: 'full', videoLength: 'mini', themes: false, dailyCheckin: true, inflationShield: false, quoteExpiry: false, marketingCalendar: false,
     outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: 3, flyers: 3, sheetsSync: false,
   },
   /** Free plan + a paid Boost pass: Starter-style everyday features for a few days. No included videos (bought credits still work) and no paid outbound messages. */
@@ -57,6 +57,12 @@ export const PLANS: Record<Tier, PlanCaps> = {
     outboundCeoTemplate: true, maxStaff: 10, chaseDebtors: -1, flyers: -1, sheetsSync: true,
   },
 };
+
+/**
+ * Voice notes on the FREE plan work, inside the plan's 60 logged messages (a voice note is a logged message like any other). Each one costs us a little to
+ * transcribe even if the owner never confirms it, so the free plan is also limited per day. Starter and above are not.
+ */
+export const FREE_VOICE_PER_DAY = 10;
 
 /** Business-advice chat on WhatsApp: replies per owner per day (keeps AI cost predictable; deeper help lives in the web advisor). */
 export const ADVICE_PER_DAY = 20;

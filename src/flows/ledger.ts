@@ -1,8 +1,9 @@
+import { freeWallText, type WallFacts } from '../lib/walls.js';
 import { realBuyerName } from '../lib/placeholderName.js';
 import { chargedViaLedger, namedOpRef } from '../lib/opScope.js';
 import { BOOST_PACKS, PLANS, PRICES_NGN } from '../config/plans.js';
 import {
-  upsertCustomer,
+  upsertCustomer, debtors,
   confirmBatch, consumeQuota, createPendingBatch, db, findBankSessionReuse, getBatchRows, getProduct,
   refundOp, refundQuota, refundUnlessLedgered, undoBatch, undoCharge, updateBusiness,
   type Actor, type PayMethod, type SourceChannel, type TxnDraft, type TxnRow,
@@ -106,7 +107,7 @@ export async function proposeBatch(
   const refused = drafts.map((d) => txCapability(d.tx_type)).find((c) => !can(actor, c));
   if (refused) return ownerOnlyReply(actor, refused);
   const cap = PLANS[actor.business.subscription_tier].tx_logged_this_month;
-  if (countsTowardTxQuota(source) && cap >= 0 && actor.business.tx_logged_this_month >= cap) return quotaReply(actor, 'tx_logged_this_month');
+  if (countsTowardTxQuota(source) && cap >= 0 && actor.business.tx_logged_this_month >= cap) return quotaReply(actor, 'tx_logged_this_month', await wallFacts(actor));
 
   const { batchId, rows: pendingRows } = await createPendingBatch(actor, source, drafts, opts.occurredAt);
   r.text(opts.prefix, drafts.length > 1 ? `I got ${drafts.length} entries:` : 'I got:', ...drafts.map(draftLine));
@@ -188,7 +189,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   const metered = countsTowardTxQuota(before[0]!.source_channel);
   if (metered && !(await consumeQuota(actor.business, 'tx_logged_this_month', 1, namedOpRef(`batch:${batchId}:tx`)))) {
     await undoBatch(batchId);
-    return quotaReply(actor, 'tx_logged_this_month');
+    return quotaReply(actor, 'tx_logged_this_month', await wallFacts(actor));
   }
   let applied = 0;
   try {
@@ -413,9 +414,11 @@ export async function bankAlertReply(actor: Actor, a: BankAlert, imagePath: stri
 
 // ───────────── Upsell replies ─────────────
 
-export function quotaReply(actor: Actor, metric: keyof typeof QUOTA_MSG): Reply {
+export function quotaReply(actor: Actor, metric: keyof typeof QUOTA_MSG, facts?: WallFacts | null): Reply {
   const free = actor.business.subscription_tier === 'free_limited';
-  const r = reply(actor.phone).text(QUOTA_MSG[metric](actor.business.subscription_tier), ...(free ? ['', 'Not ready for a plan? Get a *Boost* for a few days:'] : []));
+  // A free shop is told what the limit costs THEM (their own numbers); everyone else keeps the standard wording.
+  const personal = free ? freeWallText(metric, facts) : null;
+  const r = reply(actor.phone).text(personal ?? QUOTA_MSG[metric](actor.business.subscription_tier), ...(free ? ['', 'Not ready for a plan? Get a *Boost* for a few days:'] : []));
   // The free plan is offered the small way forward first: pay a little, use more, pay again when it ends.
   if (free) r.button('BOOST1', BOOST_PACKS.BOOST1.label).button('BOOST2', BOOST_PACKS.BOOST2.label).button('PLANS', '⭐ See plans');
   else r.button('PLANS', '⭐ See plans');
@@ -480,4 +483,14 @@ export async function latestNamelessPending(actor: Actor): Promise<string | null
   const newest = rows[0]?.batch_id;
   if (!newest) return null;
   return rows.some((t) => t.batch_id === newest && t.tx_type === 'sale' && !t.customer_id && Number(t.total_amount_ngn) > Number(t.amount_paid_ngn)) ? newest : null;
+}
+
+
+/** What a free shop's limit is costing it: who owes money and how much (owner only: staff are never shown debts). Null when it cannot be read. */
+export async function wallFacts(actor: Actor): Promise<WallFacts | null> {
+  if (actor.isStaff || actor.business.subscription_tier !== 'free_limited') return null;
+  try {
+    const owing = (await debtors(actor.business.id, 200)).filter((d) => d.outstanding_debt_ngn > 0);
+    return { owedCount: owing.length, owedTotal: owing.reduce((t, d) => t + d.outstanding_debt_ngn, 0) };
+  } catch { return null; }
 }

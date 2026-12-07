@@ -47,10 +47,10 @@ describe('plan caps match the spec', () => {
     expect(MINI_VIDEO.maxPhotos).toBeLessThan(5);                         // fewer photos → fewer image-model calls → cheaper
     expect(MINI_VIDEO.maxSeconds).toBeLessThanOrEqual(12);
   });
-  it('free_limited never gets voice, OCR or paid outbound', () => {
+  it('free_limited gets voice notes (inside its 60 messages, with a daily limit) but never OCR or paid outbound', () => {
     const f = PLANS.free_limited;
     expect([f.videos_used_this_month, f.tx_logged_this_month, f.pdf_receipts_used_this_month]).toEqual([1, 60, 3]);
-    expect(f.voiceNotes).toBe(false);
+    expect(f.voiceNotes).toBe(true);
     expect(f.ocr_scans_used_this_month).toBe(0);
     expect(f.outboundCeoTemplate).toBe(false);
   });
