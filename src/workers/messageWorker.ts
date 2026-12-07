@@ -26,6 +26,7 @@ import { connectSheet, extractSheetId, SHEETS_SERVICE_EMAIL } from '../services/
 import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../services/paystack.js';
 import { pendingPayout } from '../services/payouts.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
+import { looksLikePersonName } from '../lib/personName.js';
 import { voiceCommand } from '../lib/voiceCommand.js';
 import { isPaidTier, planCard } from '../lib/planCard.js';
 import { referralSummary } from '../services/referralHold.js';
@@ -34,7 +35,7 @@ import { REFERRAL } from '../config/plans.js';
 import { downloadMedia, markReadWithTyping, reply, type Reply, type WaInboundMessage } from '../services/whatsapp.js';
 import { answerQuery } from '../flows/insights.js';
 import {
-  acceptMarginShield, bankAlertReply, eachNotTotal, canTouchBatch, confirmAndRespond, discardPending, linesToDrafts, MAX_LINES_PER_MESSAGE, proposeBatch, quotaReply, undoAndRespond,
+  acceptMarginShield, attachBuyerToPending, BTN, bankAlertReply, latestNamelessPending, eachNotTotal, canTouchBatch, confirmAndRespond, discardPending, linesToDrafts, MAX_LINES_PER_MESSAGE, proposeBatch, quotaReply, undoAndRespond,
 } from '../flows/ledger.js';
 import { balanceReply } from '../flows/balance.js';
 import { parseBalanceCommand } from '../lib/balanceStatement.js';
@@ -296,16 +297,23 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
   // must NOT discard the pending entry — the user would lose it for nothing.
   const voiceBlocked = msg.type === 'audio' && !PLANS[actor.business.subscription_tier].voiceNotes;
   let carriedDate: string | null = null;      // the day of an entry being edited, kept for its replacement
+  let replacing: string | null = null;        // the entry being edited: it is only replaced once a REAL replacement entry exists (see runBrain)
   if (session.current_state === 'AWAITING_TX_EDIT' && (msg.type === 'text' || msg.type === 'audio') && !voiceBlocked) {
-    // The batch id was saved from a button: confirm it is this person's own entry (own business; for staff, one they logged) before undoing it.
+    // The batch id was saved from a button: confirm it is this person's own entry (own business; for staff, one they logged) before touching it.
     const editing = String(session.pending_payload.batch_id ?? '');
     if (editing) {
       const old = await getBatchRows(editing);
       if (canTouchBatch(actor, old)) {
+        // The bot asked "who is the customer?" and the owner answered with just the name: that completes THIS entry. It is not a new entry.
+        const typed = msg.text?.body?.trim() ?? '';
+        if (typed && looksLikePersonName(typed)) {
+          const attached = await attachBuyerToPending(actor, editing, typed);
+          if (attached) { await setSession(phone, 'IDLE', {}); return attached; }
+        }
         // The day the owner chose (or the time the message was really sent) must survive an edit: the corrected entry is dated like the one it replaces.
         const d = old[0]?.transaction_date, c = old[0]?.created_at as string | undefined;
         if (d && c && Math.abs(Date.parse(d) - Date.parse(c)) > 5 * 60_000) carriedDate = d;
-        await undoBatch(editing);
+        replacing = editing;
       }
     }
     await setSession(phone, 'IDLE', {});
@@ -331,6 +339,12 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     }
     const fixed = await videoFixHook(actor, text, session.current_state);
     if (fixed) return fixed;
+    // A lone name right after an entry that owes money but has no customer: it is the customer's name (no need to tap Edit first).
+    if (session.current_state === 'IDLE' && looksLikePersonName(text)) {
+      const waiting = await latestNamelessPending(actor).catch(() => null);
+      const attached = waiting ? await attachBuyerToPending(actor, waiting, text) : null;
+      if (attached) return attached;
+    }
     const stateful = await onState(actor, text, session);
     if (stateful) return stateful;
   }
@@ -359,13 +373,13 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     // Waiting for the right product name to fix a video: a voice note cannot be turned into a name safely, so ask for it typed (not sent to the AI, which used to mistake it for a stock entry).
     if (await isWaitingForFix(phone)) return reply(phone).text('🎙️ Please *type* the right product name (a few words), like _Premium honey 500ml_, and I will remake the video.');
     const audio = await downloadMedia(msg.audio.id);
-    return runBrain(actor, { audio, sentAt: occurredAt(msg.timestamp), carried: carriedDate }, session);
+    return runBrain(actor, { audio, sentAt: occurredAt(msg.timestamp), carried: carriedDate, replacing }, session);
   }
   if (msg.type === 'document' && msg.document?.mime_type?.startsWith('image/')) {
     const image = await downloadMedia(msg.document.id);
     return runBrain(actor, { image: { ...image, caption: msg.document.caption } }, session);
   }
-  if (text) return runBrain(actor, { text, sentAt: occurredAt(msg.timestamp), carried: carriedDate }, session);
+  if (text) return runBrain(actor, { text, sentAt: occurredAt(msg.timestamp), carried: carriedDate, replacing }, session);
 
   // A reaction (👍 on a message) is not a request: replying would spam the owner and cost a WhatsApp conversation.
   if (msg.type === 'reaction') return null;
@@ -1102,7 +1116,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
 
 async function runBrain(
   actor: Actor,
-  input: { sentAt?: string | null; carried?: string | null; text?: string; audio?: { data: Buffer; mimeType: string }; image?: { data: Buffer; mimeType: string; caption?: string } },
+  input: { sentAt?: string | null; carried?: string | null; replacing?: string | null; text?: string; audio?: { data: Buffer; mimeType: string }; image?: { data: Buffer; mimeType: string; caption?: string } },
   session: Session,
 ): Promise<Reply> {
   // Resolve Smart Order Codes to product names so "sold 2 UNB-7K2" logs against the right product.
@@ -1149,12 +1163,21 @@ async function runBrain(
   const deniedCap = firstDenied(actor, requiredCapabilities(brain));
   if (deniedCap) return ownerOnlyReply(actor, deniedCap);
 
+  // The owner tapped Edit, then sent something that is NOT a corrected entry (a name, "ok", a question). The entry they were editing must not vanish:
+  // it stays waiting. Messages that would only add a customer or chat get a reminder instead of running; real questions still run, the entry stays.
+  const STAYS = new Set(['RECORD_CLIENTS', 'UPDATE_CUSTOMER', 'ACKNOWLEDGE', 'NOT_SUPPORTED', 'OFF_TOPIC', 'CORRECT_LAST', 'SET_PRODUCTS', 'RECORD_DEBTS']);
+  if (input.replacing && STAYS.has(brain.intent)) {
+    return reply(actor.phone).text('✏️ I could not use that as a corrected entry, so *your entry is still waiting*. Send the whole corrected entry, or tap ✅ Confirm to keep it as it is.')
+      .button(BTN.confirm(input.replacing), '✅ Confirm').button(BTN.edit(input.replacing), '✏️ Edit');
+  }
+
   switch (brain.intent) {
     case 'LOG_TRANSACTION': {
       if (!brain.transactions?.length) return reply(actor.phone).text(brain.clarification_needed ?? 'I couldn\'t find an amount. Try: _"sold 2 lace 50k cash"_');
       if (brain.transactions.length > MAX_LINES_PER_MESSAGE) {
         return reply(actor.phone).text(`That's ${brain.transactions.length} items in one message — please send them in batches of ${MAX_LINES_PER_MESSAGE} or fewer so I can check each one.`);
       }
+      if (input.replacing) await undoBatch(input.replacing).catch(() => undefined);   // a real replacement exists now: the old entry goes
       return proposeBatch(actor, source, linesToDrafts(paidByDefault(brain.transactions, `${text ?? ''} ${brain.transcript ?? ''}`)), {
         occurredAt: (said ? said.iso : input.carried ?? input.sentAt) ?? undefined,
         datedBy: said ? 'said' : input.carried ? 'kept' : 'sent',

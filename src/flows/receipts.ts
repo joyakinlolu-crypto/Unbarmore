@@ -43,7 +43,19 @@ export async function latestReceiptBatch(actor: Actor, customerName?: string): P
     q = q.in('customer_id', ids);
   }
   const { data } = await q.maybeSingle();
-  return (data?.batch_id as string | undefined) ?? null;
+  const confirmed = (data?.batch_id as string | undefined) ?? null;
+  if (name) return confirmed;
+  // "RECEIPT" with no name means the entry the owner is working on NOW. If a newer entry is still waiting for Confirm, it is that one: handing back
+  // an older customer's receipt instead is the wrong receipt, to the wrong person.
+  let p = db.from('transactions').select('batch_id, created_at').eq('business_id', actor.business.id).eq('status', 'pending_confirm')
+    .in('tx_type', ['sale', 'debt_repayment']).gte('created_at', new Date(Date.now() - 6 * 3_600_000).toISOString()).order('created_at', { ascending: false }).limit(1);
+  if (actor.isStaff) p = p.eq('logged_by_user_id', actor.user.id);
+  const { data: waiting } = await p.maybeSingle();
+  if (!waiting) return confirmed;
+  if (!confirmed) return waiting.batch_id as string;
+  const { data: last } = await db.from('transactions').select('confirmed_at').eq('batch_id', confirmed).order('confirmed_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
+  const lastAt = last?.confirmed_at ? Date.parse(last.confirmed_at as string) : 0;
+  return Date.parse(waiting.created_at as string) > lastAt ? (waiting.batch_id as string) : confirmed;
 }
 
 type ReceiptRow = Awaited<ReturnType<typeof getBatchRows>>[number];
@@ -70,7 +82,22 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
   // Own business only, and a staff member only for entries THEY logged: a receipt carries the customer's remaining balance, so it is not a way to look up other people's sales.
   if (!canTouchBatch(actor, all)) return reply(actor.phone).text('I can\'t find that entry any more.');
   let rows = all.filter((t) => t.status === 'confirmed' && (t.tx_type === 'sale' || t.tx_type === 'debt_repayment'));
-  if (!rows.length) return reply(actor.phone).text('That entry isn\'t confirmed yet — tap ✅ Confirm first.');
+  if (!rows.length) {
+    const waiting = all.filter((t) => t.status === 'pending_confirm');
+    const what = waiting.slice(0, 2).map((t) => `${t.description}${t.customers?.name ? ` for ${t.customers.name}` : ''} (${ngn(Number(t.total_amount_ngn))})`).join(' · ');
+    return reply(actor.phone).text(`⏳ ${what ? `Your latest entry, *${what}*, ` : 'That entry '}isn't confirmed yet, so I can't make its receipt.`, 'Tap ✅ Confirm, then ask for the receipt again.')
+      .button(BTN.confirm(batchId), '✅ Confirm');
+  }
+  // The latest CONFIRMED sale is old: say whose it is before sending, so an old customer's receipt is never handed over as if it were the new one.
+  const stamps = rows.map((t) => (t.confirmed_at ? Date.parse(String(t.confirmed_at)) : NaN)).filter((n) => Number.isFinite(n));
+  const ageMs = stamps.length ? Date.now() - Math.max(...stamps) : 0;                  // no confirmation time recorded: do not guess it is old
+  if (mode === 'old') mode = undefined;
+  else if (!forName && !mode && !send && ageMs > 20 * 3_600_000) {
+    const who = rows.find((t) => t.customers?.name)?.customers?.name ?? 'a walk-in customer';
+    return reply(actor.phone)
+      .text(`🧾 Your latest *confirmed* sale is *${who}*, ${fmtDate(String(rows[0]!.transaction_date))} (${short(rows[0]!.description, 40)} ${ngn(Number(rows[0]!.total_amount_ngn))}).`, 'Is that the receipt you want?', 'For someone else, say *RECEIPT* and their name, like _RECEIPT Ibrahim_.')
+      .button(`RCPT:${batchId}:old`, '✅ Yes, this one');
+  }
 
   // "RECEIPT Mama" on a batch with several people: only her lines.
   if (forName) {
