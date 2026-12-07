@@ -326,3 +326,13 @@ Real screenshot (7 Dec): a ₦6,000,000 land sale with ₦500,000 paid showed "S
 - Waiting-entries and drawer-count lines rewritten in short sentences; the title "Cash-in-hand check" is now "today's money".
 - Not changed: the morning note and the web pages still use the older "Sales … Profit" line (same idea, worth the same treatment).
 - No database change. Rollback: redeploy the previous build.
+
+## Feedback: ask at the right moments, send every answer to the admin (branch feat/feedback)
+- **When it asks (in the 7 AM note's follow-up slot, after the video question and the staff question, so never more than one extra question a morning):**
+  - **Day 7**, a shop that has used it (3+ confirmed entries): "How is it helping you so far?" 👍 Well / 😐 Okay / 👎 Not much. Okay or Not much asks one follow-up ("What is the one thing that would make it better? Send a voice note or type it.").
+  - **Day 7-20**, a shop that has not started: "What is getting in the way?" ⏰ No time / 🤔 Not sure how / ❌ Not for me. "Not sure how" teaches the one thing to do (a voice note); "No time" suggests one voice note at the end of the day; "Not for me" asks why.
+  - **Day 21+**, a free shop that has used it: "What one thing would make it worth paying for?" (voice notes, chasing debts, videos, staff reporting, invoices and receipts, nothing yet). Paying shops are not asked this.
+  - Each question is asked **once ever**; nothing in the first week or after day 60; owners who said REMINDERS OFF are not asked. Anyone can type `FEEDBACK` (alone, or with the message in it) at any time. A voice answer is transcribed. A sale typed meanwhile is logged as a sale.
+- **Every answer goes to the admin phone at once** ("📝 Feedback · … Acenook (trial, day 9, …1234) …the words"). While the admin's 24-hour WhatsApp window is closed it is held and delivered with the missed alerts, never lost. `FEEDBACK LIST [n]` (admin) shows the latest.
+- **Migration 035** (`supabase/migrations/035_feedback.sql`, NOT applied to production): table `feedback`. The bot works without it (answers still reach the admin; only `FEEDBACK LIST` needs it). Rollback: `DROP TABLE IF EXISTS feedback;`. Read it: `SELECT created_at, stage, rating, choice, message, tier FROM feedback ORDER BY created_at DESC LIMIT 50;`
+- Note: on the first morning after deploy every shop already 7-60 days old is due one question (each is asked once). Expect a small wave of answers that day.

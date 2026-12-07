@@ -202,7 +202,7 @@ export async function addStaff(businessId: string, phone: string, fullName: stri
 
 export type SessionState =
   | 'IDLE' | 'ONBOARDING_NAME' | 'ONBOARDING_ABOUT' | 'ONBOARDING_KIND' | 'ONBOARDING_REFERRAL' | 'AWAITING_VIDEO_DETAILS'
-  | 'AWAITING_FLYER_INFO' | 'AWAITING_TX_CONFIRM' | 'AWAITING_TX_EDIT' | 'AWAITING_PAYOUT_DETAILS' | 'AWAITING_SHEET_LINK' | 'AWAITING_BUYER' | 'AWAITING_DATE';
+  | 'AWAITING_FLYER_INFO' | 'AWAITING_TX_CONFIRM' | 'AWAITING_TX_EDIT' | 'AWAITING_PAYOUT_DETAILS' | 'AWAITING_SHEET_LINK' | 'AWAITING_BUYER' | 'AWAITING_DATE' | 'AWAITING_FEEDBACK';
 
 export interface Session {
   phone_number: string;
@@ -222,7 +222,7 @@ export async function touchInbound(phone: string): Promise<void> {
 }
 
 /** Half-finished steps that should not wait forever: a day later, "sold 2 lace 50k" must be a sale, not the details of a video the owner abandoned. */
-export const EXPIRING_STATES: SessionState[] = ['AWAITING_VIDEO_DETAILS', 'AWAITING_FLYER_INFO', 'AWAITING_TX_EDIT', 'AWAITING_BUYER', 'AWAITING_DATE'];
+export const EXPIRING_STATES: SessionState[] = ['AWAITING_VIDEO_DETAILS', 'AWAITING_FLYER_INFO', 'AWAITING_TX_EDIT', 'AWAITING_BUYER', 'AWAITING_DATE', 'AWAITING_FEEDBACK'];
 export const STATE_TTL_MS = 45 * 60_000;
 export const stateExpired = (state: string, payload: Record<string, unknown>, now = Date.now()): boolean =>
   (EXPIRING_STATES as string[]).includes(state) && typeof payload._at === 'number' && now - payload._at > STATE_TTL_MS;

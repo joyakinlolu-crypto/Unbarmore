@@ -3,6 +3,7 @@ import { cleanupStorage, RETENTION_DAYS } from '../jobs/storageCleanup.js';
 import { videoSpeedReply } from './videoSpeed.js';
 import { weeklyReply } from './weekly.js';
 import { eventReply, linksReply, newShopsReply, promoterPackReply, promotersReply, sourcesReply } from './sources.js';
+import { feedbackList } from './feedback.js';
 import { alertAdmin, recentAlerts, takeMissedAlerts } from '../lib/alerts.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { addStaff, addVideoCredits, db, isInServiceWindow } from '../db/supabase.js';
@@ -22,6 +23,8 @@ const wat = (t: number) => new Date(t + 3600_000).toISOString().slice(5, 16).rep
 /** Admin-only: ALERTS (what went wrong recently + anything missed) and TEST ALERT (proves alerts reach this phone). */
 export async function adminAlertCommand(phone: string, text: string): Promise<Reply | null> {
   const t = text.trim();
+  const fl = t.match(/^feedback\s+list(?:\s+(\d{1,2}))?$/i);
+  if (fl) return feedbackList(phone, fl[1] ? Number(fl[1]) : 15);
   if (/^test alert$/i.test(t)) {
     const res = await alertAdmin('test', 'Test alert: if you can read this, failure alerts reach you', '', { key: String(Date.now()), cooldownS: 1 });
     return reply(phone).text(res === 'sent' ? '🧪 Test alert sent: you should see it as its own message just above this one.' : `🧪 Test alert result: ${res}.`);
