@@ -845,6 +845,18 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'my-balance', match: (c) => BALANCE_ASK.test(c.t), capability: 'view_cash', run: (c) => balanceMenu(c.actor) }),
   defineRoute({ id: 'follow-up', match: (c) => FOLLOW_UP_ASK.test(c.t), capability: 'chase_debtors', run: (c) => followUpMenu(c.actor) }),
   defineRoute({ id: 'statement', match: (c) => c.upper === 'STATEMENT', capability: 'view_statement', run: (c) => statementReply(c.actor) }),
+  // They tapped "Start free, then choose Starter/Growth" on the website, but they already have an account: take them to paying for THAT plan, not to a hello.
+  defineRoute({ id: 'web-plan', match: (c) => c.t.match(/#[a-z0-9]+(?:-[a-z0-9]+)*-(starter|growth)\b/i), capability: 'view_subscription', run: async (c, m) => {
+    const tier = m[1]!.toLowerCase() === 'growth' ? 'growth_15k' as const : 'starter_5k' as const;
+    const b = c.actor.business, name = tier === 'growth_15k' ? 'Growth' : 'Starter';
+    const rank = (t: string) => (t === 'growth_15k' ? 2 : t === 'starter_5k' ? 1 : 0);
+    if (rank(b.subscription_tier) >= rank(tier)) return reply(c.actor.phone).text(`✅ You are already on *${b.subscription_tier === 'growth_15k' ? 'Growth' : 'Starter'}*.`, '', ...planCard(b));
+    const founding = tier === 'growth_15k' ? foundingPrice(b) : null;
+    const monthly = founding ?? PRICES_NGN[tier].monthly, yearly = PRICES_NGN[tier].annual;
+    return reply(c.actor.phone)
+      .text(`🎯 You picked *${name}*: ${ngn(monthly)}/month or ${ngn(yearly)}/year (2 months free).`, 'How do you want to pay?')
+      .button(`PAY:${tier}:monthly`, `Monthly ${ngn(monthly)}`.slice(0, 20)).button(`PAY:${tier}:annual`, `Yearly ${ngn(yearly)}`.slice(0, 20)).button('PLANS', 'See all plans');
+  } }),
   defineRoute({ id: 'greeting', match: (c) => isGreeting(c.t), capability: 'use_help', run: (c) => welcomeReply(c.actor) }),
   defineRoute({ id: 'help-text', match: (c) => parseHelpCommand(c.t), capability: 'use_help', run: (c, m) => helpFromText(c.actor, m.text) }),
   defineRoute({ id: 'menu', match: (c) => ['MENU', '?'].includes(c.upper), capability: 'use_help', run: (c) => helpMenu(c.actor) }),
@@ -975,8 +987,8 @@ function plansMenu(actor: Actor): Reply {
     { id: 'PAY:growth_15k:monthly', title: 'Growth monthly', description: growthMonthly ? `${ngn(growthMonthly)} / month (founding)` : `${ngn(PRICES_NGN.growth_15k.monthly)} / month` },
     { id: 'PAY:growth_15k:annual', title: 'Growth yearly', description: `${ngn(PRICES_NGN.growth_15k.annual)} / year — 2 months free` },
     ...(trying ? [
-      { id: 'BUYV1', title: 'Try 1 video', description: `${VIDEO_CREDIT_PACKS.BUYV1.label}: pay once, no plan` },
-      { id: 'BUYV3', title: 'Try 3 videos', description: `${VIDEO_CREDIT_PACKS.BUYV3.label}: pay once, no plan` },
+      { id: 'BUYV3', title: 'Test: 3 videos', description: `${VIDEO_CREDIT_PACKS.BUYV3.label}: pay once, no plan` },
+      { id: 'BUYV1', title: 'Test: 1 video', description: `${VIDEO_CREDIT_PACKS.BUYV1.label}: pay once, no plan` },
     ] : []),
     ...(free ? [
       { id: 'BOOST1', title: 'Boost 2 days', description: `${ngn(BOOST_PACKS.BOOST1.ngn)}: Starter-style features` },
@@ -998,7 +1010,7 @@ function plansMenu(actor: Actor): Reply {
       `• ${PLANS.growth_15k.videos_used_this_month} videos a month · 10 staff numbers · Google Sheets`,
       '',
       '💡 One recovered debt of ₦20,000 pays for two months.',
-      ...(trying ? [`🎟️ *Just trying?* Pick *Try 1 video* (${ngn(VIDEO_CREDIT_PACKS.BUYV1.ngn)}) in the list.`] : []),
+      ...(trying ? [`🎟️ *Want to test it first?* Pick *Test: 3 videos* (${ngn(VIDEO_CREDIT_PACKS.BUYV3.ngn)}) in the list. No plan needed.`] : []),
       Number(b.referral_wallet_ngn) > 0 ? `🎁 Your ${ngn(b.referral_wallet_ngn)} wallet is applied automatically.` : '',
       !paymentsLive() ? '\n_Online payment opens very soon — pick a plan and we\'ll sort it with you._' : '',
       '', '👇 Tap *Choose plan*',

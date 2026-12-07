@@ -13,6 +13,7 @@ describe('the website landing page quotes the same prices as the bot', () => {
     expect(num(/growth: \{ monthly: ([\d_]+), annual: ([\d_]+), videos: (\d+)/.exec(src)![2]!)).toBe(PRICES_NGN.growth_15k.annual);
     expect(num(/growth: \{ monthly: ([\d_]+), annual: ([\d_]+), videos: (\d+)/.exec(src)![3]!)).toBe(PLANS.growth_15k.videos_used_this_month);
     expect(num(/tryVideo: ([\d_]+)/.exec(src)![1]!)).toBe(VIDEO_CREDIT_PACKS.BUYV1.ngn);
+    expect(num(/tryVideo3: ([\d_]+)/.exec(src)![1]!)).toBe(VIDEO_CREDIT_PACKS.BUYV3.ngn);
     expect(num(/trialDays: (\d+)/.exec(src)![1]!)).toBe(TRIAL_DAYS);
   });
 });

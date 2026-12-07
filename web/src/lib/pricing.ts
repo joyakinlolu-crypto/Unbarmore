@@ -3,6 +3,7 @@ export const SITE_PRICES = {
   starter: { monthly: 10_000, annual: 100_000, videos: 8 },
   growth: { monthly: 25_000, annual: 250_000, videos: 30 },
   tryVideo: 500,
+  tryVideo3: 1_200,
   trialDays: 14,
 } as const;
 

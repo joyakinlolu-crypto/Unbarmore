@@ -236,3 +236,27 @@ describe('one name for several unnamed sales is never guessed onto all of them',
     expect(attaches()).toHaveLength(1); expect(r).toMatch(/Done/);
   });
 });
+
+describe('the website "Start free, then choose Starter" button, tapped by someone who already has an account', () => {
+  it('goes to paying for THAT plan (monthly or yearly), not to a plain hello', async () => {
+    as('owner', { subscription_tier: 'free_limited' }); session('IDLE', {}, OWNER);
+    const r = await say(OWNER, 'Hi Unbarmore #web-starter');
+    expect(r).toMatch(/You picked \*Starter\*/); expect(r).toMatch(/₦10,000\/month or ₦100,000\/year/);
+    expect(buttons(r)).toEqual(['PAY:starter_5k:monthly', 'PAY:starter_5k:annual', 'PLANS']);
+    expect(r).not.toMatch(/I remember what is easy to forget/);
+  });
+  it('the Growth button shows Growth prices; a tagged source before the plan (flyer-growth) works too', async () => {
+    as('owner', { subscription_tier: 'starter_5k' }); session('IDLE', {}, OWNER);
+    const r = await say(OWNER, 'Hi Unbarmore UNBAR-7K2X #flyer-growth');
+    expect(buttons(r)).toEqual(['PAY:growth_15k:monthly', 'PAY:growth_15k:annual', 'PLANS']); expect(r).toMatch(/₦25,000\/month or ₦250,000\/year/);
+  });
+  it('someone already on that plan (or higher) is told so and shown their plan card', async () => {
+    as('owner', { subscription_tier: 'growth_15k', billing_cycle: 'monthly', subscription_expires_at: '2027-01-05T10:00:00Z' }); session('IDLE', {}, OWNER);
+    const r = await say(OWNER, 'Hi Unbarmore #web-starter');
+    expect(r).toMatch(/already on \*Starter\*|already on \*Growth\*/); expect(buttons(r)).toEqual([]);
+  });
+  it('a plain "Hi Unbarmore #web" (no plan) is still the normal hello', async () => {
+    as('owner'); session('IDLE', {}, OWNER); brain({ intent: 'HELP' });
+    expect(await say(OWNER, 'Hi Unbarmore #web')).not.toMatch(/You picked/);
+  });
+});
