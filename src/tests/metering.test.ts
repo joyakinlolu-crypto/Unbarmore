@@ -52,9 +52,9 @@ beforeEach(() => {
 });
 
 describe('plan caps (spec)', () => {
-  it('free_limited: 60 text/SMS messages (enough to keep the habit, still a clear limit), voice gated off', () => {
+  it('free_limited: 60 messages (enough to keep the habit, still a clear limit), voice allowed inside them', () => {
     expect(PLANS.free_limited.tx_logged_this_month).toBe(60);
-    expect(PLANS.free_limited.voiceNotes).toBe(false);
+    expect(PLANS.free_limited.voiceNotes).toBe(true);
   });
   it('trial unlimited + voice (the habit must form first); starter 250 + voice; growth unlimited + voice', () => {
     expect([PLANS.trial.tx_logged_this_month, PLANS.trial.voiceNotes]).toEqual([-1, true]);
@@ -82,7 +82,7 @@ describe('proposing never charges; it only pre-checks the cap', () => {
     expect(body(r)).toContain('Confirm');
   });
   it('free_limited at 60/60 is blocked before a batch exists; at 59/60 it is allowed', async () => {
-    expect(body(await proposeBatch(actor('free_limited', 60), 'whatsapp_text', three))).toContain('logged messages');
+    expect(body(await proposeBatch(actor('free_limited', 60), 'whatsapp_text', three))).toContain('used all 60 messages');
     expect(m.createPendingBatch).not.toHaveBeenCalled();
     await proposeBatch(actor('free_limited', 59), 'whatsapp_text', three);
     expect(m.createPendingBatch).toHaveBeenCalledOnce();
@@ -124,7 +124,7 @@ describe('confirming charges exactly 1 per message, whatever the line count', ()
     const r = await confirmAndRespond(actor('free_limited', 19), 'batch1');
     expect(m.undoBatch).toHaveBeenCalledWith('batch1');
     expect(m.confirmBatch).not.toHaveBeenCalled();
-    expect(body(r)).toContain('logged messages');
+    expect(body(r)).toContain('used all 60 messages');
   });
   it('a failed or raced confirm returns the unit', async () => {
     m.getBatchRows.mockResolvedValueOnce(rows(2));

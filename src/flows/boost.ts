@@ -10,7 +10,7 @@ const when = (iso: string) => new Date(new Date(iso).getTime() + 3600_000).toLoc
 /** Boost is only for the free plan (and a free shop that already has one running). */
 const eligible = (actor: Actor) => actor.business.subscription_tier === 'free_limited' || actor.business.subscription_tier === 'boost';
 
-const FEATURES = 'voice notes, up to 250 logged messages, all your debt reminders (not just the 3 biggest), 8 flyers, screenshot checks, the daily notes and the marketing calendar';
+const FEATURES = 'up to 250 logged messages (instead of 60), all your debt reminders (not just the 3 biggest), 8 flyers, screenshot checks, the daily notes and the marketing calendar';
 
 /** BOOST: the offer, or (for a shop with a pass running) when it ends. */
 export function boostMenu(actor: Actor): Reply {

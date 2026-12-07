@@ -12,7 +12,7 @@ import { Redis } from 'ioredis';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { foundingPrice } from '../lib/pricing.js';
-import { ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, rewardForTier, TRIAL_DAYS, VIDEO_CREDIT_PACKS } from '../config/plans.js';
+import { FREE_VOICE_PER_DAY, ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, rewardForTier, TRIAL_DAYS, VIDEO_CREDIT_PACKS } from '../config/plans.js';
 import {
   addStaff, getBusiness, claimMessage, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
   resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, flagScopeForReview, refundUnlessLedgered, createBusiness, debtors,
@@ -369,6 +369,11 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
       return reply(phone)
         .text(`🎙️ *Speak a full day's sales & expenses in one voice note* — that's Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo). On the free plan you can get a *Boost* for a few days (send *BOOST*).`, 'On the free plan, just type it: _"sold 2 lace 50k transfer"_')
         .button('PLANS', '⭐ See plans');
+    }
+    // The free plan can send voice notes (inside its 60 messages), but each one costs a little to transcribe even if never confirmed, so a daily limit applies.
+    if (actor.business.subscription_tier === 'free_limited') {
+      const { ok } = await dailyCount(redis, `voice:${phone}:${watDateKey()}`, FREE_VOICE_PER_DAY, currentOpScope() ?? undefined);
+      if (!ok) return reply(phone).text(`🎙️ You've sent ${FREE_VOICE_PER_DAY} voice notes today, the daily limit on the free plan. You can still *type* it, or try again tomorrow.`, `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo): unlimited voice notes.`).button('PLANS', '⭐ See plans');
     }
     // Waiting for the right product name to fix a video: a voice note cannot be turned into a name safely, so ask for it typed (not sent to the AI, which used to mistake it for a stock entry).
     if (await isWaitingForFix(phone)) return reply(phone).text('🎙️ Please *type* the right product name (a few words), like _Premium honey 500ml_, and I will remake the video.');
