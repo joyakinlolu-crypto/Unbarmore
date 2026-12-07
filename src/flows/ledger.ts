@@ -2,6 +2,7 @@ import { realBuyerName } from '../lib/placeholderName.js';
 import { chargedViaLedger, namedOpRef } from '../lib/opScope.js';
 import { BOOST_PACKS, PLANS, PRICES_NGN } from '../config/plans.js';
 import {
+  upsertCustomer,
   confirmBatch, consumeQuota, createPendingBatch, db, findBankSessionReuse, getBatchRows, getProduct,
   refundOp, refundQuota, refundUnlessLedgered, undoBatch, undoCharge, updateBusiness,
   type Actor, type PayMethod, type SourceChannel, type TxnDraft, type TxnRow,
@@ -69,7 +70,7 @@ export function draftLine(d: TxnDraft): string {
   const method = d.payment_method ? ` ${d.payment_method}` : '';
   let s = `${ICON[d.tx_type]} ${d.description} — ${ngn(d.total_amount_ngn)}`;
   if ((d.tx_type === 'sale' || d.tx_type === 'restock') && d.quantity >= 2 && d.total_amount_ngn > 0) s += ` _(${ngnShort(Math.round(d.total_amount_ngn / d.quantity))} each)_`;
-  if (d.tx_type === 'sale' && bal > 0) s += ` (paid ${ngnShort(d.amount_paid_ngn)}${method}, *${d.customer_name ?? '❓who'} owes ${ngnShort(bal)}*)`;
+  if (d.tx_type === 'sale' && bal > 0) s += ` (paid ${ngnShort(d.amount_paid_ngn)}${method}, *${realBuyerName(d.customer_name) ?? '❓who'} owes ${ngnShort(bal)}*)`;
   else if (method) s += ` (${method.trim()})`;
   return s;
 }
@@ -442,4 +443,41 @@ export async function eachNotTotal(actor: Actor, batchId: string): Promise<Reply
   const drafts = fresh.map((x) => ({ ...x, customer_name: x.customers?.name ?? null }) as unknown as TxnDraft);
   return reply(actor.phone).text('🔁 Done, I made it *per unit*:', ...drafts.map(draftLine), '', '_Reply UNDO within 5 min to reverse._')
     .button(BTN.confirm(batchId), '✅ Confirm').button(BTN.edit(batchId), '✏️ Edit').button(BTN.date(batchId), '📅 Change date');
+}
+
+
+// ───────────── the owner answered "who is the customer?" with just a name ─────────────
+
+/**
+ * The entry waiting for Confirm has a sale with money still owed and no customer; the owner has sent a name. Attach it to THAT entry (same entry, same buttons)
+ * instead of treating the name as a new entry or a new customer. null = nothing to attach to, so the caller carries on as before.
+ */
+export async function attachBuyerToPending(actor: Actor, batchId: string, name: string): Promise<Reply | null> {
+  const rows = await getBatchRows(batchId);
+  if (!rows.length || !canTouchBatch(actor, rows)) return null;
+  const buyer = realBuyerName(name);
+  const nameless = rows.filter((t) => t.status === 'pending_confirm' && t.tx_type === 'sale' && !t.customer_id && Number(t.total_amount_ngn) > Number(t.amount_paid_ngn));
+  if (!buyer || !nameless.length) return null;
+  const customerId = await upsertCustomer(actor.business.id, buyer);
+  await db.from('transactions').update({ customer_id: customerId }).eq('batch_id', batchId).eq('business_id', actor.business.id)
+    .eq('status', 'pending_confirm').eq('tx_type', 'sale').is('customer_id', null);
+  const fresh = await getBatchRows(batchId);
+  const drafts: TxnDraft[] = fresh.filter((t) => t.status === 'pending_confirm').map((t) => ({
+    tx_type: t.tx_type, description: t.description, category: t.category, quantity: Number(t.quantity), unit_price_ngn: t.unit_price_ngn === null ? null : Number(t.unit_price_ngn),
+    total_amount_ngn: Number(t.total_amount_ngn), amount_paid_ngn: Number(t.amount_paid_ngn), payment_method: t.payment_method, item_name: null, customer_name: t.customers?.name ?? null,
+  }));
+  return reply(actor.phone)
+    .text(`👤 Got it: *${buyer}*. This is the entry, with the name on it:`, ...drafts.map(draftLine), '', '_Reply UNDO within 5 min to reverse._')
+    .button(BTN.confirm(batchId), '✅ Confirm').button(BTN.edit(batchId), '✏️ Edit').button(BTN.date(batchId), '📅 Change date');
+}
+
+/** The newest entry of this person that is still waiting for Confirm and has a sale with money owed but no customer (made in the last 15 minutes). */
+export async function latestNamelessPending(actor: Actor): Promise<string | null> {
+  const since = new Date(Date.now() - 15 * 60_000).toISOString();
+  const { data } = await db.from('transactions').select('batch_id, customer_id, tx_type, total_amount_ngn, amount_paid_ngn, created_at')
+    .eq('business_id', actor.business.id).eq('logged_by_user_id', actor.user.id).eq('status', 'pending_confirm').gte('created_at', since).order('created_at', { ascending: false }).limit(20);
+  const rows = (data ?? []) as { batch_id: string; customer_id: string | null; tx_type: string; total_amount_ngn: string; amount_paid_ngn: string }[];
+  const newest = rows[0]?.batch_id;
+  if (!newest) return null;
+  return rows.some((t) => t.batch_id === newest && t.tx_type === 'sale' && !t.customer_id && Number(t.total_amount_ngn) > Number(t.amount_paid_ngn)) ? newest : null;
 }

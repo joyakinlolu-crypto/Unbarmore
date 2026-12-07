@@ -584,12 +584,13 @@ describe('ownership: TXE and MSA cannot touch another business\'s records', () =
   it('the edit that follows only undoes an entry the person owns', async () => {
     h.state.tables.transactions = batchRows([{ business_id: 'OTHER' }], 'u-owner');
     session('AWAITING_TX_EDIT', { batch_id: 'batch1', _at: Date.now() }, OWNER);
-    brain({ intent: 'ACKNOWLEDGE' });
+    const corrected = { type: 'sale', item_name: 'Lace', quantity: 3, unit_price_ngn: 20000, amount_ngn: 60000, amount_paid_ngn: 60000, payment_method: 'cash', customer_name: null };
+    brain({ intent: 'LOG_TRANSACTION', transactions: [corrected] });
     await say(as('owner'), 'sold 3 lace 60k');
-    expect(rpcCalled('undo_batch')).toBe(false);
+    expect(rpcCalled('undo_batch')).toBe(false);                 // another business's entry is never undone
     h.state.log = []; h.state.tables.transactions = batchRows([{}], 'u-owner'); session('AWAITING_TX_EDIT', { batch_id: 'batch1', _at: Date.now() }, OWNER);
     await say(as('owner'), 'sold 3 lace 60k');
-    expect(rpcCalled('undo_batch')).toBe(true);
+    expect(rpcCalled('undo_batch')).toBe(true);                  // their own entry is replaced once a corrected entry exists
   });
   it('MSA: another business\'s product is neither read into a reply nor changed, and the update is scoped to the owner\'s business', async () => {
     h.state.tables.products = [{ id: 'p-other', business_id: 'OTHER', name: 'Secret Rice', selling_price_ngn: 1000, stock_qty: 5 }];
