@@ -95,13 +95,22 @@ export type BoostPackId = keyof typeof BOOST_PACKS;
  */
 export const VIDEOS_PER_DAY = 2;
 
-/** Pay-as-you-go extra videos. Each credit = one full 15–18 s HD video (3 photos), with the small watermark. Works on trial and paid plans. */
+/**
+ * The ONE pay-as-you-go offer: a "test pack" of 3 full HD videos with NO watermark, ₦1,500, paid once, no plan. One price is easier to say, to remember and to
+ * sell than a ladder. Margin at today's estimates (≈₦200 AI cost a video, Paystack 1.5% and no flat fee under ₦2,500): about ₦870 a pack.
+ */
 export const VIDEO_CREDIT_PACKS = {
-  BUYV1: { qty: 1, ngn: 500, label: '1 video · ₦500' },
-  BUYV3: { qty: 3, ngn: 1_200, label: '3 videos · ₦1,200' },
+  BUYV3: { qty: 3, ngn: 1_500, label: '3 videos · ₦1,500' },
 } as const;
 export type VideoPackId = keyof typeof VIDEO_CREDIT_PACKS;
-export const packByQty = (qty: number) => Object.values(VIDEO_CREDIT_PACKS).find((p) => p.qty === qty) ?? null;
+/**
+ * Packs that were sold before the single test pack. They are no longer OFFERED anywhere, but a payment link made under the old prices may still be paid
+ * after the change, and a paid charge must never be thrown away: the Paystack webhook still accepts these exact amounts.
+ */
+export const LEGACY_VIDEO_PACKS = [{ qty: 1, ngn: 500 }, { qty: 3, ngn: 1_200 }] as const;
+/** The pack a paid charge matches: same quantity AND amount (within ₦1). null = not a pack we sold (tampered or underpaid). */
+export const packFor = (qty: number, amountNgn: number): { qty: number; ngn: number } | null =>
+  [...Object.values(VIDEO_CREDIT_PACKS), ...LEGACY_VIDEO_PACKS].find((p) => p.qty === qty && Math.abs(amountNgn - p.ngn) <= 1) ?? null;
 
 export const METRIC_LABEL: Record<Metric, string> = {
   videos_used_this_month: 'sales videos',

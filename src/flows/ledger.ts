@@ -427,7 +427,7 @@ export function quotaReply(actor: Actor, metric: keyof typeof QUOTA_MSG, facts?:
 
 export const QUOTA_MSG = {
   tx_logged_this_month: (t: string) => `You've used all your logged messages for this ${t === 'trial' ? 'trial' : 'month'}. Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) gives you unlimited logging, by text or voice note.`,
-  videos_used_this_month: (t: string) => `You've used your ${t === 'trial' ? 'trial' : 'monthly'} videos. Starter gives you ${PLANS.starter_5k.videos_used_this_month} HD sales videos/month, and you can add extra videos any time (₦500 each).`,
+  videos_used_this_month: (t: string) => `You've used your ${t === 'trial' ? 'trial' : 'monthly'} videos. Starter gives you ${PLANS.starter_5k.videos_used_this_month} HD sales videos/month, and you can test 3 more videos, with no watermark, for ₦1,500 (send BUY VIDEOS).`,
   ocr_scans_used_this_month: (t: string) => t === 'free_limited'
     ? `Screenshot checking is on paid plans. One fake alert can cost more than a month of Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo).`
     : 'You\'ve used your screenshot checks for this period. Upgrade for more.',

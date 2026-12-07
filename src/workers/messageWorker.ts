@@ -964,7 +964,7 @@ function helpMenu(actor: Actor): Reply {
     '🧾 Transfer screenshot → fake-alert check',
     '❓ Ask: "who owes me?", "profit this week"',
     '💬 Paste a customer\'s "too cost" → closing replies',
-    '👥 MY CLIENTS · WIN BACK (customers who stopped buying) · LOGO (your receipt logo) · BUY VIDEOS (extra videos, from ₦500) · MY NUMBER (the number shown on your videos) · RENAME BUSINESS (change your business name)',
+    '👥 MY CLIENTS · WIN BACK (customers who stopped buying) · LOGO (your receipt logo) · BUY VIDEOS (3 more videos, no watermark, ₦1,500) · MY NUMBER (the number shown on your videos) · RENAME BUSINESS (change your business name)',
     '🧠 Ask me about your business: pricing, customers, stock, cash flow',
     '',
     '📊 DASHBOARD — charts + an AI advisor on the web (unlimited on paid plans)',
@@ -1001,8 +1001,7 @@ function plansMenu(actor: Actor): Reply {
   const rows = [
     ...(staffFirst ? [...growthRows, ...starterRows] : [...starterRows, ...growthRows]),
     ...(trying ? [
-      { id: 'BUYV3', title: 'Test: 3 videos', description: `${VIDEO_CREDIT_PACKS.BUYV3.label}: pay once, no plan` },
-      { id: 'BUYV1', title: 'Test: 1 video', description: `${VIDEO_CREDIT_PACKS.BUYV1.label}: pay once, no plan` },
+      { id: 'BUYV3', title: 'Test: 3 videos', description: `${VIDEO_CREDIT_PACKS.BUYV3.label}, no watermark, no plan` },
     ] : []),
     ...(free ? [
       { id: 'BOOST1', title: 'Boost 2 days', description: `${ngn(BOOST_PACKS.BOOST1.ngn)}: Starter-style features` },
@@ -1029,7 +1028,7 @@ function plansMenu(actor: Actor): Reply {
       ...(staffFirst ? [...growthBlock, '', ...starterBlock] : [...starterBlock, '', ...growthBlock]),
       '',
       '💡 One recovered debt of ₦20,000 pays for two months.',
-      ...(trying ? [`🎟️ *Want to test it first?* Pick *Test: 3 videos* (${ngn(VIDEO_CREDIT_PACKS.BUYV3.ngn)}) in the list. No plan needed.`] : []),
+      ...(trying ? [`🎟️ *Want to test it first?* Pick *Test: 3 videos* (${ngn(VIDEO_CREDIT_PACKS.BUYV3.ngn)}) in the list: no watermark, no plan.`] : []),
       Number(b.referral_wallet_ngn) > 0 ? `🎁 Your ${ngn(b.referral_wallet_ngn)} wallet is applied automatically.` : '',
       !paymentsLive() ? '\n_Online payment opens very soon — pick a plan and we\'ll sort it with you._' : '',
       '', '👇 Tap *Choose plan*',
@@ -1093,7 +1092,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'MSA': return acceptMarginShield(actor, a!, Number(b2));
     case 'MSK': return reply(actor.phone).text('👍 Price unchanged. I\'ll keep watching your costs.');
     case 'BOOST1': case 'BOOST2': return startBoostPurchase(actor, kind as BoostPackId);
-    case 'BUYV1': case 'BUYV3': return actor.isStaff ? reply(actor.phone).text('Only the owner can buy video credits.') : startCreditPurchase(actor, kind);
+    case 'BUYV1': case 'BUYV3': return actor.isStaff ? reply(actor.phone).text('Only the owner can buy video credits.') : startCreditPurchase(actor, 'BUYV3');
     case 'QRY': return clarifyAnswer(actor, a);
     case 'PLANS': return plansMenu(actor);
     case 'PAY': {

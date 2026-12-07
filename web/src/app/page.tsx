@@ -32,7 +32,7 @@ const FAQ = [
   ['Do I need to download an app?', 'No. Unbarmore works inside the WhatsApp you already use. There is an optional dashboard on the web if you like charts.'],
   ['Is it really free to start?', `Yes. You get a ${P.trialDays}-day free trial with no card. After that you are never locked out: you keep a smaller free plan, and you can upgrade any time.`],
   ['How do I pay?', 'Inside WhatsApp, with a secure Paystack link: card, bank transfer or USSD. Your plan switches on within a minute.'],
-  ['Just want to try a video first?', `You can buy a single video for ${ngn(P.tryVideo)}, with no plan.`],
+  ['Just want to test the videos first?', `Make 3 videos with no watermark for ${ngn(P.tryVideo3)}. Pay once, no plan, no subscription.`],
   ['Who can see my sales?', 'Only you, and staff numbers you add on the Growth plan. Read our Privacy Policy for the details.'],
   ['I saw an Unbarmore video. How do I make mine?', 'Tap the green button on this page, send “Hi”, then send 2–3 photos of your product with its name and price.'],
 ];
@@ -177,7 +177,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         </div>
         <div className="mt-4 rounded-3xl bg-mist p-5 text-center">
           <b className="text-lg">🎟️ Want to test it first?</b>
-          <p className="mt-1 text-slate-700">Your free trial already includes sales videos. Want more before you decide? <b>Make 3 videos for {ngn(P.tryVideo3)}.</b> No plan, no card on file, pay once.</p>
+          <p className="mt-1 text-slate-700">Your free trial already includes sales videos. Want more before you decide? <b>Make 3 videos, with no watermark, for {ngn(P.tryVideo3)}.</b> Pay once. No plan.</p>
           <a href={goTest} className="mt-3 inline-flex rounded-xl bg-accent px-5 py-3 font-bold text-white">Start free, then test 3 videos</a>
         </div>
         <p className="mt-2 text-center text-sm">Already using Unbarmore? <a href={myPlans} className="font-semibold text-accent underline">Open my plans and pay on WhatsApp</a> · <a href={buyVideos} className="font-semibold text-accent underline">Buy 3 videos ({ngn(P.tryVideo3)})</a></p>

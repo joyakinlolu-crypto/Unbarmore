@@ -311,3 +311,10 @@ Step 2 of the free-to-paid review.
 - **PLANS leads with Growth** for an owner who said yes (and says why); unchanged for everyone else.
 - **Migration 034** (`supabase/migrations/034_has_staff.sql`, NOT applied to production): one nullable column `businesses.has_staff` ('yes' | 'solo'). The bot works without it (the question is asked and answered, the answer just is not stored), so the code and the migration can go live in either order. To see the answers: `SELECT has_staff, count(*) FROM businesses GROUP BY 1 ORDER BY 2 DESC;`. Rollback: `ALTER TABLE businesses DROP COLUMN IF EXISTS has_staff;`.
 - Claim kept honest: staff alerts go to the owner at once when the owner's 24-hour WhatsApp window is open and are held for the next message otherwise, so the wording says "reported to you", not "instantly".
+## ONE test offer: 3 videos, no watermark, ₦1,500 (branch feat/single-test-pack)
+Replaces the ₦500 single video and the ₦1,200 three-pack. One price to say and remember; the bought videos are clean (no watermark), so a ₦1,500 test shows the real difference.
+- Margin at today's estimates (≈₦200 AI cost a video; Paystack 1.5% and NO flat ₦100 under ₦2,500): ₦500 pack leaves about ₦290, ₦1,200 pack about ₦575, ₦1,500 pack about ₦870 (58%). **Correction:** an earlier message said the ₦500 payment loses ₦107 to Paystack. That was wrong: the ₦100 flat fee does not apply under ₦2,500, so the fee on ₦500 is about ₦8. The reason for the change is the video's AI cost, not the fee.
+- **Safe change:** old payment links (₦500 for 1, ₦1,200 for 3) still credit correctly if paid after the change (`LEGACY_VIDEO_PACKS`, `packFor`); an old "Buy 1 credit" button in an old chat now opens the ₦1,500 pack. Nothing new offers the old prices.
+- Where it shows: plans list row "Test: 3 videos", BUY VIDEOS, the video-limit message, the flyer upsell, help text, the website's "Want to test it first?" box and FAQ.
+- Bought videos used to carry a small watermark; now none. Starter and Growth videos are clean as before; free-trial videos keep the big mark.
+- No database change. Rollback: redeploy the previous build (bot and web).

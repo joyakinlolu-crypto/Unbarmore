@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
-import { BOOST_PACKS, PRICES_NGN, REFERRAL, packByQty, type BoostPackId } from '../config/plans.js';
+import { BOOST_PACKS, PRICES_NGN, REFERRAL, packFor, type BoostPackId } from '../config/plans.js';
 import { foundingPrice } from '../lib/pricing.js';
 import { addBoostDays, addVideoCredits, db, getBusiness, type Business } from '../db/supabase.js';
 import { parseReversalEvent, isReversalEvent } from '../lib/referralHold.js';
@@ -216,9 +216,9 @@ export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutc
   // Pay-as-you-go video credits. Idempotent already (billing_events insert above returns only the first delivery).
   if (meta.kind === 'video_credits') {
     const qty = Number(meta.qty);
-    const pack = packByQty(qty);
-    // The amount paid must match the pack: a tampered or underpaid charge gets nothing.
-    if (!pack || Math.abs(amountNgn - pack.ngn) > 1) {
+    const pack = packFor(qty, amountNgn);
+    // The amount paid must match a pack we sold (the current one or an older price): a tampered or underpaid charge gets nothing.
+    if (!pack) {
       console.error('[paystack] video credit charge does not match a pack', { reference, qty, amountNgn });
       return null;
     }
