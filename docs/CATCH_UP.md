@@ -302,3 +302,12 @@ Step 1 of the free-to-paid review. No database change.
 - **Voice notes now work on the free plan,** inside the 60 messages (a voice note counts as a message), with a limit of 10 a day (`FREE_VOICE_PER_DAY`) because each transcription costs a little even if never confirmed. Starter and up: no limit. The trial-ended message, the Boost description and the tests were updated to match.
 - The CHASE message for free shops already named the naira behind the lock; unchanged.
 - Rollback: redeploy the previous build.
+
+## Staff question: find the owners Growth is for (branch feat/staff-question)
+Step 2 of the free-to-paid review.
+- **Asked once** (again after 30 days if unanswered), in the 7 AM note's follow-up slot, to an owner who has **5 confirmed sales** and is not on Growth: "Does anyone else sell for you, like an attendant or a family member? If yes, I can report every sale they record straight to you." Buttons: 👥 Yes, I have staff / 🙋 Just me. At most one follow-up question a morning (the video-result question goes first).
+- **Yes** → saved, then: "That is exactly what Growth is for: up to 10 people record sales from their own WhatsApp, every sale they record is reported to you, with a nightly summary. They cannot see your profit, your debts or your customers' balances." with a Growth pay button. **Just me** → saved, one line, no pitch. Growth owners are told how to add people (`ADD STAFF`).
+- **`STAFF`** (or `MY STAFF`) gives the same explanation any time.
+- **PLANS leads with Growth** for an owner who said yes (and says why); unchanged for everyone else.
+- **Migration 034** (`supabase/migrations/034_has_staff.sql`, NOT applied to production): one nullable column `businesses.has_staff` ('yes' | 'solo'). The bot works without it (the question is asked and answered, the answer just is not stored), so the code and the migration can go live in either order. To see the answers: `SELECT has_staff, count(*) FROM businesses GROUP BY 1 ORDER BY 2 DESC;`. Rollback: `ALTER TABLE businesses DROP COLUMN IF EXISTS has_staff;`.
+- Claim kept honest: staff alerts go to the owner at once when the owner's 24-hour WhatsApp window is open and are held for the next message otherwise, so the wording says "reported to you", not "instantly".

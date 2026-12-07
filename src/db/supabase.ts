@@ -62,6 +62,8 @@ export interface Business {
   heard_from?: string | null;
   /** 'products' | 'services' | 'both'. Needs migration 031. */
   business_kind?: string | null;
+  /** Migration 034: 'yes' = someone else records sales, 'solo' = just the owner, null = not answered. */
+  has_staff?: 'yes' | 'solo' | null;
   /** Locked Growth price for a founding shop, until founding_until. Needs migration 014. */
   founding_price_ngn?: number | null;
   founding_until?: string | null;

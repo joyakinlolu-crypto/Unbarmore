@@ -27,6 +27,7 @@ import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../servi
 import { pendingPayout } from '../services/payouts.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
 import { looksLikePersonName } from '../lib/personName.js';
+import { answerStaffQuestion, staffInfoReply } from '../flows/staffQuestion.js';
 import { voiceCommand } from '../lib/voiceCommand.js';
 import { isPaidTier, planCard } from '../lib/planCard.js';
 import { referralSummary } from '../services/referralHold.js';
@@ -870,6 +871,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
       const card = planCard((await getBusiness(c.actor.business.id)) ?? c.actor.business, true);
       return reply(c.actor.phone).text(...(card.length ? card : ['Thanks! If you just paid, your plan switches on within a minute. Send *MY PLAN* to check.']));
     } }),
+  defineRoute({ id: 'staff-info', match: (c) => ['STAFF', 'MY STAFF'].includes(c.upper), capability: 'view_subscription', run: (c) => staffInfoReply(c.actor) }),
   defineRoute({ id: 'my-plan', match: (c) => ['MY PLAN', 'MYPLAN', 'PLAN'].includes(c.upper), capability: 'view_subscription',
     run: async (c) => {
       const card = planCard((await getBusiness(c.actor.business.id)) ?? c.actor.business);
@@ -986,11 +988,18 @@ function plansMenu(actor: Actor): Reply {
   const free = b.subscription_tier === 'free_limited' || b.subscription_tier === 'boost';
   const trying = paid ? false : true;                       // anyone not on a paid plan can try a single video
   const growthMonthly = foundingPrice(b);
-  const rows = [
+  // They told me they have staff: Growth is the plan that reports every staff sale to them, so it goes first.
+  const staffFirst = b.has_staff === 'yes' && b.subscription_tier !== 'growth_15k';
+  const starterRows = [
     { id: 'PAY:starter_5k:monthly', title: 'Starter monthly', description: `${ngn(PRICES_NGN.starter_5k.monthly)} / month` },
     { id: 'PAY:starter_5k:annual', title: 'Starter yearly', description: `${ngn(PRICES_NGN.starter_5k.annual)} / year — 2 months free` },
+  ];
+  const growthRows = [
     { id: 'PAY:growth_15k:monthly', title: 'Growth monthly', description: growthMonthly ? `${ngn(growthMonthly)} / month (founding)` : `${ngn(PRICES_NGN.growth_15k.monthly)} / month` },
     { id: 'PAY:growth_15k:annual', title: 'Growth yearly', description: `${ngn(PRICES_NGN.growth_15k.annual)} / year — 2 months free` },
+  ];
+  const rows = [
+    ...(staffFirst ? [...growthRows, ...starterRows] : [...starterRows, ...growthRows]),
     ...(trying ? [
       { id: 'BUYV3', title: 'Test: 3 videos', description: `${VIDEO_CREDIT_PACKS.BUYV3.label}: pay once, no plan` },
       { id: 'BUYV1', title: 'Test: 1 video', description: `${VIDEO_CREDIT_PACKS.BUYV1.label}: pay once, no plan` },
@@ -1000,19 +1009,24 @@ function plansMenu(actor: Actor): Reply {
       { id: 'BOOST2', title: 'Boost 5 days', description: `${ngn(BOOST_PACKS.BOOST2.ngn)}: Starter-style features` },
     ] : []),
   ];
+  const starterBlock = [
+    `⭐ *Starter*: ${ngn(PRICES_NGN.starter_5k.monthly)}/mo or ${ngn(PRICES_NGN.starter_5k.annual)}/yr (2 months free)`,
+    `• Unlimited logging, voice notes, debt reminders`,
+    `• ${PLANS.starter_5k.videos_used_this_month} HD videos a month, no watermark`,
+    `• Branded invoices with payment plans and expiry reminders`,
+  ];
+  const growthBlock = [
+    growthMonthly ? `🚀 *Growth*: *${ngn(growthMonthly)}/mo* founding price, locked until ${new Date(b.founding_until!).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : `🚀 *Growth*: ${ngn(PRICES_NGN.growth_15k.monthly)}/mo or ${ngn(PRICES_NGN.growth_15k.annual)}/yr (2 months free)`,
+    `• Everything in Starter`,
+    `• ${PLANS.growth_15k.videos_used_this_month} videos a month · 10 staff numbers · Google Sheets`,
+  ];
   return reply(actor.phone)
     .text(
       ...(paid ? [`✅ You are on *${b.subscription_tier === 'growth_15k' ? 'Growth' : 'Starter'} · ${b.billing_cycle === 'annual' ? 'Yearly' : 'Monthly'}*. Send *MY PLAN* for the details.`, ''] : []),
       '*Unbarmore plans*',
       '',
-      `⭐ *Starter*: ${ngn(PRICES_NGN.starter_5k.monthly)}/mo or ${ngn(PRICES_NGN.starter_5k.annual)}/yr (2 months free)`,
-      `• Unlimited logging, voice notes, debt reminders`,
-      `• ${PLANS.starter_5k.videos_used_this_month} HD videos a month, no watermark`,
-      `• Branded invoices with payment plans and expiry reminders`,
-      '',
-      growthMonthly ? `🚀 *Growth*: *${ngn(growthMonthly)}/mo* founding price, locked until ${new Date(b.founding_until!).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : `🚀 *Growth*: ${ngn(PRICES_NGN.growth_15k.monthly)}/mo or ${ngn(PRICES_NGN.growth_15k.annual)}/yr (2 months free)`,
-      `• Everything in Starter`,
-      `• ${PLANS.growth_15k.videos_used_this_month} videos a month · 10 staff numbers · Google Sheets`,
+      ...(staffFirst ? ['👥 You told me you have staff: *Growth* reports every sale they record to you.', ''] : []),
+      ...(staffFirst ? [...growthBlock, '', ...starterBlock] : [...starterBlock, '', ...growthBlock]),
       '',
       '💡 One recovered debt of ₦20,000 pays for two months.',
       ...(trying ? [`🎟️ *Want to test it first?* Pick *Test: 3 videos* (${ngn(VIDEO_CREDIT_PACKS.BUYV3.ngn)}) in the list. No plan needed.`] : []),
@@ -1073,6 +1087,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       if (a === 'more' || !a) return helpPicker(actor.phone);
       return helpTopicReply(actor, a);
     case 'VRES': return recordVideoResult(actor, a, b2);
+    case 'STF': return answerStaffQuestion(actor, a);
     case 'VFIX': return askVideoFix(actor);
     case 'VREAL': return remakeWithRealPhotos(actor);
     case 'MSA': return acceptMarginShield(actor, a!, Number(b2));

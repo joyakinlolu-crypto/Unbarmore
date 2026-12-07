@@ -1,3 +1,4 @@
+import { claimStaffQuestion } from '../flows/staffQuestion.js';
 import { releaseDueRewards } from '../services/referralHold.js';
 import { cancelStuckVideos } from './stuckVideos.js';
 import { reconcileOpenCharges } from './ledgerReconcile.js';
@@ -110,6 +111,7 @@ async function dailyMorning(): Promise<void> {
       // Once per video, 3–10 days after it was made: did it bring a customer? Inside the free window, only after the main note.
       const ask = await claimDueFollowup(biz.id, biz.owner_phone);
       if (ask) await ask.send().catch(() => undefined);
+      else { const staffQ = await claimStaffQuestion(biz); if (staffQ) await staffQ.send().catch(() => undefined); }   // one follow-up a morning at most
     } catch (err) {
       console.error('[cron:daily-morning]', s.business_id, err);
     }
