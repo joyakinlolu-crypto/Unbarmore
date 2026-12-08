@@ -79,7 +79,7 @@ export function queryCapability(q: { kind: string; customer_name?: string | null
 type Intent = BrainResult['intent'];
 /** Intents whose permission does not depend on a sub-type. LOG_TRANSACTION and QUERY_BUSINESS are decided per line / per question type below. */
 const INTENT_CAPABILITY: Partial<Record<Intent, Capability>> = {
-  RECORD_DEBTS: 'record_debts', RECORD_INQUIRY: 'record_inquiry', SET_PRODUCTS: 'set_products', UPDATE_CUSTOMER: 'update_customer', RECORD_CLIENTS: 'record_clients',
+  RECORD_DEBTS: 'record_debts', RECORD_INQUIRY: 'record_inquiry', UNCLEAR_FORWARD: 'record_inquiry', SET_PRODUCTS: 'set_products', UPDATE_CUSTOMER: 'update_customer', RECORD_CLIENTS: 'record_clients',
   CUSTOMER_OUTREACH: 'customer_outreach', VERIFY_BANK_ALERT: 'check_transfer_screenshot', DRAFT_SALES_REPLY: 'draft_sales_reply',
   CREATE_VIDEO_SCRIPT: 'make_video', CHASE_DEBTS: 'chase_debtors', CREATE_QUOTE: 'create_invoice', SAVE_LOGO: 'business_settings',
   UNDO_LAST: 'undo_own_entry', CORRECT_LAST: 'use_help', NOT_SUPPORTED: 'use_help', BUSINESS_ADVICE: 'general_advice', ACKNOWLEDGE: 'use_help',
@@ -97,7 +97,7 @@ export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { tra
 /** Buttons: the part of the id before the first ":". An id not listed here needs 'unknown_button', which staff never have (true default-deny). */
 const BUTTON_CAPABILITY: Record<string, Capability> = {
   TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXP: 'record_sale', TXB: 'record_sale', TXA: 'record_sale', TXD: 'backdate_entries', TXU: 'undo_own_entry', RCPT: 'make_receipt',
-  QRY: 'view_business_totals', HELP: 'use_help', MSK: 'use_help', LOGHOW: 'use_help', VRES: 'make_video', VFIX: 'make_video', VREAL: 'make_video', STF: 'view_subscription', INQX: 'record_inquiry', BTN_DEADSTOCK_PROMO: 'make_video',
+  QRY: 'view_business_totals', HELP: 'use_help', MSK: 'use_help', LOGHOW: 'use_help', VRES: 'make_video', VFIX: 'make_video', VREAL: 'make_video', STF: 'view_subscription', INQX: 'record_inquiry', FWD: 'record_inquiry', BTN_DEADSTOCK_PROMO: 'make_video',
   ACTOK: 'confirm_record_action', ACTNO: 'confirm_record_action', ACTUNDO: 'confirm_record_action',
   LOGO: 'business_settings', LOGOC: 'business_settings', THEME: 'business_settings', ONB_SKIP: 'business_settings', ONB_NSKIP: 'business_settings', ONB_ASKIP: 'business_settings', ONB_KIND: 'business_settings', ONB_SRC: 'business_settings', REFY: 'business_settings',
   PAIN_OWE: 'business_settings', PAIN_STOCK: 'business_settings', PAIN_FOLLOW: 'business_settings', PAIN_PROFIT: 'business_settings', PAIN_START: 'business_settings',

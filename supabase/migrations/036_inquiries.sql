@@ -9,12 +9,14 @@
 CREATE TABLE IF NOT EXISTS inquiries (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
-    customer_name TEXT NOT NULL,
-    customer_key TEXT NOT NULL,                       -- lower-case, single spaces: how a later sale to the same person is matched
+    customer_name TEXT,                               -- NULL = the owner did not know (or has not said) who it is: nobody is forced to give a name
+    customer_key TEXT,                                -- lower-case, single spaces: how a later sale to the same person is matched (NULL when unnamed)
     customer_phone TEXT CHECK (customer_phone IS NULL OR customer_phone ~ '^[0-9]{10,15}$'),
     item TEXT NOT NULL,                               -- what they asked about, in the owner's words
     quoted_ngn NUMERIC(14, 2) CHECK (quoted_ngn IS NULL OR quoted_ngn >= 0),   -- the price the owner gave, if any
     note TEXT,
+    snippet TEXT,                                     -- what the customer actually wrote (a forwarded message), first 300 characters
+    forwarded BOOLEAN NOT NULL DEFAULT FALSE,         -- came in as a forwarded message or a chat screenshot, not told by the owner
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'won', 'lost')),
     source TEXT NOT NULL DEFAULT 'text' CHECK (source IN ('text', 'voice')),
     next_follow_up_on DATE,                           -- the morning a follow-up is due (Lagos date)

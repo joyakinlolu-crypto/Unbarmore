@@ -10,7 +10,7 @@ import { firstName, reminderText } from '../lib/debtReminders.js';
 import { waLink } from '../lib/waLink.js';
 import { openInstalmentsDue, quotesDue, type QuoteDue } from './quotesDue.js';
 import { dueInquiries, inquiryWeek, type InquiryDue, type InquiryWeek } from './inquiry.js';
-import { addDaysYmd, agoText, describeInquiry } from '../lib/inquiry.js';
+import { addDaysYmd, agoText, describeInquiry, labelOf } from '../lib/inquiry.js';
 import type { InstalmentDue } from '../lib/quote.js';
 import { runOutFocus, runOutLine, runOutRisk, WINDOW_DAYS, type RunOut } from '../lib/runOut.js';
 
@@ -126,7 +126,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
 
   const items = [
     ...debts.map(debtLine),
-    ...inq.map((i) => `• ${i.customer_name} asked about ${describeInquiry(i)}, ${agoText(i.created_at, todayYmd())}`),
+    ...inq.map((i) => `• ${labelOf(i)} asked about ${describeInquiry(i)}, ${agoText(i.created_at, todayYmd())}`),
     ...inst.map(instalmentLine),
     ...quotes.map(quoteLine),
     ...quiet.map((c) => `• ${c.name} hasn't bought in ${plural(c.days, 'day')} (spent ${ngn(c.spent)})`),
@@ -141,7 +141,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   if (urgent) focus = `👉 *Start with ${urgent.name}: ${ngn(urgent.amount)}.* A kind message this morning beats chasing later.`;
   else if (debts[0] && debts[0].late === null) focus = `👉 *Start with ${debts[0].name}:* ${ngn(debts[0].amount)} is still waiting. A friendly nudge today.`;
   else if (upcoming) focus = `👉 Get ready: ${upcoming.name}'s ${ngn(upcoming.amount)} is due soon. Remind them early.`;
-  else if (inq[0]) focus = `👉 *Message ${inq[0].customer_name} today.* They asked about the ${inq[0].item} ${agoText(inq[0].created_at, todayYmd())}. A short follow-up wins sales people forget about.`;
+  else if (inq[0]) focus = `👉 *${inq[0].customer_name ? `Message ${inq[0].customer_name} today.* They` : 'Follow up on an inquiry today.* Someone'} asked about the ${inq[0].item} ${agoText(inq[0].created_at, todayYmd())}. A short follow-up wins sales people forget about.`;
   else if (inst[0]) focus = instalmentFocus(inst[0]);
   else if (quotes[0]) focus = quoteFocus(quotes[0]);
   else if (quiet[0]) focus = `👉 *Message ${quiet[0].name} today.* A past customer is the cheapest sale you can make.`;
@@ -155,7 +155,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   const target = urgent ?? (debts[0] && debts[0].late === null ? debts[0] : undefined);
   const link = target ? waLink(target.phone, reminderText({ customer: target.name, amountNgn: target.amount, business: f.businessName, days: target.age })) : null;
   if (target && link) lines.push(`👉 Tap to send ${firstName(target.name)}'s reminder: ${link}`);
-  else if (!target && inq[0]) lines.push(inq[0].link ? `👉 Tap to send ${firstName(inq[0].customer_name)}'s message: ${inq[0].link}` : `💬 _You have no number for ${firstName(inq[0].customer_name)}. You can send:_ "${inq[0].text}"`);
+  else if (!target && inq[0]) lines.push(inq[0].link ? `👉 Tap to send ${firstName(labelOf(inq[0]))}'s message: ${inq[0].link}` : `💬 _${inq[0].customer_name ? `You have no number for ${firstName(inq[0].customer_name)}` : 'No name or number for this one'}. Open that chat and send:_ "${inq[0].text}"`);
   if (f.isMonday && f.inquiryWeek && f.inquiryWeek.opened > 0) {
     const w = f.inquiryWeek;
     lines.push('', `🙋 *Inquiries last week:* ${w.opened} asked, ${w.won} became ${w.won === 1 ? 'a sale' : 'sales'}${w.wonNgn ? ` (${ngn(w.wonNgn)})` : ''}${w.lost ? `, ${w.lost} got no answer${w.lostQuotedNgn ? ` (about ${ngn(w.lostQuotedNgn)})` : ''}` : ''}.`);

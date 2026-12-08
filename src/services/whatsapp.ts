@@ -30,7 +30,10 @@ export interface WaInboundMessage {
     list_reply?: { id: string; title: string };
   };
   button?: { payload: string; text: string }; // quick-reply on a template
-  context?: { id: string };
+  /** `forwarded` / `frequently_forwarded` are set by WhatsApp when the owner forwarded the message from another chat (the original sender is NOT included). */
+  context?: { id?: string; forwarded?: boolean; frequently_forwarded?: boolean };
+  /** A shared contact card: the name and phone number(s) of a person. */
+  contacts?: { name?: { formatted_name?: string; first_name?: string; last_name?: string }; phones?: { phone?: string; wa_id?: string }[] }[];
 }
 
 export interface WaWebhookBody {

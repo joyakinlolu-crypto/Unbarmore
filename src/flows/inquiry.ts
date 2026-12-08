@@ -1,6 +1,8 @@
 import { db, type Actor } from '../db/supabase.js';
 import { alertAdmin } from '../lib/alerts.js';
-import { addDaysYmd, agoText, customerKey, describeInquiry, firstFollowUpOn, isDue, isFinished, matchesName, MAX_OPEN, nextAfterNudge, nudgeText, sameCustomer, type OpenInquiry } from '../lib/inquiry.js';
+import { Redis } from 'ioredis';
+import { env } from '../config/env.js';
+import { addDaysYmd, agoText, customerKey, describeInquiry, firstFollowUpOn, isDue, isFinished, labelOf, matchesName, MAX_OPEN, nextAfterNudge, nudgeText, previewOf, safeSuggestedReply, sameCustomer, type OpenInquiry } from '../lib/inquiry.js';
 import { ngn, watDateKey } from '../lib/money.js';
 import { normalisePhone, waLink } from '../lib/waLink.js';
 import { reply, type Reply } from '../services/whatsapp.js';
@@ -9,20 +11,30 @@ const NOT_READY = 'Inquiries need a quick update on my side. The team has been t
 const missingTable = (e: { code?: string; message?: string } | null | undefined) => !!e && (e.code === '42P01' || e.code === 'PGRST205' || /does not exist|Could not find the table/i.test(e.message ?? ''));
 
 /** What the brain hands over for RECORD_INQUIRY. */
-export interface InquiryInput { customer_name?: string; customer_phone?: string; item?: string; quoted_ngn?: number; note?: string; follow_up_on?: string }
+export interface InquiryInput { customer_name?: string; customer_phone?: string; item?: string; quoted_ngn?: number; note?: string; follow_up_on?: string; customer_message?: string; suggested_reply?: string }
+
+let client: Redis | undefined;
+const redis = () => (client ??= new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2, commandTimeout: 3000 }));
+/** The inquiry the bot just asked "who is this?" about: for 30 minutes a name, a number or a shared contact goes to it. */
+export const NAMING_KEY = (phone: string) => `inqname:${phone}`;
+const NAMING_TTL_S = 30 * 60;
 
 const rowOf = (r: Record<string, unknown>): OpenInquiry => ({
-  id: String(r.id), customer_name: String(r.customer_name), customer_phone: (r.customer_phone as string | null) ?? null, item: String(r.item),
+  id: String(r.id), customer_name: (r.customer_name as string | null) ?? null, snippet: (r.snippet as string | null) ?? null, customer_phone: (r.customer_phone as string | null) ?? null, item: String(r.item),
   quoted_ngn: r.quoted_ngn === null || r.quoted_ngn === undefined ? null : Number(r.quoted_ngn), created_at: String(r.created_at),
   next_follow_up_on: (r.next_follow_up_on as string | null) ?? null, nudges_sent: Number(r.nudges_sent ?? 0),
 });
 
-/** The owner told us someone asked. Saved as open, with the first follow-up day, and said back in one short message (with a way to remove it). */
-export async function recordInquiry(actor: Actor, input: InquiryInput, source: 'text' | 'voice'): Promise<Reply> {
-  const name = (input.customer_name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  const item = (input.item ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  if (name.length < 2 || item.length < 2) {
-    return reply(actor.phone).text('Tell me who asked and what they asked about, like: _Chinedu asked for 3 bags of rice, I told him 30k each_.');
+/**
+ * Someone asked and the owner told us (or forwarded what they wrote). Saved as open, with the first follow-up day. A NAME IS NEVER REQUIRED: if the owner does
+ * not know who it is, the inquiry is kept as "Someone" with what they asked, and the bot asks once, gently, who it is. `forwarded` adds a reply the owner can send.
+ */
+export async function recordInquiry(actor: Actor, input: InquiryInput, source: 'text' | 'voice', opts: { forwarded?: boolean; snippet?: string | null } = {}): Promise<Reply> {
+  const name = (input.customer_name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
+  const snippet = previewOf(opts.snippet ?? input.customer_message ?? '', 300) || null;
+  const item = ((input.item ?? '').replace(/\s+/g, ' ').trim() || previewOf(snippet, 80)).slice(0, 120);
+  if (item.length < 2) {
+    return reply(actor.phone).text('Tell me what they asked about, like: _Chinedu asked for 3 bags of rice, I told him 30k each_. (A name is optional.)');
   }
   const today = watDateKey();
   const { count, error: ce } = await db.from('inquiries').select('id', { count: 'exact', head: true }).eq('business_id', actor.business.id).eq('status', 'open');
@@ -32,22 +44,56 @@ export async function recordInquiry(actor: Actor, input: InquiryInput, source: '
   const phone = input.customer_phone ? normalisePhone(input.customer_phone) : null;
   const when = firstFollowUpOn(today, input.follow_up_on);
   const ins = await db.from('inquiries').insert({
-    business_id: actor.business.id, customer_name: name, customer_key: customerKey(name), customer_phone: phone, item, quoted_ngn: quoted,
-    note: (input.note ?? '').trim().slice(0, 160) || null, source, next_follow_up_on: when,
+    business_id: actor.business.id, customer_name: name, customer_key: name ? customerKey(name) : null, customer_phone: phone, item, quoted_ngn: quoted,
+    note: (input.note ?? '').trim().slice(0, 160) || null, snippet, forwarded: !!opts.forwarded, source, next_follow_up_on: when,
   }).select('id').single();
   if (ins.error) { if (missingTable(ins.error)) return reply(actor.phone).text(NOT_READY); throw new Error(`[inquiry] ${ins.error.message}`); }
+  const id = String(ins.data.id);
   const dayWord = new Date(`${when}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  return reply(actor.phone)
-    .text(`📝 *Noted:* ${name} asked about ${describeInquiry({ item, quoted_ngn: quoted })}.`, `I will remind you to follow up on *${dayWord}*.${phone ? '' : ' (If you have their number, say it and I will keep it.)'}`, 'If they buy, just record the sale and I will close this for you.')
-    .button(`INQX:${String(ins.data.id)}`, '🗑️ Remove');
+  const lines = [`📝 *Saved:* ${name ?? 'someone'} asked about ${describeInquiry({ item, quoted_ngn: quoted })}.`, `I will remind you to follow up on *${dayWord}*.`];
+  if (opts.forwarded) lines.push('', '💬 *You can reply with:*', `“${safeSuggestedReply(input.suggested_reply, snippet, quoted)}”`);
+  if (!name) {
+    await redis().set(NAMING_KEY(actor.phone), id, 'EX', NAMING_TTL_S).catch(() => undefined);
+    lines.push('', '👤 Who is this? *Optional.* Send their name or number, or share their contact. I will keep it with this inquiry.');
+  } else if (!opts.forwarded) lines.push('If they buy, just record the sale and I will close this for you.');
+  return reply(actor.phone).text(...lines).button(`INQX:${id}`, '🗑️ Remove');
 }
+
+/** A name and/or number now arrives for the inquiry the bot asked about (typed, or a shared contact). Only an inquiry with no name yet. */
+export async function nameInquiry(actor: Actor, id: string, who: { name?: string | null; phone?: string | null }): Promise<Reply> {
+  const name = (who.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
+  const phone = who.phone ? normalisePhone(who.phone) : null;
+  if (!name && !phone) return reply(actor.phone).text('I could not read a name or a number there. Send the name, or share their contact.');
+  const patch: Record<string, unknown> = {};
+  if (name) { patch.customer_name = name; patch.customer_key = customerKey(name); }
+  if (phone) patch.customer_phone = phone;
+  const { data, error } = await db.from('inquiries').update(patch).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').select('item').maybeSingle();
+  if (error) return reply(actor.phone).text(missingTable(error) ? NOT_READY : 'I could not save that. Please try again.');
+  await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined);
+  if (!data) return reply(actor.phone).text('That inquiry is already closed.');
+  return reply(actor.phone).text(`👤 Got it${name ? `: *${name}*` : ''}${phone ? ` (…${phone.slice(-4)})` : ''}, kept with their inquiry about ${data.item}.`, phone ? 'The follow-up will come with a tap-to-send link.' : 'If you get their number later, send it and I will add it.');
+}
+
+/** The inquiry the bot is waiting to hear a name for (set a moment ago), or the newest open one without a name from the last 24 hours. */
+export async function inquiryAwaitingName(actor: Actor): Promise<string | null> {
+  try {
+    const keyed = await redis().get(NAMING_KEY(actor.phone));
+    if (keyed) return keyed;
+    const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    const { data } = await db.from('inquiries').select('id').eq('business_id', actor.business.id).eq('status', 'open').is('customer_name', null).gte('created_at', since).order('created_at', { ascending: false }).limit(1);
+    return ((data ?? [])[0] as { id?: string } | undefined)?.id ?? null;
+  } catch { return null; }
+}
+
+/** The only word it is allowed to be waiting for a name is the 30 minutes after the question (the 24-hour fallback is for a shared contact only). */
+export const waitingForNameNow = async (phone: string): Promise<string | null> => redis().get(NAMING_KEY(phone)).catch(() => null);
 
 /** The owner removed one by button. Only their own. */
 export async function removeInquiry(actor: Actor, id: string | undefined): Promise<Reply> {
   if (!id) return reply(actor.phone).text('Thanks! I could not match that.');
   const { data, error } = await db.from('inquiries').update({ status: 'lost', closed_at: new Date().toISOString() }).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').select('customer_name').maybeSingle();
   if (error) return reply(actor.phone).text(missingTable(error) ? NOT_READY : 'I could not remove that. Please try again.');
-  return reply(actor.phone).text(data ? `🗑️ Removed: ${data.customer_name}.` : 'That one is already closed.');
+  return reply(actor.phone).text(data ? `🗑️ Removed: ${data.customer_name ?? 'that inquiry'}.` : 'That one is already closed.');
 }
 
 export async function openInquiries(businessId: string, limit = 12): Promise<OpenInquiry[]> {
@@ -66,7 +112,7 @@ export async function inquiriesReply(actor: Actor, business: string = actor.busi
   if (!list.length) return reply(actor.phone).text(...head, '🙋 *No open inquiries.*', 'When someone asks your price and does not buy, tell me: _Chinedu asked for 3 bags of rice, I told him 30k each_. I will remind you to follow up.');
   const lines = list.map((i) => {
     const link = waLink(i.customer_phone, nudgeText({ customer: i.customer_name, item: i.item, quotedNgn: i.quoted_ngn, nudge: i.nudges_sent >= 1 ? 2 : 1, business }));
-    return `• *${i.customer_name}*: ${describeInquiry(i)}, ${agoText(i.created_at, today)}${link ? `\n   👉 ${link}` : ''}`;
+    return `• *${labelOf(i)}*: ${describeInquiry(i)}, ${agoText(i.created_at, today)}${link ? `\n   👉 ${link}` : i.customer_name ? '' : `\n   _No name or number yet. Open that chat and send:_ "${nudgeText({ customer: null, item: i.item, quotedNgn: i.quoted_ngn, nudge: i.nudges_sent >= 1 ? 2 : 1, business })}"`}`;
   });
   return reply(actor.phone).text(...head, `🙋 *Open inquiries (${list.length})*`, ...lines, '', 'When they buy, record the sale and I close it. Not interested? Say *DROP name*. Bought? Say *WON name*.');
 }
@@ -78,7 +124,7 @@ export async function closeByName(actor: Actor, typed: string, outcome: 'won' | 
   if (!hit.length) return null;
   const { error } = await db.from('inquiries').update({ status: outcome, closed_at: new Date().toISOString() }).in('id', hit.map((i) => i.id)).eq('business_id', actor.business.id).eq('status', 'open');
   if (error) return reply(actor.phone).text('I could not update that. Please try again.');
-  return reply(actor.phone).text(outcome === 'won' ? `🎯 ${hit.map((i) => i.customer_name).join(', ')}: marked as a sale. Well done!` : `👍 ${hit.map((i) => i.customer_name).join(', ')}: closed.`);
+  return reply(actor.phone).text(outcome === 'won' ? `🎯 ${hit.map((i) => labelOf(i)).join(', ')}: marked as a sale. Well done!` : `👍 ${hit.map((i) => labelOf(i)).join(', ')}: closed.`);
 }
 
 /** A sale was confirmed: any open inquiry from the same person becomes won. Returns the names closed (for one line in the confirmation). Never throws. */
@@ -89,10 +135,10 @@ export async function winInquiriesFor(businessId: string, sales: { name: string;
     const list = await openInquiries(businessId, 100);
     const won: string[] = [];
     for (const i of list) {
-      const s = named.find((x) => sameCustomer(i.customer_name, x.name));
+      const s = i.customer_name ? named.find((x) => sameCustomer(i.customer_name!, x.name)) : undefined;      // an inquiry with no name is never closed by a guess
       if (!s) continue;
       const { error } = await db.from('inquiries').update({ status: 'won', closed_at: new Date().toISOString(), won_ngn: Math.round(s.amount) }).eq('id', i.id).eq('business_id', businessId).eq('status', 'open');
-      if (!error) won.push(i.customer_name);
+      if (!error) won.push(i.customer_name!);
     }
     return won;
   } catch { return []; }
