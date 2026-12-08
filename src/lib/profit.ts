@@ -12,26 +12,52 @@ import { ngn } from './money.js';
 export interface ProfitInput {
   revenue_ngn: number; expenses_ngn: number; restock_ngn: number; net_profit_ngn: number;
   cogs_ngn?: number; unpriced_revenue_ngn?: number;
+  /** Money that actually came in (sales paid + old debts paid). Missing only on an old database: then sales count as paid. */
+  cash_in_ngn?: number; debt_collected_ngn?: number;
 }
 export interface ProfitView {
   basis: 'true' | 'cash';
   revenue: number; cogs: number; running: number; stockBought: number; profit: number;
   /** Sales whose cost price we don't know (their profit is not subtracted). */
   unpriced: number; incomplete: boolean;
+  /** MONEY IN HAND. Sold on credit is not money yet, so it never counts as received. */
+  paid: number;       // received for what was sold in this period
+  oldPaid: number;    // old debts paid in this period
+  inHand: number;     // paid + oldPaid = money that actually arrived
+  owed: number;       // sold in this period but not yet paid
+  /** Profit on the part that has been paid for (equals `profit` when nothing is owed). */
+  profitInHand: number;
 }
 
 export function profitView(s: ProfitInput): ProfitView {
   const revenue = Number(s.revenue_ngn), running = Number(s.expenses_ngn), stockBought = Number(s.restock_ngn);
+  const oldPaid = s.cash_in_ngn === undefined ? 0 : Number(s.debt_collected_ngn ?? 0);
+  const paid = s.cash_in_ngn === undefined ? revenue : Math.min(revenue, Math.max(0, Number(s.cash_in_ngn) - oldPaid));
+  const owed = Math.max(0, revenue - paid);
+  const inHand = paid + oldPaid;
   if (s.cogs_ngn === undefined) {
-    return { basis: 'cash', revenue, cogs: 0, running, stockBought, profit: revenue - running - stockBought, unpriced: 0, incomplete: false };
+    const profit = revenue - running - stockBought;
+    return { basis: 'cash', revenue, cogs: 0, running, stockBought, profit, unpriced: 0, incomplete: false, paid, oldPaid, inHand, owed, profitInHand: profit - owed };
   }
   const cogs = Number(s.cogs_ngn), unpriced = Number(s.unpriced_revenue_ngn ?? 0);
-  return { basis: 'true', revenue, cogs, running, stockBought, profit: revenue - cogs - running, unpriced, incomplete: unpriced > 0 };
+  const profit = revenue - cogs - running;
+  // Only the paid share of the goods' cost is matched against money received; running costs are real money out, always counted.
+  const profitInHand = owed === 0 || revenue <= 0 ? profit : Math.round(paid - cogs * (paid / revenue) - running);
+  return { basis: 'true', revenue, cogs, running, stockBought, profit, unpriced, incomplete: unpriced > 0, paid, oldPaid, inHand, owed, profitInHand };
 }
 
 export const profitLabel = (v: ProfitView) => (v.basis === 'true' ? 'Profit' : 'Cash left');
 /** "₦68,000" or "up to ₦68,000" when some cost prices are missing. */
-export const profitPhrase = (v: ProfitView) => `${v.incomplete ? 'up to ' : ''}${ngn(v.profit)}`;
+export const profitPhrase = (v: ProfitView) => `${v.incomplete ? 'up to ' : ''}${ngn(v.owed > 0 ? v.profitInHand : v.profit)}`;
+/** True when part of what was sold has not been paid yet: the headline then shows money received, not sales. */
+export const hasCredit = (v: ProfitView) => v.owed > 0;
+/** "Received ₦500,000 · ₦5,500,000 still owed (sold ₦6,000,000)" or, when everything is paid, "Sales ₦X". */
+export function receivedPhrase(v: ProfitView): string {
+  if (v.owed > 0) return `Received ${ngn(v.inHand)} · ${ngn(v.owed)} still owed (sold ${ngn(v.revenue)})`;
+  return v.oldPaid > 0 ? `Received ${ngn(v.inHand)} (sold ${ngn(v.revenue)})` : `Sales ${ngn(v.revenue)}`;
+}
+/** "Profit" normally; "Profit so far" when some sales are unpaid, because only paid sales are counted. */
+export const profitWord = (v: ProfitView) => (v.basis === 'true' ? (v.owed > 0 ? 'Profit so far' : 'Profit') : 'Cash left');
 
 export function incompleteNote(v: ProfitView): string | null {
   return v.incomplete
@@ -43,8 +69,8 @@ export function incompleteNote(v: ProfitView): string | null {
 export function dayLine(s: ProfitInput): string {
   const v = profitView(s);
   return v.basis === 'true'
-    ? `📊 Today: Sales ${ngn(v.revenue)} · Spent ${ngn(v.running + v.stockBought)} · Profit *${profitPhrase(v)}*`
-    : `📊 Today: Sales ${ngn(v.revenue)} · Spent ${ngn(v.running + v.stockBought)} · Cash left *${ngn(v.profit)}*`;
+    ? `📊 Today: ${receivedPhrase(v)} · Spent ${ngn(v.running + v.stockBought)} · ${profitWord(v)} *${profitPhrase(v)}*`
+    : `📊 Today: ${receivedPhrase(v)} · Spent ${ngn(v.running + v.stockBought)} · Cash left *${ngn(v.profitInHand)}*`;
 }
 
 /** The full breakdown people see when they ask "what's my profit?". */
@@ -53,12 +79,14 @@ export function profitBlock(title: string, s: ProfitInput & { cash_in_ngn?: numb
   const lines = v.basis === 'true'
     ? [
         `*${title}*`,
-        `Sales: ${ngn(v.revenue)}`,
+        `Sold: ${ngn(v.revenue)}`,
+        ...(v.owed > 0 ? [`Money received: ${ngn(v.inHand)}`, `Still owed to you from these sales: ${ngn(v.owed)}`] : []),
         `Money spent: ${ngn(v.running + v.stockBought)}`,
         `   • Running costs (transport, food, fuel, rent…): ${ngn(v.running)}`,
         `   • Stock you bought: ${ngn(v.stockBought)}`,
         `Cost of what you sold: ${ngn(v.cogs)}`,
-        `*Profit: ${profitPhrase(v)}*`,
+        `*${profitWord(v)}: ${profitPhrase(v)}*`,
+        ...(v.owed > 0 ? ['_Only money you have received is counted. The rest is not profit until it is paid._'] : []),
         '_Stock you bought is money out today, but it only becomes a cost when you sell it._',
       ]
     : [
@@ -66,11 +94,11 @@ export function profitBlock(title: string, s: ProfitInput & { cash_in_ngn?: numb
         `Sales: ${ngn(v.revenue)}`,
         `Expenses: ${ngn(v.running)}`,
         `Stock bought: ${ngn(v.stockBought)}`,
-        `*Cash left: ${ngn(v.profit)}*`,
+        `*Cash left: ${ngn(v.profitInHand)}*`,
         '_This is cash left, not profit: cost prices aren\'t set up yet._',
       ];
   if (s.cash_in_ngn !== undefined) {
-    lines.push(`Money received: ${ngn(s.cash_in_ngn)}${s.debt_collected_ngn ? ` (incl. ${ngn(s.debt_collected_ngn)} old debts)` : ''}`);
+    if (!(v.basis === 'true' && v.owed > 0)) lines.push(`Money received: ${ngn(s.cash_in_ngn)}${s.debt_collected_ngn ? ` (incl. ${ngn(s.debt_collected_ngn)} old debts)` : ''}`);
     lines.push(`*Cash left: ${ngn(Number(s.cash_in_ngn) - v.running - v.stockBought)}* _(money received − money spent)_`);
   }
   const note = incompleteNote(v);
