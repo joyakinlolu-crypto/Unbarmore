@@ -491,7 +491,7 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
 
 // ───────── The three first questions: name → what you sell → how you heard. Every one can be skipped; none can trap a person. ─────────
 const ONBOARDING_MAX_AGE_MS = 48 * 3_600_000;
-const hookOf = (p: Record<string, unknown>): Hook => (p.hook === 'flyer' || p.hook === 'debt' || p.hook === 'quiet' ? p.hook : 'generic');
+const hookOf = (p: Record<string, unknown>): Hook => (p.hook === 'flyer' || p.hook === 'debt' || p.hook === 'quiet' || p.hook === 'clarity' ? p.hook : 'generic');
 const kindOf = (p: Record<string, unknown>): Kind | null => (p.kind === 'products' || p.kind === 'services' || p.kind === 'both' ? p.kind : null);
 const aboutOf = (p: Record<string, unknown>): string | null => (typeof p.about === 'string' && p.about ? p.about : null);
 

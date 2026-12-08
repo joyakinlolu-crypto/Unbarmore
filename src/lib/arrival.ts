@@ -7,19 +7,38 @@
 import { extractSource } from './source.js';
 import { TRIAL_DAYS } from '../config/plans.js';
 
-export type Hook = 'flyer' | 'debt' | 'quiet' | 'generic';
+export type Hook = 'flyer' | 'debt' | 'quiet' | 'clarity' | 'generic';
 export interface Arrival { source: string | null; hook: Hook }
+
+/**
+ * A campaign tag can name its first win in plain words: #debt, #status-debt, #fb-flyer, #status-sales ... The tag is ALWAYS saved whole as the channel
+ * (so "status-debt" and "status-sales" are counted separately); these words only choose which first win to hand over. Tags with no such word
+ * (#lcci, #radio, #friend, #status, anything new or misspelled) simply get the one-tap choice. Pure.
+ */
+const TAG_HOOKS: [RegExp, Hook][] = [
+  [/(^|[-_])(debt|debts|debtor|debtors|owe|owed|owing)([-_]|$)/, 'debt'],
+  [/(^|[-_])(flyer|flyers|poster|posters|promo)([-_]|$)/, 'flyer'],
+  [/(^|[-_])(quiet|winback|comeback|followup)([-_]|$)/, 'quiet'],
+  [/(^|[-_])(sales|sale|profit|clarity|numbers)([-_]|$)/, 'clarity'],
+];
+export function hookFromTag(tag: string | null): Hook {
+  if (!tag) return 'generic';
+  for (const [re, hook] of TAG_HOOKS) if (re.test(tag.toLowerCase())) return hook;
+  return 'generic';
+}
 
 export function parseArrival(text: string): Arrival {
   const t = text.trim();
   // The radio host says "type RADIO": no hashtag, but it must still be counted as the radio channel.
   const source = extractSource(t) ?? (/^radio[\s.!]*$/i.test(t) ? 'radio' : /^lcci(?:\s+(?:event|member|members|expo))?[\s.!]*$/i.test(t) ? 'lcci' : null);
   const plain = t.replace(/#[a-z0-9_-]+/gi, ' ').toLowerCase();
-  const hook: Hook =
-    /\bflyer|\bposter\b/.test(plain) || source === 'fb-flyer' ? 'flyer'
-    : /\bdebt|\bowe[sd]?\b|\bwho owes/.test(plain) || source === 'fb-debt' ? 'debt'
-    : /\bquiet\b|\bwin ?back\b|\bcome back\b/.test(plain) || source === 'fb-quiet' ? 'quiet'
+  // What the person WROTE decides first (as before); then the words in the campaign tag; otherwise the one-tap choice.
+  const fromText: Hook =
+    /\bflyer|\bposter\b/.test(plain) ? 'flyer'
+    : /\bdebt|\bowe[sd]?\b|\bwho owes/.test(plain) ? 'debt'
+    : /\bquiet\b|\bwin ?back\b|\bcome back\b/.test(plain) ? 'quiet'
     : 'generic';
+  const hook: Hook = fromText !== 'generic' ? fromText : hookFromTag(source);
   return { source, hook };
 }
 
@@ -61,8 +80,9 @@ export const aboutQuestion = (name: string | null): string[] => [
 /** Last onboarding step: ONE first win, matched to the link they came from (or to what they said they sell). Pure. */
 export function firstWinLines(hook: Hook, name: string | null, about: string | null, kind: 'products' | 'services' | 'both' | null = null): string[] {
   const hi = `🎉 You're all set${name ? `, *${name}*` : ''}!${about ? ` I'll help your *${about}* business make more and lose less.` : ''}`;
-  if (hook === 'debt') return [hi, '', '💸 *Let\'s get your debts on the record, now.* Send a voice note or type who owes you:', '_Femi owes me 14k, Kalu 28k, Mama Tunde 9k_', '', 'Then say *CHASE* and I write a polite reminder for each one, ready to send.'];
-  if (hook === 'quiet') return [hi, '', '📞 *Let\'s bring quiet customers back, now.* Send me 3 customers who stopped buying, with their numbers:', '_add my customers: Femi 08031234567, Kalu 08051234567, Ada 08091234567_', '', 'Then say *WIN BACK* and I write a come-back message for each one. You tap send.'];
+  if (hook === 'debt') return [hi, '', '💸 *Let\'s get your debts on the record, now.* Send a voice note or type who owes you:', '_Femi owes me 14k, Kalu 28k, Mama Tunde 9k_', '', 'Then say *CHASE* and I write a polite reminder for each one. You review it and press send.', '', 'No debts to record right now? Just tell me your last sale instead, like _Sold 2 lace 40k_.'];
+  if (hook === 'quiet') return [hi, '', '📞 *Let\'s bring quiet customers back, now.* Send me 3 customers who stopped buying, with their numbers:', '_add my customers: Femi 08031234567, Kalu 08051234567, Ada 08091234567_', '', 'Then say *WIN BACK* and I write a come-back message for each one. You tap send.', '', 'Not ready with names? Just tell me your last sale instead, like _Sold 2 lace 40k_.'];
   if (hook === 'flyer') return [hi, '', '🖼️ *Your first flyer, in about 30 seconds.* Send ONE product photo with this as the caption:', '_flyer Ankara gown 15k_', '', 'Got a debt on your mind instead? Just tell me: _Femi owes me 14k_.'];
+  if (hook === 'clarity') return [hi, '', '📊 *Let\'s see what you really made, in about a minute.* Tell me your last sale, like ' + (kind === 'services' ? '_Did braids for Ada 15k_.' : '_Sold 2 lace 40k_.'), '', 'Then tell me what it cost you, like _lace costs me 25k_, and I will show your profit.', '', 'Someone owes you instead? Just say it: _Femi owes me 14k_.'];
   return [hi, '', '*What do you forget most in your business?* Pick one and I\'ll start helping you remember it. Not sure? Just tell me your last sale, like ' + (kind === 'products' ? '_Sold 2 lace 40k_.' : kind === 'services' ? '_Did braids for Ada 15k_.' : '_Sold 2 lace 40k_ or _Did braids for Ada 15k_.')];
 }
