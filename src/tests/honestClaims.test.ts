@@ -17,7 +17,7 @@ import { eveningLines, type EveningFacts } from '../lib/evening.js';
 import { composeRenewal } from '../lib/renewal.js';
 import { planCard } from '../lib/planCard.js';
 import { videoWatermark } from '../lib/watermark.js';
-import { reportText, type WeeklyReport } from '../flows/reports.js';
+import { reportTemplateParams, reportText, statementHeadline, weeklyPushBody, type WeeklyReport } from '../flows/reports.js';
 import { yesterdayLine } from '../flows/morning.js';
 import { profitStatus, profitView } from '../lib/profit.js';
 
@@ -68,6 +68,27 @@ describe('weekly CEO report', () => {
     expect(t).toContain('Debt payments recorded: ₦184,000');
     expect(t).toContain('Estimated margin protected by your price updates: ₦16,000');
     expect(t).not.toContain('₦200,000');
+  });
+});
+
+describe('the out-of-window report template and the statement caption never carry an unsupported profit', () => {
+  const b = { name: 'Bareeju Farms' } as never;
+  const r = (o: Partial<WeeklyReport>): WeeklyReport => ({ revenue: 1_000_000, expenses: 0, restock: 0, netProfit: 600_000, cogs: 400_000, unpriced: 0, trueProfit: true, cashIn: 1_000_000, debtCollected: 0, expenseByCategory: [], anomalies: [], debtors: [], deadStock: [], topProducts: [], valueRecovered: 0, periodLabel: 'w', ...o } as WeeklyReport);
+  it('template slot: words when costs are missing, "up to" for a small gap, the number when exact', () => {
+    expect(reportTemplateParams(b, r({ unpriced: 500_000 }))[2]).toBe('not yet (add your goods costs)');
+    expect(reportTemplateParams(b, r({ unpriced: 50_000 }))[2]).toMatch(/^up to /);
+    expect(reportTemplateParams(b, r({}))[2]).not.toMatch(/up to|not yet/);
+  });
+  it('weekly app notification: no profit number when costs are missing', () => {
+    expect(weeklyPushBody(r({ unpriced: 500_000 }))).toMatch(/Add what your goods cost/);
+    expect(weeklyPushBody(r({ unpriced: 500_000 }))).not.toMatch(/Profit/);
+    expect(weeklyPushBody(r({ unpriced: 50_000 }))).toMatch(/^Profit up to /);
+    expect(weeklyPushBody(r({}))).toMatch(/^Profit ₦600,000/);
+  });
+  it('statement caption: the same three cases', () => {
+    expect(statementHeadline(r({ unpriced: 500_000 }))).toMatch(/can't calculate your actual profit yet/i);
+    expect(statementHeadline(r({ unpriced: 50_000 }))).toMatch(/up to .*some cost prices are missing/);
+    expect(statementHeadline(r({}))).toMatch(/^Profit ₦600,000\.$/);
   });
 });
 

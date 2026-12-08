@@ -70,6 +70,22 @@ export async function buildWeeklyReport(b: Business): Promise<WeeklyReport> {
 }
 
 /** Body text for the in-window (free) version of the CEO report. */
+/** The one-line headline that goes with the statement PDF. Never a profit figure when costs are missing. */
+export function statementHeadline(r: WeeklyReport): string {
+  const pv = viewOf(r);
+  if (!r.trueProfit) return `Cash left ${ngn(r.netProfit)}.`;
+  if (profitStatus(pv) === 'unknown') return `${MISSING_COSTS_SENTENCE.replace(/_/g, '')}`;
+  return `${profitWord(pv)} ${profitStatus(pv) === 'partial' ? 'up to ' : ''}${ngn(r.netProfit)}${profitStatus(pv) === 'partial' ? ' (some cost prices are missing)' : ''}.`;
+}
+
+/** The app notification that goes with the weekly report. No profit figure when costs are missing. */
+export function weeklyPushBody(r: WeeklyReport): string {
+  const pv = viewOf(r);
+  if (!r.trueProfit) return `Cash left ${ngn(r.netProfit)} · sales ${ngn(r.revenue)}`;
+  if (profitStatus(pv) === 'unknown') return `Add what your goods cost to see your profit · sales ${ngn(r.revenue)}`;
+  return `Profit ${profitStatus(pv) === 'partial' ? 'up to ' : ''}${ngn(r.netProfit)} · sales ${ngn(r.revenue)}`;
+}
+
 const viewOf = (r: WeeklyReport) => profitView({ revenue_ngn: r.revenue, expenses_ngn: r.expenses, restock_ngn: r.restock, net_profit_ngn: r.netProfit, cash_in_ngn: r.cashIn, debt_collected_ngn: r.debtCollected, ...(r.trueProfit ? { cogs_ngn: r.cogs, unpriced_revenue_ngn: r.unpriced } : {}) });
 
 export function reportText(b: Business, r: WeeklyReport): string[] {
@@ -95,10 +111,12 @@ export function reportText(b: Business, r: WeeklyReport): string[] {
 /** Template body params for unbarmore_weekly_ceo_report (approve in Meta with exactly 5 variables). */
 export function reportTemplateParams(b: Business, r: WeeklyReport): string[] {
   const owed = r.debtors.reduce((s, d) => s + d.amount, 0);
+  const pv = viewOf(r);
   return [
     b.name,
     ngnShort(r.revenue),
-    ngnShort(r.netProfit),
+    // The approved template has one slot for profit. When costs are missing it carries words, never a number we cannot support.
+    r.trueProfit && profitStatus(pv) === 'unknown' ? 'not yet (add your goods costs)' : `${r.trueProfit && profitStatus(pv) === 'partial' ? 'up to ' : ''}${ngnShort(r.netProfit)}`,
     owed > 0 ? `${ngnShort(owed)} (${r.debtors.length} customers)` : '₦0',
     r.anomalies[0] ? `${r.anomalies[0].category} up ${Math.round(r.anomalies[0].changePct)}%` : 'none',
   ];
@@ -173,7 +191,7 @@ export async function statementReply(actor: Actor): Promise<Reply> {
     const path = await uploadFile('pdf-receipts', `${actor.business.id}/statements/${name}`, pdf, 'application/pdf');
     return reply(actor.phone)
       .document(await signedUrl('pdf-receipts', path), name)
-      .text(`📄 Income & Expense Statement, ${r.periodLabel}. ${r.trueProfit ? 'Profit' : 'Cash left'} ${ngn(r.netProfit)}${r.unpriced > 0 ? ' (up to: some cost prices are missing)' : ''}.`, 'Good for loan applications & your accountant.');
+      .text(`📄 Income & Expense Statement, ${r.periodLabel}. ${statementHeadline(r)}`, 'Good for loan applications & your accountant.');
   } catch (e) {
     await refundUnlessLedgered(() => refundQuota(actor.business.id, 'pdf_receipts_used_this_month')).catch(() => undefined);
     throw e;

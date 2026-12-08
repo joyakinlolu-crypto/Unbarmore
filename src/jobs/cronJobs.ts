@@ -32,7 +32,7 @@ import { splitFromString } from '../lib/setAside.js';
 import { eveningPromptLine } from '../lib/inquiry.js';
 import { eveningLines } from '../lib/evening.js';
 import { periodRange } from '../flows/insights.js';
-import { buildWeeklyReport, reportTemplateParams, reportText } from '../flows/reports.js';
+import { buildWeeklyReport, reportTemplateParams, reportText, weeklyPushBody } from '../flows/reports.js';
 
 const TZ = 'Africa/Lagos';
 
@@ -268,7 +268,7 @@ async function sendCeoReport(biz: Business): Promise<void> {
     await sendTemplate(biz.owner_phone, env.WHATSAPP_CEO_TEMPLATE, reportTemplateParams(biz, rep), [], token);
   }
   // Also ping the app (free). A failure here must never undo or repeat the WhatsApp send above.
-  await sendPushToBusiness(biz.id, { title: `${biz.name}: your weekly report is ready`, body: `${rep.trueProfit ? 'Profit' : 'Cash left'} ${rep.unpriced > 0 ? 'up to ' : ''}${ngn(rep.netProfit)} · sales ${ngn(rep.revenue)}`, url: '/dashboard', tag: 'weekly' }).catch(() => 0);
+  await sendPushToBusiness(biz.id, { title: `${biz.name}: your weekly report is ready`, body: weeklyPushBody(rep), url: '/dashboard', tag: 'weekly' }).catch(() => 0);
 }
 
 export function startCronWorker() {

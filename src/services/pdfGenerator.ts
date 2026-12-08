@@ -286,13 +286,14 @@ export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
 
     // KPI tiles
     const real = s.trueProfit !== false && s.cogs !== undefined;
+    const owedAmt = Math.max(0, s.revenue - Math.max(0, s.cashIn - s.debtCollected));   // sold on credit and not paid yet: profit is counted on the paid part only
     // More than 10% of sales without a cost price: NO profit figure (same rule as every message). Say what is missing.
     const unknownProfit = real && (s.unpriced ?? 0) > 0 && !(s.revenue > 0 && (s.unpriced ?? 0) / s.revenue <= MAX_UNPRICED_SHARE);
     const tiles: [string, string, string][] = real
       ? [
           ['Sales', ngn(s.revenue), BRAND.ink],
           unknownProfit ? ['Running costs', ngn(s.expenses), BRAND.ink] : ['Cost of goods + running costs', ngn((s.cogs ?? 0) + s.expenses), BRAND.ink],
-          unknownProfit ? ['Profit', 'Not yet', BRAND.muted] : [(s.unpriced ?? 0) > 0 ? 'Profit (up to)' : 'Net Profit', ngn(s.netProfit), s.netProfit >= 0 ? BRAND.green : BRAND.red],
+          unknownProfit ? ['Profit', 'Not yet', BRAND.muted] : [(s.unpriced ?? 0) > 0 ? 'Profit (up to)' : owedAmt > 0 ? 'Profit so far' : 'Net Profit', ngn(s.netProfit), s.netProfit >= 0 ? BRAND.green : BRAND.red],
         ]
       : [
           ['Revenue', ngn(s.revenue), BRAND.ink],
