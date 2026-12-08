@@ -41,6 +41,7 @@ export const ALL_CAPABILITIES = [
   // allowed to staff only while the owner switch is on
   'record_expense', 'record_restock',
   // owner only: absent from STAFF_ALLOWED, so refused to staff
+  'record_inquiry',  // price inquiries are the owner's own pipeline (names and phone numbers of prospects)
   'export_records',  // the owner's whole record as a file: customer phone numbers, costs and profit, so the owner only
   'backdate_entries',  // putting entries on an earlier day (a catch-up): the owner only, so a staff member cannot move a sale out of the day it happened
   'view_business_totals', 'view_cost_prices', 'view_profit', 'view_cash', 'view_expenses', 'view_top_products', 'view_top_customers', 'view_debtors', 'chase_debtors', 'set_promise_date', 'record_debts', 'customer_balance', 'view_customers', 'view_lapsed_customers', 'customer_outreach', 'update_customer', 'record_clients', 'view_statement', 'view_day_summary', 'cash_count', 'view_invoices', 'invoice_mark_paid', 'invoice_extend', 'invoice_cancel', 'set_products', 'accept_margin_shield', 'confirm_record_action', 'view_wallet', 'view_subscription', 'buy_credits', 'business_settings', 'manage_staff', 'staff_expense_setting', 'open_dashboard', 'request_data_deletion', 'remake_video', 'view_setup_checklist',
@@ -78,7 +79,7 @@ export function queryCapability(q: { kind: string; customer_name?: string | null
 type Intent = BrainResult['intent'];
 /** Intents whose permission does not depend on a sub-type. LOG_TRANSACTION and QUERY_BUSINESS are decided per line / per question type below. */
 const INTENT_CAPABILITY: Partial<Record<Intent, Capability>> = {
-  RECORD_DEBTS: 'record_debts', SET_PRODUCTS: 'set_products', UPDATE_CUSTOMER: 'update_customer', RECORD_CLIENTS: 'record_clients',
+  RECORD_DEBTS: 'record_debts', RECORD_INQUIRY: 'record_inquiry', SET_PRODUCTS: 'set_products', UPDATE_CUSTOMER: 'update_customer', RECORD_CLIENTS: 'record_clients',
   CUSTOMER_OUTREACH: 'customer_outreach', VERIFY_BANK_ALERT: 'check_transfer_screenshot', DRAFT_SALES_REPLY: 'draft_sales_reply',
   CREATE_VIDEO_SCRIPT: 'make_video', CHASE_DEBTS: 'chase_debtors', CREATE_QUOTE: 'create_invoice', SAVE_LOGO: 'business_settings',
   UNDO_LAST: 'undo_own_entry', CORRECT_LAST: 'use_help', NOT_SUPPORTED: 'use_help', BUSINESS_ADVICE: 'general_advice', ACKNOWLEDGE: 'use_help',
@@ -96,7 +97,7 @@ export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { tra
 /** Buttons: the part of the id before the first ":". An id not listed here needs 'unknown_button', which staff never have (true default-deny). */
 const BUTTON_CAPABILITY: Record<string, Capability> = {
   TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXP: 'record_sale', TXB: 'record_sale', TXA: 'record_sale', TXD: 'backdate_entries', TXU: 'undo_own_entry', RCPT: 'make_receipt',
-  QRY: 'view_business_totals', HELP: 'use_help', MSK: 'use_help', LOGHOW: 'use_help', VRES: 'make_video', VFIX: 'make_video', VREAL: 'make_video', STF: 'view_subscription', BTN_DEADSTOCK_PROMO: 'make_video',
+  QRY: 'view_business_totals', HELP: 'use_help', MSK: 'use_help', LOGHOW: 'use_help', VRES: 'make_video', VFIX: 'make_video', VREAL: 'make_video', STF: 'view_subscription', INQX: 'record_inquiry', BTN_DEADSTOCK_PROMO: 'make_video',
   ACTOK: 'confirm_record_action', ACTNO: 'confirm_record_action', ACTUNDO: 'confirm_record_action',
   LOGO: 'business_settings', LOGOC: 'business_settings', THEME: 'business_settings', ONB_SKIP: 'business_settings', ONB_NSKIP: 'business_settings', ONB_ASKIP: 'business_settings', ONB_KIND: 'business_settings', ONB_SRC: 'business_settings', REFY: 'business_settings',
   PAIN_OWE: 'business_settings', PAIN_STOCK: 'business_settings', PAIN_FOLLOW: 'business_settings', PAIN_PROFIT: 'business_settings', PAIN_START: 'business_settings',

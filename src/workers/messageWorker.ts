@@ -27,6 +27,7 @@ import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../servi
 import { pendingPayout } from '../services/payouts.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
 import { looksLikePersonName } from '../lib/personName.js';
+import { closeByName, inquiriesReply, recordInquiry, removeInquiry } from '../flows/inquiry.js';
 import { answerStaffQuestion, staffInfoReply } from '../flows/staffQuestion.js';
 import { voiceCommand } from '../lib/voiceCommand.js';
 import { isPaidTier, planCard } from '../lib/planCard.js';
@@ -871,6 +872,10 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
       const card = planCard((await getBusiness(c.actor.business.id)) ?? c.actor.business, true);
       return reply(c.actor.phone).text(...(card.length ? card : ['Thanks! If you just paid, your plan switches on within a minute. Send *MY PLAN* to check.']));
     } }),
+  defineRoute({ id: 'inquiries', match: (c) => ['INQUIRIES', 'MY INQUIRIES', 'INQUIRY', 'LEADS', 'MY LEADS'].includes(c.upper), capability: 'record_inquiry', run: (c) => inquiriesReply(c.actor) }),
+  // WON Chinedu / DROP Chinedu: only when an open inquiry has that name, so "won 5 dollars" still goes to the AI.
+  defineRoute({ id: 'inquiry-won', match: (c) => c.t.match(/^won\s+(.{2,40})$/i), capability: 'record_inquiry', run: (c, m) => closeByName(c.actor, m[1]!, 'won') }),
+  defineRoute({ id: 'inquiry-drop', match: (c) => c.t.match(/^drop\s+(.{2,40})$/i), capability: 'record_inquiry', run: (c, m) => closeByName(c.actor, m[1]!, 'lost') }),
   defineRoute({ id: 'staff-info', match: (c) => ['STAFF', 'MY STAFF'].includes(c.upper), capability: 'view_subscription', run: (c) => staffInfoReply(c.actor) }),
   defineRoute({ id: 'my-plan', match: (c) => ['MY PLAN', 'MYPLAN', 'PLAN'].includes(c.upper), capability: 'view_subscription',
     run: async (c) => {
@@ -971,7 +976,7 @@ function helpMenu(actor: Actor): Reply {
     '📄 Say "invoice for Mama Tunde, 2 lace 50k each" for a branded invoice · INVOICES · INV-014 PAID · MY ACCOUNT (bank details) · MY ADDRESS (shown on receipts and invoices)',
     '🖼️ FLYER — send a photo with "flyer Ankara gown 15k" for a ready poster · MAKE LOGO — a free logo',
     '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me what is in your drawer and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
-    'Commands: UNDO · CHASE · BALANCE Mama Tunde · PROMO · STATEMENT · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · REFER · PLANS · RC 1234567',
+    'Commands: INQUIRIES (people who asked your price) · UNDO · CHASE · BALANCE Mama Tunde · PROMO · STATEMENT · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · REFER · PLANS · RC 1234567',
   );
 }
 
@@ -1087,6 +1092,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       return helpTopicReply(actor, a);
     case 'VRES': return recordVideoResult(actor, a, b2);
     case 'STF': return answerStaffQuestion(actor, a);
+    case 'INQX': return removeInquiry(actor, a);
     case 'VFIX': return askVideoFix(actor);
     case 'VREAL': return remakeWithRealPhotos(actor);
     case 'MSA': return acceptMarginShield(actor, a!, Number(b2));
@@ -1225,6 +1231,7 @@ async function runBrain(
       return reply(actor.phone).text('✅ *That looks like your logo, so I saved it.* It now appears on your receipts, invoices and statements.', 'It was a product photo? Say *LOGO REMOVE*, then send the photo again with a caption like _Ankara gown 15k_.');
     }
     case 'CREATE_QUOTE': return brain.quote ? createQuote(actor, brain.quote) : reply(actor.phone).text('Tell me the customer, the items and prices, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k, valid 3 days_');
+    case 'RECORD_INQUIRY': return recordInquiry(actor, brain.inquiry ?? {}, input.audio ? 'voice' : 'text');
     case 'RECORD_DEBTS': return proposeDebts(actor, redis, brain.debts);
     case 'SET_PRODUCTS': return proposeProducts(actor, redis, brain.products);
     case 'UPDATE_CUSTOMER': return saveCustomerPhone(actor, brain.customer_update?.name ?? '', brain.customer_update?.phone ?? '');

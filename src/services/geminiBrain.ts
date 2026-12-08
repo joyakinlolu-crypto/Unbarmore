@@ -53,7 +53,7 @@ export const NOT_SUPPORTED_KINDS = ['I_OWE_SUPPLIER', 'OPENING_CASH', 'BANK_BALA
 
 export const BrainSchema = z.object({
   intent: z.enum([
-    'LOG_TRANSACTION', 'RECORD_DEBTS', 'SET_PRODUCTS', 'UPDATE_CUSTOMER', 'RECORD_CLIENTS', 'CUSTOMER_OUTREACH', 'VERIFY_BANK_ALERT', 'DRAFT_SALES_REPLY', 'CREATE_VIDEO_SCRIPT',
+    'LOG_TRANSACTION', 'RECORD_DEBTS', 'SET_PRODUCTS', 'UPDATE_CUSTOMER', 'RECORD_CLIENTS', 'RECORD_INQUIRY', 'CUSTOMER_OUTREACH', 'VERIFY_BANK_ALERT', 'DRAFT_SALES_REPLY', 'CREATE_VIDEO_SCRIPT',
     'QUERY_BUSINESS', 'CHASE_DEBTS', 'CREATE_QUOTE', 'SAVE_LOGO', 'UNDO_LAST', 'CORRECT_LAST', 'NOT_SUPPORTED', 'BUSINESS_ADVICE', 'ACKNOWLEDGE', 'HELP', 'OFF_TOPIC',
   ]),
   language: z.enum(['english', 'pidgin', 'yoruba', 'hausa', 'igbo']).describe('Language the user spoke/wrote in. Reply in the same register.'),
@@ -73,6 +73,14 @@ export const BrainSchema = z.object({
   })).optional().describe('SET_PRODUCTS: opening stock counts and price/cost changes. Nothing here is a sale or a purchase.'),
   customer_update: z.object({ name: z.string(), phone: z.string() }).optional().describe('UPDATE_CUSTOMER: a customer\'s phone number.'),
   clients: z.array(z.object({ name: z.string(), phone: z.string().optional() })).optional().describe('RECORD_CLIENTS: customers to add to the owner\'s client list, with a phone number if given.'),
+  inquiry: z.object({
+    customer_name: z.string().describe('Who asked. The name as the owner said it.'),
+    customer_phone: z.string().max(30).optional().describe('Their phone number exactly as given, if the owner said it.'),
+    item: z.string().describe('What they asked about, in the owner\'s words ("3 bags of rice", "ankara gown size 14"). Keep quantity and detail.'),
+    quoted_ngn: Naira.optional().describe('The price the owner told them, if the owner said it. For "30k each" for 3 bags give the TOTAL (90000) only if the owner said a total; otherwise the unit price is fine: keep it as the single number the owner said.'),
+    note: z.string().max(160).optional().describe('Anything else worth remembering ("will decide Friday", "wants delivery").'),
+    follow_up_on: z.string().optional().describe('YYYY-MM-DD, only if the owner said when the person will decide or when to ask again ("he will tell me Friday", "call her next week"). Work it out from today\'s date. Omit otherwise.'),
+  }).optional().describe('RECORD_INQUIRY: a person who ASKED (a price, availability, a quote) and has NOT bought or paid yet.'),
   outreach: z.enum(['winback', 'thank_top']).optional().describe('CUSTOMER_OUTREACH: winback = customers who stopped buying; thank_top = best customers.'),
   not_supported: z.enum(NOT_SUPPORTED_KINDS).optional().describe('NOT_SUPPORTED: which unsupported thing was asked.'),
   clarification_needed: z.string().optional().describe('One short question if something critical is missing (e.g. who owes a balance). Omit otherwise.'),
@@ -237,6 +245,7 @@ Classify the message into exactly one intent and fill ONLY that intent's field:
 - RECORD_DEBTS → "debts". The owner TELLS you money customers owed them BEFORE today or outside any sale now: "3 people owe me money", "Femi owe me 14k from last month", a typed or spoken list of names with amounts, "Mama Tunde dey owe me 20k". These are statements to RECORD, not questions. Include due_date / owing_since only if said.
   If they say people owe them but give no names or amounts ("3 persons own me money before now"), still use RECORD_DEBTS with an empty debts list: the system will ask for the names and amounts.
 - SET_PRODUCTS → "products". The owner states stock they already HAVE ("I have 50 lace, I bought at 15k") or changes the price or cost of ONE item/yard/piece ("update price of lace to 20k", "lace now costs me 17k each", "lace cost price is 3k per yard"). Only when it is clearly per item or names the product with a per-item cost. A lump sum for goods ("the goods cost me 15,550") is a RESTOCK under LOG_TRANSACTION, not this. Never a sale, never an expense.
+- RECORD_INQUIRY → "inquiry". The owner TELLS you that a person asked about something and has NOT bought or paid: "Chinedu asked for 3 bags of rice, I told him 30k each", "Mama Ngozi was asking about the lace, she will decide Friday", "somebody called Bode wan know price of the gown", "two people asked about delivery today". It is a lead to follow up, NOT a sale. If any money was received or the owner says they sold it, it is LOG_TRANSACTION, never RECORD_INQUIRY. If the owner asks YOU what to reply to a customer's message it is DRAFT_SALES_REPLY. Do not invent a price or a name: if no person is named, set clarification_needed to ask who asked.
 - UPDATE_CUSTOMER → "customer_update". A customer's phone number to save ("Femi's number is 08031234567").
 - RECORD_CLIENTS → "clients". The owner gives a list of CUSTOMERS to remember, with or without phone numbers ("add my customers: Femi 08031234567, Kalu", "save these clients"). Not debts, not sales.
 - CUSTOMER_OUTREACH → "outreach". They want messages to bring customers back or thank them: "customers wey don stop to buy, write message for them" (winback), "message customers who haven't bought", "thank my best customers" (thank_top).
