@@ -29,6 +29,7 @@ import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, se
 import { looksLikePersonName, looksLikeShortName } from '../lib/personName.js';
 import { closeByName, inquiriesReply, nameInquiry, recordInquiry, removeInquiry, waitingForNameNow } from '../flows/inquiry.js';
 import { askIsInquiry, contactCardReply, forwardButton, isForwarded } from '../flows/forwardInquiry.js';
+import { askFeedback, feedbackButton, saveFeedbackText } from '../flows/feedback.js';
 import { answerStaffQuestion, staffInfoReply } from '../flows/staffQuestion.js';
 import { voiceCommand } from '../lib/voiceCommand.js';
 import { isPaidTier, planCard } from '../lib/planCard.js';
@@ -370,6 +371,14 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     if (stateful) return stateful;
   }
 
+  if (msg.type === 'audio' && msg.audio && session.current_state === 'AWAITING_FEEDBACK') {
+    // They are answering "what would make it better?" by voice: write it down for the team, word for word.
+    let said = '';
+    try { said = await transcribeVoice(await downloadMedia(msg.audio.id)); } catch { said = ''; }
+    if (said.trim()) return saveFeedbackText(actor, said, String(session.pending_payload.stage ?? 'free'), true);
+    return reply(phone).text('Sorry, I could not hear that clearly. Please say it again, or type it. (Say *cancel* to skip.)');
+  }
+
   if (msg.type === 'audio' && msg.audio && session.current_state.startsWith('ONBOARDING_')) {
     // A voice note answering a setup question: listen, then treat the words exactly like a typed answer.
     let said = '';
@@ -684,6 +693,12 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
       if (parseDateSpec(text).kind === 'invalid' && looksLikeLedgerEntry(text.slice(0, 300))) { await setSession(actor.phone, 'IDLE', {}); return null; }
       return changeDateFromText(actor, text, typeof p.batch_id === 'string' ? p.batch_id : null);
     }
+    case 'AWAITING_FEEDBACK': {
+      // Waiting for what they want to tell us. A plain "cancel" leaves it; a sale typed meanwhile is a sale, not feedback.
+      if (/^(?:cancel|skip|stop|no|nevermind|never mind)$/i.test(text.trim())) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text('👍 OK. Send *FEEDBACK* any time you want to tell us something.'); }
+      if (looksLikeLedgerEntry(text)) { await setSession(actor.phone, 'IDLE', {}); return null; }
+      return saveFeedbackText(actor, text, String(p.stage ?? 'free'));
+    }
     case 'AWAITING_BUYER': {
       // Waiting for a buyer's name. If what came is not a name but plainly a new sale or expense, drop the question and log it as usual.
       if (parseBuyerSpec(text).kind === 'invalid' && looksLikeLedgerEntry(text) && !/^(?:cancel|stop|no|skip)$/i.test(text.trim())) { await setSession(actor.phone, 'IDLE', {}); return null; }
@@ -895,6 +910,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   // WON Chinedu / DROP Chinedu: only when an open inquiry has that name, so "won 5 dollars" still goes to the AI.
   defineRoute({ id: 'inquiry-won', match: (c) => c.t.match(/^won\s+(.{2,40})$/i), capability: 'record_inquiry', run: (c, m) => closeByName(c.actor, m[1]!, 'won') }),
   defineRoute({ id: 'inquiry-drop', match: (c) => c.t.match(/^drop\s+(.{2,40})$/i), capability: 'record_inquiry', run: (c, m) => closeByName(c.actor, m[1]!, 'lost') }),
+  defineRoute({ id: 'feedback', match: (c) => c.t.match(/^feedback(?:\s+(.{3,800}))?$/i), capability: 'view_subscription', run: (c, m) => (m[1] ? saveFeedbackText(c.actor, m[1], 'free') : askFeedback(c.actor)) }),
   defineRoute({ id: 'staff-info', match: (c) => ['STAFF', 'MY STAFF'].includes(c.upper), capability: 'view_subscription', run: (c) => staffInfoReply(c.actor) }),
   defineRoute({ id: 'my-plan', match: (c) => ['MY PLAN', 'MYPLAN', 'PLAN'].includes(c.upper), capability: 'view_subscription',
     run: async (c) => {
@@ -1113,6 +1129,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'STF': return answerStaffQuestion(actor, a);
     case 'INQX': return removeInquiry(actor, a);
     case 'FWD': return forwardButton(actor, a, b2);
+    case 'FBK': return feedbackButton(actor, a, b2);
     case 'VFIX': return askVideoFix(actor);
     case 'VREAL': return remakeWithRealPhotos(actor);
     case 'MSA': return acceptMarginShield(actor, a!, Number(b2));

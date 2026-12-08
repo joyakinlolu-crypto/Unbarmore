@@ -77,6 +77,23 @@ export async function alertAdmin(kind: AlertKind, title: string, detail = '', op
   }
 }
 
+/**
+ * A plain message to the platform owner (feedback, notes): no cooldown, no hourly cap, not scrubbed (a person wrote it). Sent at once while the owner's
+ * 24-hour window is open, otherwise held and delivered with the missed alerts the next time the owner messages the bot. Never throws.
+ */
+export async function messageAdmin(text: string): Promise<'sent' | 'queued' | 'no_admin'> {
+  try {
+    const to = alertTarget();
+    if (!to) return 'no_admin';
+    if (await isInServiceWindow(to)) {
+      try { await reply(to).text(text).send(); return 'sent'; } catch { /* fall through and hold it */ }
+    }
+    const r = redis();
+    await r.lpush(MISSED_KEY, text).then(() => r.ltrim(MISSED_KEY, 0, 49)).then(() => r.expire(MISSED_KEY, 7 * 86400));
+    return 'queued';
+  } catch { return 'queued'; }
+}
+
 /** Alerts that could not be sent because the 24h window was closed. Returns them oldest-first and clears the queue. */
 export async function takeMissedAlerts(): Promise<string[]> {
   try {
