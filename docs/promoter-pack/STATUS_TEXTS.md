@@ -19,7 +19,7 @@ Free for 14 days, no card: [link]
 ## 3. 9 PM
 It is 9 PM. Did you make money today? Or are you guessing?
 
-Say your sales on WhatsApp. Unbarmore writes them down, chases who owes you, and tells you what you really made.
+Say your sales on WhatsApp. Unbarmore writes them down, prepares reminders for the people who owe you, and shows what came in and what is still owed.
 
 [link]
 

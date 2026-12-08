@@ -12,8 +12,8 @@ import { waLink } from '../lib/waLink.js';
 import { weeklyStatementPdf } from '../services/pdfGenerator.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { loadLogo } from './branding.js';
-import { incompleteNote, profitPhrase, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
-import { moneyBack, moneyBackLine, type MoneyBack } from './moneyBack.js';
+import { incompleteNote, MISSING_COSTS_SENTENCE, profitPhrase, profitStatus, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
+import { MARGIN_ESTIMATE_LABEL, moneyBack, moneyBackLine, type MoneyBack } from './moneyBack.js';
 import { daysSince, periodRange } from './insights.js';
 import { startClearanceVideo } from './video.js';
 
@@ -27,7 +27,7 @@ export interface WeeklyReport {
   deadStock: { id: string; name: string; qty: number; days: number }[];
   topProducts: { name: string; qty: number; revenue: number }[];
   valueRecovered: number;
-  /** All-time debt collected + margin protected; undefined only in hand-built test fixtures. */
+  /** All-time debt payments recorded, and (separately) estimated margin protected; undefined only in hand-built test fixtures. */
   moneyBack?: MoneyBack;
   periodLabel: string;
   /** "This is based on 5 of 6 days with records…": see lib/completeness.ts. */
@@ -77,16 +77,18 @@ export function reportText(b: Business, r: WeeklyReport): string[] {
   const owed = r.debtors.reduce((s, d) => s + d.amount, 0);
   return [
     `📈 *${b.name} — Weekly CEO Report*`,
-    r.trueProfit
+    r.trueProfit && profitStatus(pv) !== 'unknown'
       ? `${receivedPhrase(pv)} · Cost of goods ${ngn(r.cogs)} · Running costs ${ngn(r.expenses)}`
-      : `${receivedPhrase(pv)} · Costs ${ngn(r.expenses + r.restock)}`,
-    `*${r.trueProfit ? profitWord(pv) : 'Cash left'}: ${profitPhrase(pv)}*`,
+      : r.trueProfit
+        ? `${receivedPhrase(pv)} · Running costs ${ngn(r.expenses)}`
+        : `${receivedPhrase(pv)} · Costs ${ngn(r.expenses + r.restock)}`,
+    r.trueProfit ? (profitStatus(pv) === 'unknown' ? `*${MISSING_COSTS_SENTENCE}*` : `*${profitWord(pv)}: ${profitPhrase(pv)}*`) : `*Cash left: ${profitPhrase(pv)}*`,
     r.completeness ?? '',
     r.trueProfit && r.restock > 0 ? `_Stock bought this week: ${ngn(r.restock)} (on your shelf, not a cost)_` : '',
     ...r.anomalies.slice(0, 2).map((a) => `⚠️ ${a.category} up ${Math.round(a.changePct)}% (${ngn(a.amount)})`),
     owed > 0 ? `💳 ${r.debtors.length} customer${r.debtors.length > 1 ? 's' : ''} owe you ${ngn(owed)}` : '💳 Nobody owes you 🎉',
     r.deadStock[0] ? `🧊 ${r.deadStock[0].name}: no sale in ${r.deadStock[0].days} days` : '',
-    (r.moneyBack ? moneyBackLine(r.moneyBack) : null) ?? (r.valueRecovered > 0 ? `🛡️ Profit protected by Unbarmore: ${ngn(r.valueRecovered)}` : ''),
+    (r.moneyBack ? moneyBackLine(r.moneyBack) : null) ?? (r.valueRecovered > 0 ? `🛡️ ${MARGIN_ESTIMATE_LABEL}: ${ngn(r.valueRecovered)} (an estimate, not cash)` : ''),
   ].concat(r.trueProfit && r.unpriced > 0 ? ['', incompleteNote(profitView({ revenue_ngn: r.revenue, expenses_ngn: r.expenses, restock_ngn: r.restock, net_profit_ngn: r.netProfit, cogs_ngn: r.cogs, unpriced_revenue_ngn: r.unpriced }))!] : []).filter((l, i, a) => l !== '' || (i > 0 && a[i - 1] !== '' && i < a.length - 1));
 }
 
@@ -126,7 +128,7 @@ export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'englis
     const msg = reminderText({ customer: d.name, amountNgn: d.outstanding_debt_ngn, business: actor.business.name, days, lang });
     const link = waLink(d.phone_number, msg);
     const when = d.debt_due_date ? ` · promised ${promiseLabel(String(d.debt_due_date).slice(0, 10))}` : '';
-    const asked = d.last_reminder_sent_at ? ` · reminded ${daysSince(d.last_reminder_sent_at) === 0 ? 'today' : `${daysSince(d.last_reminder_sent_at)}d ago`}` : '';
+    const asked = d.last_reminder_sent_at ? ` · reminder prepared ${daysSince(d.last_reminder_sent_at) === 0 ? 'today' : `${daysSince(d.last_reminder_sent_at)}d ago`}` : '';
     const block = ['', `*${d.name}* · ${ngn(d.outstanding_debt_ngn)}${days >= 1 ? ` · ${days}d` : ''}${when}${asked}`, link ? `👉 ${link}` : `${msg}\n_(no number saved: copy this)_`].join('\n');
     if (used + block.length > CHASE_BUDGET && lines.length) break;
     lines.push(block); used += block.length; sent.push(d.id);

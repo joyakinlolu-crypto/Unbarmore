@@ -46,9 +46,34 @@ export function profitView(s: ProfitInput): ProfitView {
   return { basis: 'true', revenue, cogs, running, stockBought, profit, unpriced, incomplete: unpriced > 0, paid, oldPaid, inHand, owed, profitInHand };
 }
 
+/**
+ * WHEN MAY WE SHOW A PROFIT FIGURE? One rule, used by every message, report and screen.
+ *  - 'exact'   : every sale has a cost price                          → show the profit.
+ *  - 'partial' : a few sales (10% of sales or less) have no cost price → show it as "up to ₦X" and say some costs are missing.
+ *  - 'unknown' : more than 10% of sales have no cost price             → show NO profit figure. Say costs are missing and what to send.
+ * `basis: 'cash'` (old database) is never called profit at all: it is "cash left".
+ */
+export const MAX_UNPRICED_SHARE = 0.1;
+export type ProfitStatus = 'exact' | 'partial' | 'unknown' | 'cash';
+export function profitStatus(v: ProfitView): ProfitStatus {
+  if (v.basis === 'cash') return 'cash';
+  if (v.unpriced <= 0) return 'exact';
+  return v.revenue > 0 && v.unpriced / v.revenue <= MAX_UNPRICED_SHARE ? 'partial' : 'unknown';
+}
+/** The sentence shown instead of a profit figure when costs are missing. Tells the owner exactly what to do. */
+export const MISSING_COSTS_SENTENCE = "I can't calculate your actual profit yet. Please add the cost price of the goods you sell, like _lace costs me 15k_.";
+/** The same, shorter, for one-line summaries. */
+export const MISSING_COSTS_SHORT = "Profit: can't calculate yet. Add what your goods cost, like _lace costs me 15k_.";
+
 export const profitLabel = (v: ProfitView) => (v.basis === 'true' ? 'Profit' : 'Cash left');
 /** "₦68,000" or "up to ₦68,000" when some cost prices are missing. */
 export const profitPhrase = (v: ProfitView) => `${v.incomplete ? 'up to ' : ''}${ngn(v.owed > 0 ? v.profitInHand : v.profit)}`;
+/** "Profit ₦X" / "Profit so far up to ₦X" / the missing-costs sentence: the profit part of a one-line summary. */
+export function profitSegment(v: ProfitView): string {
+  const s = profitStatus(v);
+  if (s === 'unknown') return MISSING_COSTS_SHORT;
+  return `${profitWord(v)} ${profitPhrase(v)}`;
+}
 /** True when part of what was sold has not been paid yet: the headline then shows money received, not sales. */
 export const hasCredit = (v: ProfitView) => v.owed > 0;
 /** "Received ₦500,000 · ₦5,500,000 still owed (sold ₦6,000,000)" or, when everything is paid, "Sales ₦X". */
@@ -60,7 +85,7 @@ export function receivedPhrase(v: ProfitView): string {
 export const profitWord = (v: ProfitView) => (v.basis === 'true' ? (v.owed > 0 ? 'Profit so far' : 'Profit') : 'Cash left');
 
 export function incompleteNote(v: ProfitView): string | null {
-  return v.incomplete
+  return v.incomplete && profitStatus(v) !== 'unknown'
     ? `⚠️ ${ngn(v.unpriced)} of your sales have no cost price yet, so your real profit is lower. Tell me what each item costs you, like _lace costs me 15k_.`
     : null;
 }
@@ -68,6 +93,7 @@ export function incompleteNote(v: ProfitView): string | null {
 /** One line for confirmations and the 9 PM check-in. */
 export function dayLine(s: ProfitInput): string {
   const v = profitView(s);
+  if (profitStatus(v) === 'unknown') return `📊 Today: ${receivedPhrase(v)} · Spent ${ngn(v.running + v.stockBought)}\n${MISSING_COSTS_SHORT}`;
   return v.basis === 'true'
     ? `📊 Today: ${receivedPhrase(v)} · Spent ${ngn(v.running + v.stockBought)} · ${profitWord(v)} *${profitPhrase(v)}*`
     : `📊 Today: ${receivedPhrase(v)} · Spent ${ngn(v.running + v.stockBought)} · Cash left *${ngn(v.profitInHand)}*`;
@@ -76,7 +102,20 @@ export function dayLine(s: ProfitInput): string {
 /** The full breakdown people see when they ask "what's my profit?". */
 export function profitBlock(title: string, s: ProfitInput & { cash_in_ngn?: number; debt_collected_ngn?: number }): string[] {
   const v = profitView(s);
-  const lines = v.basis === 'true'
+  const unknown = profitStatus(v) === 'unknown';
+  const lines = unknown
+    ? [
+        `*${title}*`,
+        `Sold: ${ngn(v.revenue)}`,
+        ...(v.owed > 0 ? [`Money received: ${ngn(v.inHand)}`, `Still owed to you from these sales: ${ngn(v.owed)}`] : []),
+        `Money spent: ${ngn(v.running + v.stockBought)}`,
+        `   • Running costs (transport, food, fuel, rent…): ${ngn(v.running)}`,
+        `   • Stock you bought: ${ngn(v.stockBought)}`,
+        '',
+        `*${MISSING_COSTS_SENTENCE}*`,
+        `_${ngn(v.unpriced)} of your ${ngn(v.revenue)} sold has no cost price yet._`,
+      ]
+    : v.basis === 'true'
     ? [
         `*${title}*`,
         `Sold: ${ngn(v.revenue)}`,

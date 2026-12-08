@@ -801,7 +801,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     if (!link) return paymentsSoonReply(actor.phone);
     return reply(actor.phone).text(
       `Tap to pay *${ngn(link.amountNgn)}*${link.walletApplied ? ` (${ngn(link.walletApplied)} wallet applied)` : ''} for Starter — card, transfer or USSD:`,
-      link.url, '', `Unlimited CFO chat + ${PLANS.starter_5k.videos_used_this_month} videos + voice notes + fake-alert checks. Activates the moment payment lands. ✅`,
+      link.url, '', `Unlimited CFO chat + ${PLANS.starter_5k.videos_used_this_month} videos + voice notes + suspicious-screenshot checks. Activates the moment payment lands. ✅`,
     );
   } }),
   defineRoute({ id: 'support', match: (c) => c.upper === 'SUPPORT', capability: 'use_help', run: (c) => supportReply(c.actor.phone) }),
@@ -1001,7 +1001,7 @@ function helpMenu(actor: Actor): Reply {
     '',
     '🎙️ Voice/text a sale, expense or restock',
     '📸 3–5 product photos → sales video',
-    '🧾 Transfer screenshot → fake-alert check',
+    '🧾 Transfer screenshot → suspicious-screenshot check',
     '❓ Ask: "who owes me?", "profit this week"',
     '💬 Paste a customer\'s "too cost" → closing replies',
     '👥 MY CLIENTS · WIN BACK (customers who stopped buying) · LOGO (your receipt logo) · BUY VIDEOS (3 more videos, no watermark, ₦1,500) · MY NUMBER (the number shown on your videos) · RENAME BUSINESS (change your business name)',
@@ -1067,7 +1067,7 @@ function plansMenu(actor: Actor): Reply {
       ...(staffFirst ? ['👥 You told me you have staff: *Growth* reports every sale they record to you.', ''] : []),
       ...(staffFirst ? [...growthBlock, '', ...starterBlock] : [...starterBlock, '', ...growthBlock]),
       '',
-      '💡 One recovered debt of ₦20,000 pays for two months.',
+      '💡 If one customer pays a ₦20,000 debt, that covers two months.',
       ...(trying ? [`🎟️ *Want to test it first?* Pick *Test: 3 videos* (${ngn(VIDEO_CREDIT_PACKS.BUYV3.ngn)}) in the list: no watermark, no plan.`] : []),
       Number(b.referral_wallet_ngn) > 0 ? `🎁 Your ${ngn(b.referral_wallet_ngn)} wallet is applied automatically.` : '',
       !paymentsLive() ? '\n_Online payment opens very soon — pick a plan and we\'ll sort it with you._' : '',

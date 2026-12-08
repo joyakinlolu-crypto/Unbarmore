@@ -25,7 +25,7 @@ export function videoLimitReply(actor: Actor, why: LimitReason | 'ask'): Reply {
   // A free shop that has used its videos hears the plan first (that is the upgrade moment), then the pay-per-video option.
   if (trial && why === 'allowance') lines.push('', `⭐ *Starter, ${ngn(PRICES_NGN.starter_5k.monthly)}/month:* ${PLANS.starter_5k.videos_used_this_month} full HD videos, unlimited flyers, unlimited sales and debt logging, voice notes.`, `*Growth, ${ngn(PRICES_NGN.growth_15k.monthly)}/month:* ${PLANS.growth_15k.videos_used_this_month} videos with no watermark, 10 staff numbers, Google Sheets.`);
   lines.push('', trial && why === 'allowance' ? `Or test it: *${packsLine}*, no watermark. Pay once, no plan.` : `Get *${packsLine}*, no watermark. Pay once, no plan.`, credits > 0 ? `🎟️ You have ${credits} video credit${credits > 1 ? 's' : ''} left.` : '');
-  if (trial && why === 'daily') lines.push('', `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) includes ${PLANS.starter_5k.videos_used_this_month} videos a month plus voice notes and fake-alert checks.`);
+  if (trial && why === 'daily') lines.push('', `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) includes ${PLANS.starter_5k.videos_used_this_month} videos a month plus voice notes and suspicious-screenshot checks.`);
   const r = reply(actor.phone).text(...lines)
     .button('BUYV3', VIDEO_CREDIT_PACKS.BUYV3.label);
   if (trial && why !== 'ask') r.button('PLANS', '⭐ See plans');

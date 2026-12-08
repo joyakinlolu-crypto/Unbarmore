@@ -1,6 +1,6 @@
 import { debtors, ledgerSummary, type Business } from '../db/supabase.js';
 import { ngn } from '../lib/money.js';
-import { profitPhrase, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
+import { profitSegment, profitStatus, profitView, receivedPhrase } from '../lib/profit.js';
 import type { PushPayload } from '../services/push.js';
 import { daysSince, periodRange } from './insights.js';
 
@@ -17,7 +17,7 @@ export async function buildDailyPush(biz: Business): Promise<PushPayload> {
 
   if (s.tx_count > 0) {
     const v = profitView(s);
-    const bits = [receivedPhrase(v), v.basis === 'true' ? `Costs ${ngn(v.cogs + v.running)}` : `Spent ${ngn(v.running + v.stockBought)}`, `${profitWord(v)} ${profitPhrase(v)}`];
+    const bits = [receivedPhrase(v), v.basis === 'true' && profitStatus(v) !== 'unknown' ? `Costs ${ngn(v.cogs + v.running)}` : `Spent ${ngn(v.running + v.stockBought)}`, profitSegment(v)];
     if (s.debt_collected_ngn > 0) bits.unshift(`🎉 ${ngn(s.debt_collected_ngn)} collected`);
     if (owed > 0) bits.push(`${ngn(owed)} still owed to you`);
     return { ...base, title: `${biz.name}: today in numbers`, body: bits.join(' · ') };

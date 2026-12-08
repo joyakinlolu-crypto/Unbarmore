@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import { ngn } from '../lib/money.js';
+import { MAX_UNPRICED_SHARE } from '../lib/profit.js';
 
 // Bundled DejaVu: built-in PDF fonts (Helvetica) have no ₦ glyph.
 const FONT_DIR = path.resolve('assets/fonts');
@@ -285,16 +286,18 @@ export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
 
     // KPI tiles
     const real = s.trueProfit !== false && s.cogs !== undefined;
-    const tiles: [string, number, string][] = real
+    // More than 10% of sales without a cost price: NO profit figure (same rule as every message). Say what is missing.
+    const unknownProfit = real && (s.unpriced ?? 0) > 0 && !(s.revenue > 0 && (s.unpriced ?? 0) / s.revenue <= MAX_UNPRICED_SHARE);
+    const tiles: [string, string, string][] = real
       ? [
-          ['Sales', s.revenue, BRAND.ink],
-          ['Cost of goods + running costs', (s.cogs ?? 0) + s.expenses, BRAND.ink],
-          [(s.unpriced ?? 0) > 0 ? 'Profit (up to)' : 'Net Profit', s.netProfit, s.netProfit >= 0 ? BRAND.green : BRAND.red],
+          ['Sales', ngn(s.revenue), BRAND.ink],
+          unknownProfit ? ['Running costs', ngn(s.expenses), BRAND.ink] : ['Cost of goods + running costs', ngn((s.cogs ?? 0) + s.expenses), BRAND.ink],
+          unknownProfit ? ['Profit', 'Not yet', BRAND.muted] : [(s.unpriced ?? 0) > 0 ? 'Profit (up to)' : 'Net Profit', ngn(s.netProfit), s.netProfit >= 0 ? BRAND.green : BRAND.red],
         ]
       : [
-          ['Revenue', s.revenue, BRAND.ink],
-          ['Expenses + Stock', s.expenses + s.restock, BRAND.ink],
-          ['Cash left (not profit)', s.netProfit, s.netProfit >= 0 ? BRAND.green : BRAND.red],
+          ['Revenue', ngn(s.revenue), BRAND.ink],
+          ['Expenses + Stock', ngn(s.expenses + s.restock), BRAND.ink],
+          ['Cash left (not profit)', ngn(s.netProfit), s.netProfit >= 0 ? BRAND.green : BRAND.red],
         ];
     const tw = (w - 16) / 3;
     const ty = doc.y;
@@ -302,12 +305,14 @@ export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
       const tx = x + i * (tw + 8);
       doc.roundedRect(tx, ty, tw, 56, 6).fillColor('#F6F8F7').fill();
       doc.font('reg').fontSize(8).fillColor(BRAND.muted).text(label.toUpperCase(), tx + 10, ty + 10, { width: tw - 20 });
-      doc.font('bold').fontSize(16).fillColor(color).text(ngn(v), tx + 10, ty + 26, { width: tw - 20 });
+      doc.font('bold').fontSize(16).fillColor(color).text(v, tx + 10, ty + 26, { width: tw - 20 });
     });
     doc.y = ty + 66;
     doc.x = x;
     doc.font('reg').fontSize(8).fillColor(BRAND.muted).text(
-      real
+      unknownProfit
+        ? `I can't calculate your actual profit yet. Please add the cost price of the goods you sell. ${ngn(s.unpriced ?? 0)} of the ${ngn(s.revenue)} sold has no cost price yet.`
+        : real
         ? `Profit = sales − cost of the goods sold − running costs. Stock bought this period (${ngn(s.restock)}) is stock on the shelf, not a cost.${(s.unpriced ?? 0) > 0 ? ` ${ngn(s.unpriced ?? 0)} of sales have no cost price yet, so the real profit is lower.` : ''}`
         : 'Cash left = sales − expenses − stock bought. Cost prices are not set up yet, so this is not true profit.',
       x, doc.y, { width: w },
@@ -328,8 +333,8 @@ export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
 
     section('Cash movement');
     line('Cash & transfers received', ngn(s.cashIn));
-    line('…of which old debts collected', ngn(s.debtCollected));
-    if (s.valueRecovered > 0) line('Margin protected by Inflation Shield (all-time)', ngn(s.valueRecovered), BRAND.green);
+    line('…of which old debts paid (as recorded)', ngn(s.debtCollected));
+    if (s.valueRecovered > 0) line('Estimated margin protected by price updates (all-time, an estimate, not cash)', ngn(s.valueRecovered), BRAND.green);
 
     if (s.expenseByCategory.length) {
       section('Expenses by category');

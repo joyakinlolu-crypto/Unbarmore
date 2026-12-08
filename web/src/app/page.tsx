@@ -7,10 +7,10 @@ import { firstMessage, SITE_PRICES as P } from '@/lib/pricing';
 import { botNumber } from '@/lib/whatsapp';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Unbarmore: stop losing money you have already earned' },
-  description: 'Send a voice note on WhatsApp. Unbarmore records the sale, chases the people who owe you, remembers every customer who asked, and turns your photos into sales videos. 14 days free, no card, no app.',
+  title: { absolute: 'Unbarmore: keep more of the money your business makes' },
+  description: 'Send a voice note on WhatsApp. Unbarmore records the sale, writes reminders for the people who owe you (you review and send), remembers every customer who asked, and turns your photos into sales videos. 14 days free, no card, no app.',
   robots: { index: true, follow: true },
-  openGraph: { title: 'Unbarmore: know if you really made money today', description: 'Sales, debts, profit and sales videos for your shop, all inside WhatsApp.', type: 'website' },
+  openGraph: { title: 'Unbarmore: keep more of the money your business makes', description: 'Know what you received, who owes you and who to follow up. Sales videos and flyers too, all inside WhatsApp.', type: 'website' },
 };
 export const dynamic = 'force-dynamic';
 
@@ -21,10 +21,10 @@ const STEPS = [
 ];
 const FEATURES = [
   { e: '🎙️', t: 'Record sales by voice', d: 'Speak in English, Pidgin, Yoruba, Hausa or Igbo. Every sale, expense and part-payment is written down for you.' },
-  { e: '💬', t: 'Get paid what you are owed', d: 'See who owes you, and send a polite reminder in one tap. One recovered debt often pays for the month.' },
+  { e: '💬', t: 'Get paid what you are owed', d: 'See who owes you. Unbarmore writes a polite reminder for each person. You review it and press send. One debt paid can cover the month.' },
   { e: '🎬', t: 'Sales videos from photos', d: 'Send product photos, get a short video with voiceover, your price and your number. Post it to your Status.' },
-  { e: '📊', t: 'Know your real profit', d: 'A Sunday report and a 9 PM check: what came in, what went out, what you really made.' },
-  { e: '🛡️', t: 'Catch fake transfer alerts', d: 'Send the bank alert screenshot before you hand over the goods.' },
+  { e: '📊', t: 'Know what you really made', d: 'A Sunday report and a 9 PM check: what came in, what went out. Tell it what your goods cost and it shows your profit.' },
+  { e: '🛡️', t: 'Spot suspicious transfer screenshots', d: 'Send the bank alert screenshot before you hand over the goods. Unbarmore flags what looks suspicious or was already used. It cannot confirm the money arrived, so always check your bank app.' },
   { e: '🎯', t: 'No customer slips away', d: 'Someone says “let me think” or “how much?” Forward their message to Unbarmore. It remembers, reminds you to follow up, and tells you when they buy.' },
   { e: '🧾', t: 'Professional invoices in seconds', d: 'Say it, get a branded PDF with your logo, payment plan and due dates. Forward it to your customer. Receipts too.' },
 ];
@@ -61,8 +61,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
 
       <section className="py-8 text-center">
         <p className="mx-auto w-fit rounded-full bg-mist px-3 py-1 text-xs font-semibold text-royal">For shops, services and small businesses in Nigeria</p>
-        <h1 className="mt-4 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">Stop losing money you have already earned.</h1>
-        <p className="mx-auto mt-4 max-w-xl text-lg text-slate-600">Send a voice note on WhatsApp. Unbarmore writes down the sale, chases the people who owe you, and turns your photos into sales videos. <b className="text-ink">First record in about a minute. No app to download.</b></p>
+        <h1 className="mt-4 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">Keep more of the money your business makes.</h1>
+        <p className="mx-auto mt-4 max-w-xl text-lg text-slate-600">Know what you really made. Keep track of who owes you. Follow up with customers before opportunities disappear. Just send a voice note on WhatsApp. <b className="text-ink">First record in about a minute. No app to download.</b></p>
         <div className="mt-6 flex flex-col items-center gap-2">
           <a href={go} className={cta}>💬 Start free on WhatsApp</a>
           <p className="text-sm text-slate-500">{P.trialDays} days free · no card · nothing to cancel</p>
@@ -83,7 +83,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
           <p>Who owes you? How much did you really sell? Did you spend more than you made? You scroll through a hundred chats and… you guess.</p>
           <p>Somewhere in those chats is <b className="text-ink">money you already earned</b> that nobody is following up, because asking feels awkward and you are tired. And the product you meant to advertise? Another week without a post.</p>
           <p>That is not a customer problem. Your customers are fine. It is that your sales, your debts and your follow-ups live <b className="text-ink">in your head and in your chats</b>.</p>
-          <p className="rounded-2xl bg-mist p-4 font-semibold text-ink">Unbarmore is for that exact night. You say it. We write it down, remind the people who owe you, and keep your adverts going. You get your evening back.</p>
+          <p className="rounded-2xl bg-mist p-4 font-semibold text-ink">Unbarmore is for that exact night. You say it. We write it down, prepare reminders for the people who owe you, and help you make adverts. You get your evening back.</p>
         </div>
       </section>
 
@@ -104,10 +104,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
           <div className="rounded-2xl border-2 border-profit p-5">
             <b className="text-profit">With Unbarmore</b>
             <ul className="mt-2 space-y-2 text-sm text-slate-700">
-              <li>✅ Say the sale, it is recorded. You see real profit.</li>
+              <li>✅ Say the sale, it is recorded. Add what it cost you and you see your profit.</li>
               <li>✅ A polite reminder is written for you, ready to send.</li>
               <li>✅ Send photos, get a sales video with voice and price.</li>
-              <li>✅ Quiet customers are spotted so you can bring them back.</li>
+              <li>✅ Customers who stopped buying are listed so you can bring them back.</li>
               <li>✅ Every “how much?” is remembered and followed up.</li>
               <li>✅ A branded invoice with a payment plan, in one voice note.</li>
             </ul>
@@ -138,7 +138,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         <div className="mt-4 w-fit max-w-full rounded-2xl rounded-tl-sm border border-slate-200 bg-white p-3 text-sm shadow-sm">
           <b>☀️ Yesterday</b><br />Received ₦500,000 · ₦5,500,000 still owed (sold ₦6,000,000)<br />Profit so far ₦166,667
         </div>
-        <p className="mt-3 text-slate-600">What is owed is shown as owed, and chased. It becomes profit only when it is paid.</p>
+        <p className="mt-3 text-slate-600">What is owed is shown as owed, with a reminder ready for you to send. It becomes profit only when it is paid.</p>
       </section>
 
       <section className="pb-6">
@@ -238,14 +238,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
           <ul className="mt-3 space-y-2 text-slate-700">
             <li>🆓 {P.trialDays} days free. We do not ask for a card.</li>
             <li>🔓 When it ends, you are never locked out. You keep a smaller free plan and your records stay yours.</li>
-            <li>🧾 Pay only if it is helping: one recovered debt often covers a month.</li>
+            <li>🧾 Pay only if it is helping: one debt paid can cover a month.</li>
             <li>💬 Stuck? Send HELP in the same chat and pick your problem.</li>
           </ul>
         </div>
       </section>
 
       <section className="my-10 rounded-3xl bg-mist p-6 text-center">
-        <h2 className="text-2xl font-extrabold">Tonight, know your real numbers.</h2>
+        <h2 className="text-2xl font-extrabold">Tonight, know what came in.</h2>
         <p className="mt-1 text-slate-600">Tap, say hi, send one voice note. That is the whole setup.</p>
         <div className="mt-4"><a href={go} className={cta}>💬 Start free on WhatsApp</a></div>
       </section>

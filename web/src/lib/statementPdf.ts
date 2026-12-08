@@ -2,6 +2,7 @@ import 'server-only';
 import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import { ngn } from './format';
+import { profitStatusOf } from './profit';
 
 export interface MonthlyStatement {
   businessName: string; rcNumber: string | null; monthLabel: string;
@@ -53,7 +54,13 @@ export function monthlyStatementPdf(s: MonthlyStatement): Promise<Buffer> {
       row('Sales (revenue)', ngn(s.revenue));
       row('Money received', ngn(s.cashIn));
     }
-    if (s.cogs !== undefined) {
+    if (s.cogs !== undefined && profitStatusOf('true', s.revenue, s.unpriced ?? 0) === 'unknown') {
+      // More than 10% of sales have no cost price: NO profit figure. Say what is missing and what to do.
+      row('Operating expenses (rent, fuel, staff…)', ngn(s.expenses));
+      row('Memo: stock purchases (on the shelf, not a cost)', ngn(s.restock));
+      doc.font('b').fontSize(10).fillColor('#B45309').text("Profit: I can't calculate your actual profit yet.", x);
+      doc.font('r').fontSize(9).fillColor('#B45309').text(`Please add the cost price of the goods you sell. ${ngn(s.unpriced ?? 0)} of the ${ngn(s.revenue)} sold has no cost price recorded.`, x); doc.moveDown(0.4);
+    } else if (s.cogs !== undefined) {
       // Profit counts only the paid share of the goods' cost; running costs are real money out.
       const cogsPaid = s.revenue > 0 ? s.cogs * (paidSales / s.revenue) : s.cogs;
       const profit = credit ? Math.round(paidSales - cogsPaid - s.expenses) : s.netProfit;

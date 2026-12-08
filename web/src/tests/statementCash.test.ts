@@ -30,3 +30,16 @@ describe.skipIf(!hasPdftotext)('the PDF statement counts money received', () => 
     expect(t).not.toMatch(/still owed/);
   });
 });
+
+describe.skipIf(!hasPdftotext)('the PDF statement shows NO profit when costs are missing', () => {
+  it('more than 10% of sales without a cost price: the sentence, no profit figure', async () => {
+    const t = await textOf({ unpriced: 3_000_000 });
+    expect(t).toMatch(/can't calculate your actual profit yet/i);
+    expect(t).toMatch(/add the cost price of the goods you sell/i);
+    expect(t).not.toMatch(/Net profit|Profit so far|Gross profit/);
+  });
+  it('a small gap (10% or less) keeps "at most" and the warning', async () => {
+    const t = await textOf({ cashIn: 6_000_000, unpriced: 500_000 });
+    expect(t).toMatch(/Net profit \(at most\)/);
+  });
+});

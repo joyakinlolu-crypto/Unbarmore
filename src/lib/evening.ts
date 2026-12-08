@@ -5,6 +5,7 @@
  * Pure: facts in, lines out.
  */
 import { ngn } from './money.js';
+import { MISSING_COSTS_SENTENCE } from './profit.js';
 import { computeSetAside, splitToString, type Split } from './setAside.js';
 
 export interface EveningFacts {
@@ -20,6 +21,8 @@ export interface EveningFacts {
   profit: number | null;
   /** True profit is at most `profit` because some goods have no cost price. */
   costsMissing: boolean;
+  /** A few sales have no cost price (10% or less): the profit shown is "up to", and nothing is suggested to put aside from it. */
+  profitIsUpperBound?: boolean;
   /** 'true' = cost-based profit; 'cash' = old database without costs: show "cash left" instead. */
   basis: 'true' | 'cash';
   split: Split;
@@ -49,17 +52,17 @@ export function eveningLines(f: EveningFacts): string[] {
   if (f.basis === 'cash') {
     out.push(`📈 Cash left today: *${ngn(f.sold - f.spent)}*`);
   } else if (f.costsMissing || f.profit === null) {
-    out.push('📈 Profit: I cannot work it out yet.', 'Tell me what the goods cost you, like _lace costs me 15k_, and I will show your real profit.');
+    out.push(`📈 ${MISSING_COSTS_SENTENCE}`);
   } else {
-    out.push(`📈 Profit on today's sales: *${ngn(f.profit)}*`);
+    out.push(`📈 Profit on today's sales: *${f.profitIsUpperBound ? 'up to ' : ''}${ngn(f.profit)}*`);
     if (owed > 0) out.push(`_Only ${ngn(fromToday)} of today's sales has come in. You get the rest of the profit when they pay._`);
   }
 
   // Put-aside: only from money that is really in hand.
-  if (f.basis === 'true' && !f.costsMissing && f.profit !== null && owed === 0 && fromToday >= f.profit) {
+  if (f.basis === 'true' && !f.costsMissing && !f.profitIsUpperBound && f.profit !== null && owed === 0 && fromToday >= f.profit) {
     const a = computeSetAside(f.profit, f.split);
     if (a) out.push('', `💼 *Before you sleep, put aside from today's ${ngn(f.profit)} profit:*`, `• Restock: *${ngn(a.restock)}*`, `• Rent and tax: *${ngn(a.reserve)}*`, `• You: *${ngn(a.pay)}*`, `_To change this: SET ASIDE ${splitToString(f.split)}. A saving habit, not tax advice._`);
-  } else if (f.basis === 'true' && !f.costsMissing && f.profit !== null && f.profit > 0 && owed > 0) {
+  } else if (f.basis === 'true' && !f.costsMissing && !f.profitIsUpperBound && f.profit !== null && f.profit > 0 && owed > 0) {
     out.push('', '💼 Put money aside when the rest is paid, so you only save money you really have.');
   }
 

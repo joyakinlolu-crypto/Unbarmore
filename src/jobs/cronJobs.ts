@@ -27,7 +27,7 @@ import { pendingLines, pendingSummary, type PendingSummary } from '../flows/pend
 import { appNudgeFor, appNudgeText, appUsage, composeMorning, customersAddedBetween, doneLine, gatherMorning, productsUpdatedBetween, tomorrowLine } from '../flows/morning.js';
 import { remindersOff } from '../flows/reminders.js';
 import { runRenewalReminders } from '../flows/renewal.js';
-import { profitView } from '../lib/profit.js';
+import { profitStatus, profitView } from '../lib/profit.js';
 import { splitFromString } from '../lib/setAside.js';
 import { eveningPromptLine } from '../lib/inquiry.js';
 import { eveningLines } from '../lib/evening.js';
@@ -77,7 +77,7 @@ async function hourly(): Promise<void> {
         .text(
           `⏰ Your ${TRIAL_DAYS}-day trial has ended — but you are *not* locked out.`,
           'You keep: 60 messages a month (voice notes too) · 3 PDF receipts · 3 flyers · 1 video/month.',
-          `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) unlocks unlimited logging, fake-alert checks, ${PLANS.starter_5k.videos_used_this_month} videos and the Sunday CEO report. Or get a *Boost* for a few days: ${BOOST_PACKS.BOOST1.label}.`,
+          `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) unlocks unlimited logging, suspicious-screenshot checks, ${PLANS.starter_5k.videos_used_this_month} videos and the Sunday CEO report. Or get a *Boost* for a few days: ${BOOST_PACKS.BOOST1.label}.`,
         )
         .button('PLANS', '⭐ See plans')
         .send()
@@ -158,7 +158,7 @@ async function dailyCheckin(): Promise<void> {
       const pv = profitView(t);
       r.text(...eveningLines({
         shop: biz.name, sold: t.revenue_ngn, received: t.cash_in_ngn, oldDebtsPaid: t.debt_collected_ngn, spent: t.expenses_ngn + t.restock_ngn,
-        profit: pv.basis === 'true' ? pv.profit : null, costsMissing: pv.incomplete, basis: pv.basis, split: splitFromString(biz.setaside_split),
+        profit: pv.basis === 'true' ? pv.profit : null, costsMissing: profitStatus(pv) === 'unknown', profitIsUpperBound: profitStatus(pv) === 'partial', basis: pv.basis, split: splitFromString(biz.setaside_split),
         entriesWaiting: pend.entries, manyWaiting: pend.batches > 1,
       }));
     }

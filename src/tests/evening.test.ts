@@ -11,7 +11,7 @@ describe('the 9 PM money check, in plain words', () => {
     expect(t).toContain('Money you received: *₦500,000*');
     expect(t).toContain('Still owed to you from today: *₦5,500,000*');
     expect(t).not.toMatch(/up to ₦|Profit \*|Set-aside/);
-    expect(t).toMatch(/I cannot work it out yet/); expect(t).toMatch(/lace costs me 15k/);
+    expect(t).toMatch(/I can't calculate your actual profit yet/); expect(t).toMatch(/lace costs me 15k/);
     expect(t).not.toMatch(/put aside from today/i);
   });
 

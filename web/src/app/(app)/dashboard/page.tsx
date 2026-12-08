@@ -5,7 +5,7 @@ import { requireSession } from '@/lib/auth';
 import { ngn, waLink, waNumber, watDate, watDayStart, watMonthStart } from '@/lib/format';
 import { db } from '@/lib/supabase';
 import { onboardingSteps } from '@/lib/progress';
-import { profitFromRow, profitLabel, profitPhrase } from '@/lib/profit';
+import { MISSING_COSTS_SENTENCE, profitFromRow, profitLabel, profitPhrase, profitStatus } from '@/lib/profit';
 import { botNumber } from '@/lib/whatsapp';
 
 export const metadata = { title: 'Overview' };
@@ -39,7 +39,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const todayCount = Number(t.tx_count ?? 0);
   const collectedEver = Number(((allTime.data as Record<string, string>[] | null)?.[0] ?? {}).debt_collected_ngn ?? 0);
   const protectedMargin = Number(b.total_value_recovered_ngn);
-  const recovered = collectedEver + protectedMargin; // money Unbarmore got back: debts collected + margin protected
+  // Two separate things, never added: debt payments the owner RECORDED, and an ESTIMATE of margin protected by price updates (not cash).
   const topDebtors = ((debt.data ?? []) as { name: string; phone_number: string | null; outstanding_debt_ngn: string }[]).slice(0, 5);
   const bot = botNumber();
   const young = Date.now() - new Date(b.created_at).getTime() < 30 * 86_400_000;
@@ -57,7 +57,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {steps.length > 0 && stepsDone < steps.length && (
         <section className="rounded-3xl border border-royal/20 bg-blue-50 p-4" aria-label="Getting started">
           <h2 className="font-semibold text-royal">Getting started: {stepsDone} of {steps.length} done</h2>
-          <p className="mt-0.5 text-sm text-slate-600">Unbarmore works like this: you talk to it on WhatsApp, it chases your money and sells for you, and this app shows you the result. Do these in order:</p>
+          <p className="mt-0.5 text-sm text-slate-600">Unbarmore works like this: you talk to it on WhatsApp, it keeps your records, writes your reminders and helps you advertise, and this app shows you the result. Do these in order:</p>
           <ol className="mt-3 space-y-2">
             {steps.map((x) => (
               <li key={x.id} className="flex items-start gap-2 text-sm">
@@ -82,7 +82,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <div><p className="text-xs text-slate-500">Cash left</p><p className={`text-lg font-bold ${todayIn - todayOut >= 0 ? 'text-profit' : 'text-alert'}`}>{ngn(todayIn - todayOut)}</p></div>
             </div>
             <p className="mt-2 text-center text-xs text-slate-500">
-              {tv.stockBought > 0 ? `Includes ${ngn(tv.stockBought)} stock bought. ` : ''}{tv.basis === 'true' ? profitLabel(tv) : 'Sales minus spending'}: <b className={(tv.owed > 0 ? tv.profitInHand : tv.profit) >= 0 ? 'text-profit' : 'text-alert'}>{profitPhrase(tv)}</b>{tv.basis === 'true' && tv.stockBought > 0 ? ' (stock counts as a cost once sold)' : ''}
+              {tv.stockBought > 0 ? `Includes ${ngn(tv.stockBought)} stock bought. ` : ''}{profitStatus(tv) === 'unknown' ? <>Profit: <b>can’t calculate yet. Add what your goods cost.</b></> : <>{tv.basis === 'true' ? profitLabel(tv) : 'Sales minus spending'}: <b className={(tv.owed > 0 ? tv.profitInHand : tv.profit) >= 0 ? 'text-profit' : 'text-alert'}>{profitPhrase(tv)}</b></>}{tv.basis === 'true' && tv.stockBought > 0 ? ' (stock counts as a cost once sold)' : ''}
             </p>
           </>
         ) : (
@@ -113,12 +113,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </section>
       )}
 
-      {recovered > 0 && (
-        <section className="flex items-center gap-3 rounded-2xl bg-gradient-to-br from-royal to-accent px-4 py-3 text-white" aria-label="Money recovered">
+      {(collectedEver > 0 || protectedMargin > 0) && (
+        <section className="flex items-center gap-3 rounded-2xl bg-gradient-to-br from-royal to-accent px-4 py-3 text-white" aria-label="Debt payments recorded">
           <span className="text-2xl" aria-hidden>💪</span>
           <div className="min-w-0">
-            <p className="text-lg font-extrabold leading-tight">{ngn(recovered)} <span className="text-sm font-medium text-blue-100">got back for you</span></p>
-            <p className="truncate text-xs text-blue-100">{[collectedEver > 0 ? `${ngn(collectedEver)} collected from customers` : '', protectedMargin > 0 ? `${ngn(protectedMargin)} margin protected` : ''].filter(Boolean).join(' + ')}</p>
+            {collectedEver > 0
+              ? <p className="text-lg font-extrabold leading-tight">{ngn(collectedEver)} <span className="text-sm font-medium text-blue-100">debt payments recorded</span></p>
+              : <p className="text-sm font-semibold leading-tight">Estimated margin protected by your price updates</p>}
+            {protectedMargin > 0 && <p className="text-xs text-blue-100">{collectedEver > 0 ? 'Separately, an estimate: ' : ''}{ngn(protectedMargin)}{collectedEver > 0 ? ' margin protected by price updates' : ''} (an estimate, not cash)</p>}
           </div>
         </section>
       )}
@@ -129,10 +131,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         {pv.owed > 0 || pv.oldPaid > 0
           ? <Kpi label="Money received this month" value={ngn(pv.inHand)} sub={pv.owed > 0 ? `${ngn(pv.owed)} still owed from ${ngn(revenue)} sold` : `from ${ngn(revenue)} sold`} />
           : <Kpi label="Sales this month" value={ngn(revenue)} />}
-        <Kpi label={`${profitLabel(pv)} this month`} value={profitPhrase(pv)} sub={pv.basis === 'true' ? (pv.marginPct !== null ? `${pv.marginPct}% of sales${pv.owed > 0 ? ' · paid part only' : ''}` : undefined) : 'sales − expenses − stock bought'} tone={(pv.owed > 0 ? pv.profitInHand : pv.profit) >= 0 ? 'profit' : 'alert'} />
+        <Kpi label={profitStatus(pv) === 'unknown' ? 'Profit this month' : `${profitLabel(pv)} this month`} value={profitStatus(pv) === 'unknown' ? 'Not yet' : profitPhrase(pv)} sub={profitStatus(pv) === 'unknown' ? 'Add the cost price of what you sell' : pv.basis === 'true' ? (pv.marginPct !== null ? `${pv.marginPct}% of sales${pv.owed > 0 ? ' · paid part only' : ''}` : undefined) : 'sales − expenses − stock bought'} tone={profitStatus(pv) === 'unknown' ? undefined : (pv.owed > 0 ? pv.profitInHand : pv.profit) >= 0 ? 'profit' : 'alert'} />
         {pv.basis === 'true' ? (
           <>
-            <Kpi label="Cost of what you sold" value={ngn(pv.cogs)} sub="what the items cost you" tone="alert" />
+            {profitStatus(pv) !== 'unknown' && <Kpi label="Cost of what you sold" value={ngn(pv.cogs)} sub="what the items cost you" tone="alert" />}
             <Kpi label="Running costs" value={ngn(pv.running)} sub="rent, fuel, staff…" tone="alert" />
           </>
         ) : (
@@ -153,7 +155,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </details>
       {pv.incomplete && (
         <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900" role="note">
-          ⚠️ {ngn(pv.unpriced)} of your sales have no cost price yet, so your real profit is lower than shown.{' '}
+          ⚠️ {profitStatus(pv) === 'unknown' ? `${MISSING_COSTS_SENTENCE} ${ngn(pv.unpriced)} of the ${ngn(pv.revenue)} sold has no cost price.` : `${ngn(pv.unpriced)} of your sales have no cost price yet, so your real profit is lower than shown.`}{' '}
           <a href={waLink(bot, 'lace costs me 15k')} target="_blank" rel="noopener" className="font-semibold underline">Tell me what each item costs</a> (like “lace costs me 15k”).
         </p>
       )}

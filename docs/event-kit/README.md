@@ -15,7 +15,7 @@
 
 ## If you get a speaking slot (about 90 seconds)
 1. **The pain (20s):** "Raise your hand if you have ever lost money because you forgot who owes you, or could not say what you really made last month."
-2. **The answer (30s):** "Unbarmore is your business assistant inside WhatsApp, the app you already use. Send a voice note: sold 2 lace for 40 thousand. It records it, tells you your real profit, and tells you who owes you and writes the reminder. Send a product photo and get a flyer and a sales video."
+2. **The answer (30s):** "Unbarmore is your business assistant inside WhatsApp, the app you already use. Send a voice note: sold 2 lace for 40 thousand. It records it, shows what came in, and shows your profit once you tell it what your goods cost. It tells you who owes you and writes the reminder for you to send. Send a product photo and get a flyer and a sales video."
 3. **The ask (20s):** "Take out your phone now. WhatsApp the word LCCI to 0704 453 9190. It is free for 14 days. No card."
 4. **Do it live (20s):** Have one person type LCCI on stage, read the reply aloud.
 

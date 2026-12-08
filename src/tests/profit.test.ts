@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayLine, incompleteNote, profitBlock, profitPhrase, profitView } from '../lib/profit.js';
+import { dayLine, incompleteNote, profitBlock, profitPhrase, profitSegment, profitStatus, profitView } from '../lib/profit.js';
 
 const sum = (o: Record<string, number | undefined> = {}) => ({ revenue_ngn: 200000, expenses_ngn: 10000, restock_ngn: 0, net_profit_ngn: 0, cash_in_ngn: 200000, ...o }) as never;
 
@@ -13,12 +13,30 @@ describe('profit = sales − cost of goods sold − running costs', () => {
     expect(v.profit).toBe(40000);
     expect(v.stockBought).toBe(700000);
   });
-  it('unknown cost prices: profit is "up to", and the gap is spelled out', () => {
-    const v = profitView(sum({ cogs_ngn: 60000, unpriced_revenue_ngn: 100000 }));
+  it('a FEW unknown cost prices (10% of sales or less): profit is "up to", and the gap is spelled out', () => {
+    const v = profitView(sum({ cogs_ngn: 60000, unpriced_revenue_ngn: 20000 }));   // 20k of 200k = 10%
     expect(v.incomplete).toBe(true);
+    expect(profitStatus(v)).toBe('partial');
     expect(profitPhrase(v)).toBe('up to ₦130,000');
-    expect(incompleteNote(v)).toContain('₦100,000 of your sales have no cost price yet');
+    expect(incompleteNote(v)).toContain('₦20,000 of your sales have no cost price yet');
     expect(incompleteNote(profitView(sum({ cogs_ngn: 1, unpriced_revenue_ngn: 0 })))).toBeNull();
+  });
+  it('MORE than 10% unknown: NO profit figure anywhere, only what is missing and what to do', () => {
+    const s = sum({ cogs_ngn: 60000, unpriced_revenue_ngn: 100000 });               // 50% of sales have no cost
+    const v = profitView(s);
+    expect(profitStatus(v)).toBe('unknown');
+    expect(profitStatus(profitView(sum({ cogs_ngn: 60000, unpriced_revenue_ngn: 20001 })))).toBe('unknown');   // just over 10%
+    for (const text of [dayLine(s), profitBlock('X', s).join('\n'), profitSegment(v)]) {
+      expect(text).toMatch(/can't calculate/i);
+      expect(text).toMatch(/lace costs me 15k|cost price|goods cost/i);
+      expect(text).not.toMatch(/up to ₦|Profit \*|Profit: ₦|Profit so far/);
+    }
+    expect(incompleteNote(v)).toBeNull();                                           // one clear message, not two
+  });
+  it('costs known for every sale: the figure is exact and unchanged', () => {
+    const v = profitView(sum({ cogs_ngn: 60000, unpriced_revenue_ngn: 0 }));
+    expect(profitStatus(v)).toBe('exact');
+    expect(dayLine(sum({ cogs_ngn: 60000, unpriced_revenue_ngn: 0 }))).toContain('Profit *₦');
   });
   it('before the database upgrade it says "cash left", never "profit"', () => {
     const v = profitView(sum({ restock_ngn: 50000 }));            // no cogs_ngn → old database

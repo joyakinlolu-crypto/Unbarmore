@@ -239,9 +239,21 @@ describe('advisor snapshot: TRUE profit (database has migration 005)', () => {
     expect(p).toContain('sales − cost of goods sold − operating expenses): ₦120,000');
     expect(p).not.toContain('AT MOST');
   });
-  it('when some sales have no cost price, profit is "AT MOST" and the advisor is told to ask for the cost prices', async () => {
-    const p = buildAdvisorSystemPrompt(await run({ cogs_ngn: '200000', gross_profit_ngn: '300000', unpriced_revenue_ngn: '150000', net_profit_ngn: '220000' }), { finalFreeMessage: false });
+  it('a FEW sales without a cost price (10% or less): profit stays "AT MOST" and the advisor is told to ask for the cost prices', async () => {
+    const p = buildAdvisorSystemPrompt(await run({ cogs_ngn: '200000', gross_profit_ngn: '300000', unpriced_revenue_ngn: '40000', net_profit_ngn: '220000' }), { finalFreeMessage: false });
     expect(p).toContain('AT MOST ₦220,000');
-    expect(p).toContain('₦150,000 of sales have NO cost price recorded');
+    expect(p).toContain('₦40,000 of sales have NO cost price recorded');
+  });
+  it('MORE than 10% without a cost price: the advisor is given NO profit figure and told not to guess one', async () => {
+    const p = buildAdvisorSystemPrompt(await run({ cogs_ngn: '200000', gross_profit_ngn: '300000', unpriced_revenue_ngn: '150000', net_profit_ngn: '220000' }), { finalFreeMessage: false });
+    expect(p).toContain('30-Day Net Profit: NOT AVAILABLE');
+    expect(p).toContain("I can't calculate your actual profit yet. Please add the cost price of the goods you sell.");
+    expect(p).not.toContain('₦220,000');
+    expect(p).not.toContain('AT MOST');
+  });
+  it('the price-update estimate is labelled as an estimate, never as money recovered', async () => {
+    const p = buildAdvisorSystemPrompt(await run({ cogs_ngn: '300000', gross_profit_ngn: '200000', unpriced_revenue_ngn: '0', net_profit_ngn: '120000' }), { finalFreeMessage: false });
+    expect(p).toMatch(/Estimated margin protected .* \(an ESTIMATE, not cash, not money recovered\)/);
+    expect(p).not.toContain('Value Already Recovered by Unbarmore');
   });
 });

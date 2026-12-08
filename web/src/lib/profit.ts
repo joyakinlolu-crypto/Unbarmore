@@ -32,3 +32,19 @@ export function profitFromRow(row: Record<string, string | number | null | undef
 
 export const profitLabel = (v: ProfitView) => (v.basis === 'true' ? (v.owed > 0 ? 'Profit so far' : 'Profit') : 'Cash left');
 export const profitPhrase = (v: ProfitView) => `${v.incomplete ? 'up to ' : ''}${ngn(v.owed > 0 ? v.profitInHand : v.profit)}`;
+
+/**
+ * WHEN MAY WE SHOW A PROFIT FIGURE? Same rule as the bot (src/lib/profit.ts):
+ *  exact   = every sale has a cost price → show it;
+ *  partial = 10% of sales or less have no cost price → show "up to ₦X" and say some costs are missing;
+ *  unknown = more than 10% have no cost price → show NO profit figure and say what is needed.
+ */
+export const MAX_UNPRICED_SHARE = 0.1;
+export type ProfitStatus = 'exact' | 'partial' | 'unknown' | 'cash';
+export function profitStatusOf(basis: 'true' | 'cash', sold: number, unpriced: number): ProfitStatus {
+  if (basis === 'cash') return 'cash';
+  if (unpriced <= 0) return 'exact';
+  return sold > 0 && unpriced / sold <= MAX_UNPRICED_SHARE ? 'partial' : 'unknown';
+}
+export const profitStatus = (v: ProfitView): ProfitStatus => profitStatusOf(v.basis, v.revenue, v.unpriced);
+export const MISSING_COSTS_SENTENCE = "I can't calculate your actual profit yet. Please add the cost price of the goods you sell.";

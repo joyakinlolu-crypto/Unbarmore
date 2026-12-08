@@ -234,9 +234,9 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
 
   // The moment that sells the app: money owed to them just came in.
   const collected = rows.filter((t) => t.tx_type === 'debt_repayment').reduce((a, t) => a + Number(t.amount_paid_ngn), 0);
-  if (collected > 0 && can(actor, 'view_business_totals')) {      // owner only: "money Unbarmore got back" is an all-time business total
+  if (collected > 0 && can(actor, 'view_business_totals')) {      // owner only: the all-time debt payments total is a business total
     const mbLine = await moneyBack(actor.business).then(moneyBackLine).catch(() => null);
-    r.text('', `🎉 ${ngn(collected)} collected from your customers.`, ...(mbLine ? [mbLine] : []));
+    r.text('', `🎉 ${ngn(collected)} debt payment recorded.`, ...(mbLine ? [mbLine] : []));
   }
 
   // Low stock after this sale?
@@ -250,7 +250,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
     for (const [id, p] of stockAfter) if (p.cost <= 0 && (await askCostOnce(id).catch(() => false))) unknown.push(p.name);
     if (unknown.length) {
       const list = unknown.slice(0, 2).map((n) => `*${n}*`).join(' and ');
-      r.text('', `💡 What ${unknown.length > 1 ? 'do' : 'does'} ${list} cost you? Say _${unknown[0]!.toLowerCase()} costs me 15k_ and I'll show your real profit, not just your sales.`);
+      r.text('', `💡 What ${unknown.length > 1 ? 'do' : 'does'} ${list} cost you? Say _${unknown[0]!.toLowerCase()} costs me 15k_ and I'll be able to work out your profit, not just your sales.`);
     }
   }
 
@@ -334,7 +334,7 @@ export async function acceptMarginShield(actor: Actor, productId: string, newPri
   await updateBusiness(actor.business.id, { total_value_recovered_ngn: total });
   return reply(actor.phone).text(
     `✅ ${p.name} is now ${ngn(newPrice)}.`,
-    recovered > 0 ? `🛡️ That protects ${ngn(recovered)} on your current ${stock} in stock. Total protected so far: *${ngn(total)}*` : '',
+    recovered > 0 ? `🛡️ Estimate: that protects about ${ngn(recovered)} on your current ${stock} in stock, if you sell it at the new price. Estimated total so far: *${ngn(total)}* _(an estimate, not cash)_` : '',
   );
 }
 
@@ -438,7 +438,7 @@ export const QUOTA_MSG = {
   tx_logged_this_month: (t: string) => `You've used all your logged messages for this ${t === 'trial' ? 'trial' : 'month'}. Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) gives you unlimited logging, by text or voice note.`,
   videos_used_this_month: (t: string) => `You've used your ${t === 'trial' ? 'trial' : 'monthly'} videos. Starter gives you ${PLANS.starter_5k.videos_used_this_month} HD sales videos/month, and you can test 3 more videos, with no watermark, for ₦1,500 (send BUY VIDEOS).`,
   ocr_scans_used_this_month: (t: string) => t === 'free_limited'
-    ? `Screenshot checking is on paid plans. One fake alert can cost more than a month of Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo).`
+    ? `Screenshot checking is on paid plans. It flags transfer screenshots that look suspicious or were already used. It cannot confirm the money arrived, so always check your bank app. One fake alert can cost more than a month of Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo).`
     : 'You\'ve used your screenshot checks for this period. Upgrade for more.',
   pdf_receipts_used_this_month: () => 'You\'ve used your free receipts this month.',
   ceo_reports_used_this_month: () => 'CEO reports are on paid plans.',

@@ -126,15 +126,21 @@ describe('evening push content', () => {
 });
 
 describe('money back', () => {
-  it('adds every naira of debt ever collected to the margin the Inflation Shield protected', async () => {
+  it('keeps recorded debt payments and the estimated margin SEPARATE (never one total)', async () => {
     m.ledgerSummary.mockResolvedValue(sum({ debt_collected_ngn: 184_000 }));
     const mb = await moneyBack({ id: 'b1', total_value_recovered_ngn: 16_000 } as never);
-    expect(mb).toEqual({ debtCollected: 184_000, protectedMargin: 16_000, total: 200_000 });
-    expect(moneyBackLine(mb)).toBe('💰 *Money Unbarmore got back for you: ₦200,000* (₦184,000 collected from customers + ₦16,000 margin protected)');
+    expect(mb).toEqual({ debtCollected: 184_000, protectedMargin: 16_000 });
+    expect(Object.keys(mb)).not.toContain('total');
+    const line = moneyBackLine(mb)!;
+    expect(line).toContain('💰 *Debt payments recorded: ₦184,000*');
+    expect(line).toContain('🛡️ Estimated margin protected by your price updates: ₦16,000 _(an estimate, not cash)_');
+    expect(line).not.toContain('₦200,000');                         // the two are never added
+    expect(line).not.toMatch(/got back|recovered|collected by Unbarmore/i);
   });
   it('says nothing until there is something to say', () => {
-    expect(moneyBackLine({ debtCollected: 0, protectedMargin: 0, total: 0 })).toBeNull();
-    expect(moneyBackLine({ debtCollected: 5_000, protectedMargin: 0, total: 5_000 })).toBe('💰 *Money Unbarmore got back for you: ₦5,000* (₦5,000 collected from customers)');
+    expect(moneyBackLine({ debtCollected: 0, protectedMargin: 0 })).toBeNull();
+    expect(moneyBackLine({ debtCollected: 5_000, protectedMargin: 0 })).toBe('💰 *Debt payments recorded: ₦5,000* (all-time, as you recorded them)');
+    expect(moneyBackLine({ debtCollected: 0, protectedMargin: 9_000 })).toBe('🛡️ Estimated margin protected by your price updates: ₦9,000 _(an estimate, not cash)_');
   });
 });
 
