@@ -211,7 +211,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
             <b className="text-lg">🚀 Growth</b>
             <p className="mt-1 text-3xl font-extrabold">{ngn(P.growth.monthly)}<span className="text-base font-medium text-slate-500">/month</span></p>
             <p className="text-sm text-slate-500">or {ngn(P.growth.annual)}/year (2 months free)</p>
-            <ul className="mt-3 space-y-1 text-sm"><li>✅ Everything in Starter</li><li>✅ {P.growth.videos} videos a month</li><li>✅ Up to 10 staff numbers, with sale alerts to you</li><li>✅ Live Google Sheets and priority help</li></ul>
+            <ul className="mt-3 space-y-1 text-sm"><li>✅ Everything in Starter</li><li>✅ {P.growth.videos} videos a month</li><li>✅ Up to 10 staff numbers, with sale alerts to you</li><li>✅ Live Google Sheets sync</li></ul>
             <a href={goPlan('growth')} className="mt-4 block rounded-xl border border-accent py-3 text-center font-bold text-accent">Start free, then choose Growth</a>
           </div>
         </div>

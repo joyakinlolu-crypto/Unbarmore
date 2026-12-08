@@ -47,9 +47,9 @@ describe('the 9 PM money check, in plain words', () => {
     expect(many).toMatch(/3 entries are waiting.*they are not counted/s); expect(many).toMatch(/Confirm the latest one now/);
   });
 
-  it('an old database without costs shows "cash left", never a profit', () => {
+  it('an old database without costs shows money in minus money out (as recorded), never a profit or a balance', () => {
     const t = text({ basis: 'cash', sold: 90_000, spent: 10_000, received: 90_000 });
-    expect(t).toContain('Cash left today: *₦80,000*'); expect(t).not.toMatch(/Profit/);
+    expect(t).toContain('Money in minus money out (as recorded) today: *₦80,000*'); expect(t).toContain('This is not your bank or cash balance.'); expect(t).not.toMatch(/Profit|Cash left/);
   });
 
   it('every message ends with the drawer-count line, in simple words, and none of the old jargon is left', () => {

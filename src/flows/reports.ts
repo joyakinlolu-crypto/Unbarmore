@@ -12,7 +12,7 @@ import { waLink } from '../lib/waLink.js';
 import { weeklyStatementPdf } from '../services/pdfGenerator.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { loadLogo } from './branding.js';
-import { incompleteNote, MISSING_COSTS_SENTENCE, profitPhrase, profitStatus, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
+import { incompleteNote, MISSING_COSTS_SENTENCE, MONEY_IN_OUT_LABEL, NOT_A_BALANCE, profitPhrase, profitStatus, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
 import { MARGIN_ESTIMATE_LABEL, moneyBack, moneyBackLine, type MoneyBack } from './moneyBack.js';
 import { daysSince, periodRange } from './insights.js';
 import { startClearanceVideo } from './video.js';
@@ -73,17 +73,17 @@ export async function buildWeeklyReport(b: Business): Promise<WeeklyReport> {
 /** The one-line headline that goes with the statement PDF. Never a profit figure when costs are missing. */
 export function statementHeadline(r: WeeklyReport): string {
   const pv = viewOf(r);
-  if (!r.trueProfit) return `Cash left ${ngn(r.netProfit)}.`;
+  if (!r.trueProfit) return `${MONEY_IN_OUT_LABEL}: ${ngn(r.cashIn - r.expenses - r.restock)}. ${NOT_A_BALANCE}`;
   if (profitStatus(pv) === 'unknown') return `${MISSING_COSTS_SENTENCE.replace(/_/g, '')}`;
-  return `${profitWord(pv)} ${profitStatus(pv) === 'partial' ? 'up to ' : ''}${ngn(r.netProfit)}${profitStatus(pv) === 'partial' ? ' (some cost prices are missing)' : ''}.`;
+  return `${profitWord(pv)} ${profitPhrase(pv)}${profitStatus(pv) === 'partial' ? ' (some cost prices are missing)' : ''}.`;
 }
 
 /** The app notification that goes with the weekly report. No profit figure when costs are missing. */
 export function weeklyPushBody(r: WeeklyReport): string {
   const pv = viewOf(r);
-  if (!r.trueProfit) return `Cash left ${ngn(r.netProfit)} · sales ${ngn(r.revenue)}`;
+  if (!r.trueProfit) return `${MONEY_IN_OUT_LABEL} ${ngn(r.cashIn - r.expenses - r.restock)} · sales ${ngn(r.revenue)}`;
   if (profitStatus(pv) === 'unknown') return `Add what your goods cost to see your profit · sales ${ngn(r.revenue)}`;
-  return `Profit ${profitStatus(pv) === 'partial' ? 'up to ' : ''}${ngn(r.netProfit)} · sales ${ngn(r.revenue)}`;
+  return `Profit ${profitStatus(pv) === 'partial' ? `up to ${ngn(r.netProfit)}` : ngn(r.netProfit)} · sales ${ngn(r.revenue)}`;
 }
 
 const viewOf = (r: WeeklyReport) => profitView({ revenue_ngn: r.revenue, expenses_ngn: r.expenses, restock_ngn: r.restock, net_profit_ngn: r.netProfit, cash_in_ngn: r.cashIn, debt_collected_ngn: r.debtCollected, ...(r.trueProfit ? { cogs_ngn: r.cogs, unpriced_revenue_ngn: r.unpriced } : {}) });
@@ -98,7 +98,7 @@ export function reportText(b: Business, r: WeeklyReport): string[] {
       : r.trueProfit
         ? `${receivedPhrase(pv)} · Running costs ${ngn(r.expenses)}`
         : `${receivedPhrase(pv)} · Costs ${ngn(r.expenses + r.restock)}`,
-    r.trueProfit ? (profitStatus(pv) === 'unknown' ? `*${MISSING_COSTS_SENTENCE}*` : `*${profitWord(pv)}: ${profitPhrase(pv)}*`) : `*Cash left: ${profitPhrase(pv)}*`,
+    r.trueProfit ? (profitStatus(pv) === 'unknown' ? `*${MISSING_COSTS_SENTENCE}*` : `*${profitWord(pv)}: ${profitPhrase(pv)}*`) : `*${MONEY_IN_OUT_LABEL}: ${ngn(r.cashIn - r.expenses - r.restock)}*\n_${NOT_A_BALANCE}_`,
     r.completeness ?? '',
     r.trueProfit && r.restock > 0 ? `_Stock bought this week: ${ngn(r.restock)} (on your shelf, not a cost)_` : '',
     ...r.anomalies.slice(0, 2).map((a) => `⚠️ ${a.category} up ${Math.round(a.changePct)}% (${ngn(a.amount)})`),

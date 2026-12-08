@@ -79,11 +79,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <div className="grid grid-cols-3 gap-2 text-center">
               <div><p className="text-xs text-slate-500">Money in</p><p className="text-lg font-bold text-profit">{ngn(todayIn)}</p></div>
               <div><p className="text-xs text-slate-500">Money out</p><p className="text-lg font-bold text-alert">{ngn(todayOut)}</p></div>
-              <div><p className="text-xs text-slate-500">Cash left</p><p className={`text-lg font-bold ${todayIn - todayOut >= 0 ? 'text-profit' : 'text-alert'}`}>{ngn(todayIn - todayOut)}</p></div>
+              <div><p className="text-xs text-slate-500">Money in minus money out</p><p className={`text-lg font-bold ${todayIn - todayOut >= 0 ? 'text-profit' : 'text-alert'}`}>{ngn(todayIn - todayOut)}</p></div>
             </div>
             <p className="mt-2 text-center text-xs text-slate-500">
-              {tv.stockBought > 0 ? `Includes ${ngn(tv.stockBought)} stock bought. ` : ''}{profitStatus(tv) === 'unknown' ? <>Profit: <b>can’t calculate yet. Add what your goods cost.</b></> : <>{tv.basis === 'true' ? profitLabel(tv) : 'Sales minus spending'}: <b className={(tv.owed > 0 ? tv.profitInHand : tv.profit) >= 0 ? 'text-profit' : 'text-alert'}>{profitPhrase(tv)}</b></>}{tv.basis === 'true' && tv.stockBought > 0 ? ' (stock counts as a cost once sold)' : ''}
+              {tv.stockBought > 0 ? `Includes ${ngn(tv.stockBought)} stock bought. ` : ''}{profitStatus(tv) === 'unknown' ? <>Profit: <b>can’t calculate yet. Add what your goods cost.</b></> : (tv.basis === 'true' ? <>{profitLabel(tv)}: <b className={(tv.owed > 0 ? tv.profitInHand : tv.profit) >= 0 ? 'text-profit' : 'text-alert'}>{profitPhrase(tv)}</b></> : <>Profit is not shown until cost prices are set up.</>)}{tv.basis === 'true' && tv.stockBought > 0 ? ' (stock counts as a cost once sold)' : ''}
             </p>
+            <p className="mt-1 text-center text-[11px] text-slate-400">Money in minus money out is as recorded. This is not your bank or cash balance.</p>
           </>
         ) : (
           <p className="text-sm text-slate-500">Nothing logged yet today. Sold something? A quick voice note is enough.</p>
@@ -150,7 +151,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <Kpi label="Customers owe you" value={ngn(owed)} sub={owed > 0 ? `${debt.data?.length} customer${debt.data?.length === 1 ? '' : 's'}` : 'All paid 🎉'} href="/ledger?tab=debtors" />
         {pv.basis === 'true' && <Kpi label="Stock bought" value={ngn(pv.stockBought)} sub="money out now · a cost once sold" />}
         <Kpi label="Money out this month" value={ngn(pv.running + pv.stockBought)} sub="running costs + stock bought" tone="alert" />
-        {pv.basis === 'true' && <Kpi label="Cash left this month" value={ngn(Number(s.cash_in_ngn ?? 0) - pv.running - pv.stockBought)} sub="money in − money out" tone={Number(s.cash_in_ngn ?? 0) - pv.running - pv.stockBought >= 0 ? 'profit' : 'alert'} />}
+        {pv.basis === 'true' && <Kpi label="Money in minus money out (as recorded)" value={ngn(Number(s.cash_in_ngn ?? 0) - pv.running - pv.stockBought)} sub="This is not your bank or cash balance." tone={Number(s.cash_in_ngn ?? 0) - pv.running - pv.stockBought >= 0 ? 'profit' : 'alert'} />}
         </div>
       </details>
       {pv.incomplete && (
@@ -159,7 +160,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <a href={waLink(bot, 'lace costs me 15k')} target="_blank" rel="noopener" className="font-semibold underline">Tell me what each item costs</a> (like “lace costs me 15k”).
         </p>
       )}
-      {pv.basis === 'cash' && <p className="text-center text-xs text-slate-400">Until cost prices are set up, this shows cash left (sales − expenses − stock bought), not profit.</p>}
+      {pv.basis === 'cash' && <p className="text-center text-xs text-slate-400">Until cost prices are set up, profit is not shown. Money in minus money out (as recorded) is arithmetic on what you recorded. This is not your bank or cash balance.</p>}
 
       <section className="rounded-3xl border border-slate-100 p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">

@@ -115,10 +115,14 @@ describe('advisor snapshot (fixes to the supplied draft)', () => {
     expect(s.debtors.debtorCount).toBe(7);
     expect(s.debtors.topDebtors).toHaveLength(5);
   });
-  it('before migration 005 the advisor sees CASH LEFT (sales − expenses − restock) and is told it is NOT profit', async () => {
+  it('before migration 005 the advisor sees money in minus money out (as recorded), told it is NOT profit and NOT a balance', async () => {
     const s = await buildBusinessSnapshot('b1');
     expect(s.last30Days.profitIsTrue).toBe(false);
-    expect(buildAdvisorSystemPrompt(s, { finalFreeMessage: false })).toContain('this is cash left, NOT profit');
+    const prompt = buildAdvisorSystemPrompt(s, { finalFreeMessage: false });
+    expect(prompt).toContain('Money in minus money out (as recorded)');
+    expect(prompt).toContain('this is NOT profit');
+    expect(prompt).toMatch(/this is not your bank or cash balance/i);
+    expect(prompt).not.toContain('Cash Left');
     expect(s.last30Days.netProfitNgn).toBe(220000);
     expect(s.last30Days.restockNgn).toBe(200000);
     expect(s.last30Days.netMarginPct).toBe(44);
@@ -239,12 +243,13 @@ describe('advisor snapshot: TRUE profit (database has migration 005)', () => {
     expect(p).toContain('sales − cost of goods sold − operating expenses): ₦120,000');
     expect(p).not.toContain('AT MOST');
   });
-  it('a FEW sales without a cost price (10% or less): profit stays "AT MOST" and the advisor is told to ask for the cost prices', async () => {
-    const p = buildAdvisorSystemPrompt(await run({ cogs_ngn: '200000', gross_profit_ngn: '300000', unpriced_revenue_ngn: '40000', net_profit_ngn: '220000' }), { finalFreeMessage: false });
+  it('a SMALL gap (5% of sales and 25% of profit or less): profit stays "AT MOST" with the range, and the advisor is told to ask for the cost prices', async () => {
+    const p = buildAdvisorSystemPrompt(await run({ cogs_ngn: '200000', gross_profit_ngn: '300000', unpriced_revenue_ngn: '20000', net_profit_ngn: '220000' }), { finalFreeMessage: false });
     expect(p).toContain('AT MOST ₦220,000');
-    expect(p).toContain('₦40,000 of sales have NO cost price recorded');
+    expect(p).toContain('between ₦200,000 and ₦220,000');
+    expect(p).toContain('₦20,000 of sales have NO cost price recorded');
   });
-  it('MORE than 10% without a cost price: the advisor is given NO profit figure and told not to guess one', async () => {
+  it('OVER the limits (more than 5% of sales or 25% of profit) without a cost price: the advisor is given NO profit figure and told not to guess one', async () => {
     const p = buildAdvisorSystemPrompt(await run({ cogs_ngn: '200000', gross_profit_ngn: '300000', unpriced_revenue_ngn: '150000', net_profit_ngn: '220000' }), { finalFreeMessage: false });
     expect(p).toContain('30-Day Net Profit: NOT AVAILABLE');
     expect(p).toContain("I can't calculate your actual profit yet. Please add the cost price of the goods you sell.");

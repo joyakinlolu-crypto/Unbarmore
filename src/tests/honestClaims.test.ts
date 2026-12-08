@@ -34,10 +34,12 @@ describe('7 AM note: the Yesterday line', () => {
     expect(yesterdayLine(sum({ cash_in_ngn: 6_000_000, cogs_ngn: 4_000_000, unpriced_revenue_ngn: 0 }))).toBe('Sales ₦6,000,000 · Profit ₦2,000,000');
     expect(yesterdayLine(sum({ cogs_ngn: 4_000_000, unpriced_revenue_ngn: 0 }))).toContain('Profit so far ₦166,667');
   });
-  it('a few missing costs (10% or less): "up to", never a bare number', () => {
-    const l = yesterdayLine(sum({ cash_in_ngn: 6_000_000, cogs_ngn: 3_000_000, unpriced_revenue_ngn: 600_000 }));
-    expect(l).toContain('up to ₦');
-    expect(profitStatus(profitView(sum({ cash_in_ngn: 6_000_000, cogs_ngn: 3_000_000, unpriced_revenue_ngn: 600_000 })))).toBe('partial');
+  it('a small gap (5% of sales and 25% of profit or less): "up to" with the range, never a bare number', () => {
+    const s = sum({ cash_in_ngn: 6_000_000, cogs_ngn: 3_000_000, unpriced_revenue_ngn: 300_000 });
+    expect(yesterdayLine(s)).toContain('up to ₦3,000,000 (between ₦2,700,000 and ₦3,000,000)');
+    expect(profitStatus(profitView(s))).toBe('partial');
+    // the same gap at 5% of sales + ₦1 is too big: no figure
+    expect(profitStatus(profitView(sum({ cash_in_ngn: 6_000_000, cogs_ngn: 3_000_000, unpriced_revenue_ngn: 300_001 })))).toBe('unknown');
   });
 });
 
@@ -150,6 +152,8 @@ describe('banned claims never come back', () => {
     [/got back for you|Money Unbarmore got back|recovered for you/i, 'debt payments are RECORDED by the owner, not recovered by Unbarmore'],
     [/protected by Unbarmore/i, 'margin protected is an estimate, not an Unbarmore result'],
     [/videos with no watermark, staff/i, 'Starter videos are clean too'],
+    [/Cash left|Cash Left/, '"Cash left" can be mistaken for the owner\'s bank or cash balance: say money in minus money out (as recorded)'],
+    [/priority help/i, 'no priority-help service exists'],
   ];
   it('none of the removed claims appear in customer-facing text', () => {
     const hits: string[] = [];

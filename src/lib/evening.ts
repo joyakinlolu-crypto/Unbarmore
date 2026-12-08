@@ -5,7 +5,7 @@
  * Pure: facts in, lines out.
  */
 import { ngn } from './money.js';
-import { MISSING_COSTS_SENTENCE } from './profit.js';
+import { MISSING_COSTS_SENTENCE, MONEY_IN_OUT_LABEL, NOT_A_BALANCE } from './profit.js';
 import { computeSetAside, splitToString, type Split } from './setAside.js';
 
 export interface EveningFacts {
@@ -23,6 +23,8 @@ export interface EveningFacts {
   costsMissing: boolean;
   /** A few sales have no cost price (10% or less): the profit shown is "up to", and nothing is suggested to put aside from it. */
   profitIsUpperBound?: boolean;
+  /** The bottom of the range when `profitIsUpperBound`: profit minus the value of sales that have no cost price. */
+  profitLow?: number;
   /** 'true' = cost-based profit; 'cash' = old database without costs: show "cash left" instead. */
   basis: 'true' | 'cash';
   split: Split;
@@ -50,11 +52,11 @@ export function eveningLines(f: EveningFacts): string[] {
 
   // Profit. Only ever a promise of money when the money has come in.
   if (f.basis === 'cash') {
-    out.push(`📈 Cash left today: *${ngn(f.sold - f.spent)}*`);
+    out.push(`📈 ${MONEY_IN_OUT_LABEL} today: *${ngn(f.received - f.spent)}*`, `_${NOT_A_BALANCE}_`);
   } else if (f.costsMissing || f.profit === null) {
     out.push(`📈 ${MISSING_COSTS_SENTENCE}`);
   } else {
-    out.push(`📈 Profit on today's sales: *${f.profitIsUpperBound ? 'up to ' : ''}${ngn(f.profit)}*`);
+    out.push(f.profitIsUpperBound && f.profitLow !== undefined ? `📈 Profit on today's sales: *up to ${ngn(f.profit)}* (between ${ngn(f.profitLow)} and ${ngn(f.profit)})` : `📈 Profit on today's sales: *${f.profitIsUpperBound ? 'up to ' : ''}${ngn(f.profit)}*`);
     if (owed > 0) out.push(`_Only ${ngn(fromToday)} of today's sales has come in. You get the rest of the profit when they pay._`);
   }
 

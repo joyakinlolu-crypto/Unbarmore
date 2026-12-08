@@ -27,7 +27,7 @@ import { pendingLines, pendingSummary, type PendingSummary } from '../flows/pend
 import { appNudgeFor, appNudgeText, appUsage, composeMorning, customersAddedBetween, doneLine, gatherMorning, productsUpdatedBetween, tomorrowLine } from '../flows/morning.js';
 import { remindersOff } from '../flows/reminders.js';
 import { runRenewalReminders } from '../flows/renewal.js';
-import { profitStatus, profitView } from '../lib/profit.js';
+import { profitStatusFor, profitView } from '../lib/profit.js';
 import { splitFromString } from '../lib/setAside.js';
 import { eveningPromptLine } from '../lib/inquiry.js';
 import { eveningLines } from '../lib/evening.js';
@@ -158,7 +158,7 @@ async function dailyCheckin(): Promise<void> {
       const pv = profitView(t);
       r.text(...eveningLines({
         shop: biz.name, sold: t.revenue_ngn, received: t.cash_in_ngn, oldDebtsPaid: t.debt_collected_ngn, spent: t.expenses_ngn + t.restock_ngn,
-        profit: pv.basis === 'true' ? pv.profit : null, costsMissing: profitStatus(pv) === 'unknown', profitIsUpperBound: profitStatus(pv) === 'partial', basis: pv.basis, split: splitFromString(biz.setaside_split),
+        profit: pv.basis === 'true' ? pv.profit : null, costsMissing: pv.basis === 'true' && profitStatusFor(pv.profit, pv.unpriced, pv.revenue) === 'unknown', profitIsUpperBound: pv.basis === 'true' && profitStatusFor(pv.profit, pv.unpriced, pv.revenue) === 'partial', profitLow: Math.round(pv.profit - pv.unpriced), basis: pv.basis, split: splitFromString(biz.setaside_split),
         entriesWaiting: pend.entries, manyWaiting: pend.batches > 1,
       }));
     }

@@ -9,7 +9,7 @@ const NAME: Record<PaidTier, string> = { starter_5k: 'Starter', growth_15k: 'Gro
 
 const UNLOCKED: Record<PaidTier, string> = {
   starter_5k: 'voice notes · suspicious-screenshot checks · all debt reminders · Sunday report · unlimited flyers · marketing calendar',
-  growth_15k: '10 staff numbers · live Google Sheets · priority help · everything in Starter',
+  growth_15k: '10 staff numbers · live Google Sheets · everything in Starter',
 };
 
 const day = (iso: string | null | undefined): string | null =>

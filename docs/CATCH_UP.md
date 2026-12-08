@@ -366,3 +366,8 @@ PDF statement (and its download): "Money received" leads, credit shown as "Sold 
 - CHASE says "reminder prepared", not "reminded" (a prepared link does not prove the owner sent it).
 - Claims corrected: reminders are prepared for the owner to send; screenshot checks flag suspicious screenshots and do not verify transfers; Growth vs Starter video wording fixed (both clean; Growth also drops the Unbarmore mark on receipts, invoices and flyers); welcome message leads with the outcome.
 - No database, payment, price, trial, onboarding-routing or scheduled-job change. Rollback: revert the merge commit.
+
+### Phase 1 follow-up (approved rules)
+- Profit rule is now by the VALUE of sales: exact when every sale has a cost; "up to ₦P (between ₦(P−U) and ₦P)" only when unpriced sales U ≤ 5% of sales AND ≤ 25% of the profit shown AND profit is positive; otherwise no profit figure.
+- "Cash left" is gone everywhere. One line: "Money in minus money out (as recorded)" and "This is not your bank or cash balance." (money received − running costs − stock bought).
+- "Priority help" removed from the Growth plan card and the landing page (no such service exists).
