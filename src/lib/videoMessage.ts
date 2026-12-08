@@ -4,6 +4,7 @@ import { displayPhone } from './phone.js';
 import { videoWatermark } from './watermark.js';
 import { postText } from './videoPost.js';
 import { reply, type Reply } from '../services/whatsapp.js';
+import { env } from '../config/env.js';
 
 type Args = { phone: string; videoId: string; business: Awaited<ReturnType<typeof getBusiness>>; product: Awaited<ReturnType<typeof getProduct>>; row: Record<string, unknown>; videoPath: string; bytes: number | null; late?: boolean };
 
@@ -15,7 +16,8 @@ export async function videoMessage(a: Args): Promise<Reply> {
   const { business, product, row } = a;
   const shopPhone = displayPhone(business.sales_phone ?? business.owner_phone);
   return reply(a.phone).video(await signedUrl('videos', a.videoPath, 6 * 3600)).text(
-    postText({ hook: (row.promo_hook as string | null) ?? null, productName: product.name, priceNgn: Number(product.selling_price_ngn) || null, delivery: (row.delivery_info as string | null) ?? null, shopPhone, shopName: business.name }),
+    postText({ hook: (row.promo_hook as string | null) ?? null, productName: product.name, priceNgn: Number(product.selling_price_ngn) || null, delivery: (row.delivery_info as string | null) ?? null, shopPhone, shopName: business.name,
+      promo: videoWatermark(row, business.subscription_tier) !== 'none' && business.referral_code ? { botNumber: env.WHATSAPP_DISPLAY_NUMBER, referralCode: String(business.referral_code) } : null }),
   );
 }
 

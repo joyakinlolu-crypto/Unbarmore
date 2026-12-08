@@ -79,7 +79,7 @@ export async function renderVideo(input: RenderInput, maxrateK = 1300): Promise<
 
 async function renderOnce(input: RenderInput, maxrateK = 1300): Promise<{ bytes: number; duration: number }> {
   const voiceDur = input.voiceover ? await probeDuration(input.voiceover) : 0;
-  const endCard = input.watermark === 'full' ? (input.mini ? 1.2 : 1.6) : 0;
+  const endCard = input.watermark === 'full' ? 2.6 : 0;
   // Speech is never cut off: if the voice would overrun the video, it is sped up (at most 1.25x) to fit.
   const maxTotal = input.mini ? MINI_VIDEO.maxSeconds : 20;
   const minTotal = input.mini ? MINI_VIDEO.minSeconds : 15;
@@ -149,12 +149,12 @@ async function renderOnce(input: RenderInput, maxrateK = 1300): Promise<{ bytes:
   );
   if (input.watermark === 'full') {
     const a = await textFile(input.workDir, 'wm1', input.contactPhone ?? 'Order on WhatsApp');
-    const b = await textFile(input.workDir, 'wm2', 'Made with Unbarmore');
+    const b = await textFile(input.workDir, 'wm2', 'Make yours free');
     const c = await textFile(input.workDir, 'wm3', 'unbarmore.com');
     const at = `enable='gte(t,${slidesDur.toFixed(2)})'`;
     draw.push(`drawtext=fontfile='${font}':textfile='${a}':fontsize=${input.contactPhone ? 84 : 70}:fontcolor=0xFFD23F:x=(w-text_w)/2:y=h*0.40:${at}`);
-    draw.push(`drawtext=fontfile='${font}':textfile='${b}':fontsize=60:fontcolor=white:x=(w-text_w)/2:y=h*0.52:${at}`);
-    draw.push(`drawtext=fontfile='${font}':textfile='${c}':fontsize=44:fontcolor=white@0.7:x=(w-text_w)/2:y=h*0.58:${at}`);
+    draw.push(`drawtext=fontfile='${font}':textfile='${b}':fontsize=64:fontcolor=white:x=(w-text_w)/2:y=h*0.52:${at}`);
+    draw.push(`drawtext=fontfile='${font}':textfile='${c}':fontsize=70:fontcolor=white:x=(w-text_w)/2:y=h*0.58:${at}`);
   } else if (input.watermark === 'subtle') {
     const b = await textFile(input.workDir, 'wm', 'unbarmore.com');
     draw.push(`drawtext=fontfile='${font}':textfile='${b}':fontsize=30:fontcolor=white@0.55:x=w-text_w-36:y=h-text_h-40:enable='gte(t,${(slidesDur - 2.5).toFixed(2)})'`);
