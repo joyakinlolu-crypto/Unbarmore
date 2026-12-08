@@ -25,7 +25,7 @@ export function firstFollowUpOn(today: string, said?: string | null): string {
 /** What happens after the owner has been shown a follow-up: nudge 1 → another in 3 days; nudge 2 → 5 more days of silence, then it is closed. */
 export const nextAfterNudge = (today: string, nudgesSentNow: number): string => addDaysYmd(today, nudgesSentNow >= MAX_NUDGES ? CLOSE_AFTER_DAYS : SECOND_FOLLOW_UP_DAYS);
 
-export interface OpenInquiry { id: string; customer_name: string; customer_phone: string | null; item: string; quoted_ngn: number | null; created_at: string; next_follow_up_on: string | null; nudges_sent: number }
+export interface OpenInquiry { id: string; customer_name: string | null; customer_phone: string | null; snippet?: string | null; item: string; quoted_ngn: number | null; created_at: string; next_follow_up_on: string | null; nudges_sent: number }
 
 /** Due today or earlier, and still within its two nudges. A third visit is the closing check (handled by the caller: closed as "no answer"). */
 export const isDue = (i: Pick<OpenInquiry, 'next_follow_up_on'>, today: string): boolean => !!i.next_follow_up_on && i.next_follow_up_on <= today;
@@ -41,12 +41,16 @@ export const agoText = (createdIso: string, today: string): string => {
 
 const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
+/** How an inquiry is called in a list: the person's name, or "Someone" when the owner did not know who it was. */
+export const labelOf = (i: Pick<OpenInquiry, 'customer_name'>): string => (i.customer_name && i.customer_name.trim() ? i.customer_name.trim() : 'Someone');
+
 /** The message the owner sends (tap-to-send, from their own WhatsApp). Polite, short, no pressure, and it never invents a deadline or a discount. */
-export function nudgeText(o: { customer: string; item: string; quotedNgn: number | null; nudge: 1 | 2; business: string }): string {
+export function nudgeText(o: { customer: string | null; item: string; quotedNgn: number | null; nudge: 1 | 2; business: string }): string {
   const price = o.quotedNgn ? ` at ${ngn(o.quotedNgn)}` : '';
+  const who = o.customer && o.customer.trim() ? ` ${first(o.customer)}` : '';       // no name known: no name in the greeting
   return o.nudge === 1
-    ? `Good day ${first(o.customer)}, this is ${o.business}. I am checking if you are still interested in the ${o.item}${price}. I can keep it for you. Just let me know. Thank you.`
-    : `Hello ${first(o.customer)}, ${o.business} here. The ${o.item}${price} is still available. If you would like me to reserve it for you, send me a message. Thank you.`;
+    ? `Good day${who}, this is ${o.business}. I am checking if you are still interested in the ${o.item}${price}. I can keep it for you. Just let me know. Thank you.`
+    : `Hello${who}, ${o.business} here. The ${o.item}${price} is still available. If you would like me to reserve it for you, send me a message. Thank you.`;
 }
 
 /** A later sale to this person closes their inquiry: same name, or the same first name when one side gave only a first name. */
@@ -59,8 +63,30 @@ export function sameCustomer(a: string, b: string): boolean {
 }
 
 /** Does this typed command name this inquiry ("WON Chinedu")? Same matching as a sale. */
-export const matchesName = (inquiryName: string, typed: string): boolean => sameCustomer(inquiryName, typed);
+export const matchesName = (inquiryName: string | null, typed: string): boolean => !!inquiryName && sameCustomer(inquiryName, typed);
 
 export const PROMPT_DAYS = [1, 3, 5];                       // Mon, Wed, Fri (Lagos weekday numbers)
 export const eveningPromptLine = (lagosWeekday: number): string | null =>
   PROMPT_DAYS.includes(lagosWeekday) ? '🙋 *Did anyone ask your price today and not buy?* Send me a voice note with their names and what they asked, so you do not lose them.' : null;
+
+
+/**
+ * The reply the owner can send to a forwarded inquiry. The AI writes it, but it must never promise what the owner did not: any number or price in it must
+ * already be in what the customer wrote (or the price the owner gave), and nothing that sounds like a discount or a deadline. Otherwise a plain safe reply is used.
+ */
+export const GENERIC_REPLY = 'Good day! Thank you for your message. Let me confirm the details and get back to you shortly.';
+export function safeSuggestedReply(candidate: string | null | undefined, customerMessage: string | null | undefined, quotedNgn?: number | null): string {
+  const c = (candidate ?? '').replace(/\s+/g, ' ').trim();
+  if (c.length < 8 || c.length > 400) return GENERIC_REPLY;
+  if (/\b(discount|% ?off|free delivery|last price|today only|limited stock|few left|hurry|special offer)\b/i.test(c)) return GENERIC_REPLY;
+  const digits = (x: string) => (x.match(/\d[\d,.]*/g) ?? []).map((t) => t.replace(/[,.]/g, ''));
+  const allowed = new Set([...digits(customerMessage ?? ''), ...(quotedNgn ? [String(Math.round(quotedNgn))] : [])]);
+  for (const n of digits(c)) if (!allowed.has(n)) return GENERIC_REPLY;
+  return c;
+}
+
+/** What a forwarded message is called in the "is this an inquiry?" question: a short quote of it. */
+export const previewOf = (text: string | null | undefined, max = 90): string => {
+  const t = (text ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+};

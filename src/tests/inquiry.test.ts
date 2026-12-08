@@ -208,7 +208,7 @@ describe('telling the bot about an inquiry', () => {
   it('"Chinedu asked for 3 bags of rice, I said 30k each": saved as open, follow-up in 2 days, a Remove button, no money recorded', async () => {
     spoken({ customer_name: 'Chinedu', item: '3 bags of rice', quoted_ngn: 30_000 });
     const r = await say(OWNER, 'Chinedu asked for 3 bags of rice, I told him 30k each');
-    expect(r).toMatch(/Noted:\* Chinedu asked about 3 bags of rice \(₦30,000\)/); expect(r).toMatch(/Wednesday 9 Dec/); expect(buttons(r)).toEqual(['INQX:q9']);
+    expect(r).toMatch(/Saved:\* Chinedu asked about 3 bags of rice \(₦30,000\)/); expect(r).toMatch(/Wednesday 9 Dec/); expect(buttons(r)).toEqual(['INQX:q9']);
     const ins = inqWrites().find((w) => w.op === 'insert')!.args as Record<string, unknown>;
     expect(ins).toMatchObject({ business_id: BID, customer_name: 'Chinedu', customer_key: 'chinedu', item: '3 bags of rice', quoted_ngn: 30_000, next_follow_up_on: '2026-12-09', source: 'text' });
     expect(touched('transactions')).toBe(false);                                         // an inquiry is never a sale
@@ -221,16 +221,21 @@ describe('telling the bot about an inquiry', () => {
     expect(ins).toMatchObject({ next_follow_up_on: '2026-12-11', customer_phone: '2348031234567', quoted_ngn: null });
   });
 
-  it('with no name it asks who, and saves nothing', async () => {
+  it('with no name it STILL saves (nobody is forced to give a name), keeps it as "someone", and asks once, optionally, who it is', async () => {
     spoken({ item: 'rice' });
     const r = await say(OWNER, 'somebody asked about rice');
-    expect(r).toMatch(/Tell me who asked/); expect(inqWrites().some((w) => w.op === 'insert')).toBe(false);
+    expect(r).toMatch(/someone asked about rice/); expect(r).toMatch(/Who is this\? \*Optional/);
+    expect(inqWrites().find((w) => w.op === 'insert')!.args).toMatchObject({ customer_name: null, customer_key: null, item: 'rice' });
+  });
+  it('with neither a name nor anything they asked about, it asks what they asked (a name stays optional)', async () => {
+    spoken({});
+    expect(await say(OWNER, 'somebody asked')).toMatch(/Tell me what they asked about[\s\S]*A name is optional/);
   });
 
   it('staff cannot add to the owner\'s pipeline', async () => {
     as('staff'); session('IDLE', {}, STAFF); spoken({ customer_name: 'Chinedu', item: 'rice' });
     const r = await say(STAFF, 'Chinedu asked for rice');
-    expect(inqWrites().some((w) => w.op === 'insert')).toBe(false); expect(r).not.toMatch(/Noted/);
+    expect(inqWrites().some((w) => w.op === 'insert')).toBe(false); expect(r).not.toMatch(/Saved/);
   });
 
   it('the Remove button closes it as lost (only the owner\'s own)', async () => {

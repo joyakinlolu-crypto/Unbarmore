@@ -14,3 +14,11 @@ export function looksLikePersonName(text: string | null | undefined): boolean {
   if (words.some((w) => COMMANDISH.test(w)) && words.length <= 2) return false;
   return true;
 }
+
+const NOT_NAME_WORDS = new Set(['what', 'whats', 'is', 'are', 'was', 'the', 'my', 'your', 'how', 'who', 'whom', 'when', 'where', 'why', 'which', 'show', 'send', 'give', 'make', 'tell', 'please', 'pls', 'abeg', 'profit', 'sales', 'sale', 'sold', 'bought', 'balance', 'debt', 'debts', 'owe', 'owes', 'today', 'yesterday', 'tomorrow', 'week', 'month', 'plans', 'plan', 'price', 'prices', 'cost', 'costs', 'i', 'you', 'we', 'they', 'can', 'do', 'does', 'did', 'have', 'has', 'want', 'need', 'and', 'or', 'for', 'to', 'of', 'in', 'on', 'with', 'about', 'not', 'no', 'yes', 'ok', 'okay', 'thanks', 'thank']);
+/** A stricter check for "the bot just asked who this is": at most 3 words, none of the everyday words of a question or a command. "what is my profit today" is not a name. */
+export function looksLikeShortName(text: string | null | undefined): boolean {
+  if (!looksLikePersonName(text)) return false;
+  const words = (text ?? '').trim().toLowerCase().split(/\s+/);
+  return words.length <= 3 && !words.some((w) => NOT_NAME_WORDS.has(w.replace(/[.'’-]/g, '')));
+}

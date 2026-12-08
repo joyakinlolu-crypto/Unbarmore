@@ -26,8 +26,9 @@ import { connectSheet, extractSheetId, SHEETS_SERVICE_EMAIL } from '../services/
 import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../services/paystack.js';
 import { pendingPayout } from '../services/payouts.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
-import { looksLikePersonName } from '../lib/personName.js';
-import { closeByName, inquiriesReply, recordInquiry, removeInquiry } from '../flows/inquiry.js';
+import { looksLikePersonName, looksLikeShortName } from '../lib/personName.js';
+import { closeByName, inquiriesReply, nameInquiry, recordInquiry, removeInquiry, waitingForNameNow } from '../flows/inquiry.js';
+import { askIsInquiry, contactCardReply, forwardButton, isForwarded } from '../flows/forwardInquiry.js';
 import { answerStaffQuestion, staffInfoReply } from '../flows/staffQuestion.js';
 import { voiceCommand } from '../lib/voiceCommand.js';
 import { isPaidTier, planCard } from '../lib/planCard.js';
@@ -279,7 +280,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     await stopWaitingForFix(phone);   // new photos mean a new video: a name typed next is for that one, not a fix
     await redis.set(`img_seen:${phone}`, String(Date.now()), 'EX', 90);   // when the last photo arrived (the next batch waits for a quiet moment)
     await redis.multi()
-      .rpush(IMG_KEY(phone), JSON.stringify({ mediaId: msg.image.id, caption: msg.image.caption ?? '', mime: msg.image.mime_type }))
+      .rpush(IMG_KEY(phone), JSON.stringify({ mediaId: msg.image.id, caption: msg.image.caption ?? '', mime: msg.image.mime_type, forwarded: isForwarded(msg) }))
       .pexpire(IMG_KEY(phone), 120_000)
       .exec();
     await imageBatchQueue.add('flush', { phone }, {
@@ -293,6 +294,15 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
 
   const buttonId = msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload ?? null;
   if (buttonId) return onButton(actor, buttonId, session);
+
+  // A shared contact card: the name and number of someone the owner is telling us about (kept with the inquiry we just asked "who is this?" about).
+  if (msg.type === 'contacts') return actor.isStaff ? null : contactCardReply(actor, msg.contacts);
+
+  // A FORWARDED message is what someone else wrote (usually a customer asking). It is never the owner's own words, so it must not be read as a command, as the answer
+  // to a question the bot is asking, or as a sale: it goes straight to the router, which decides whether it is an inquiry or asks the owner.
+  if (isForwarded(msg) && msg.type === 'text' && msg.text?.body?.trim()) {
+    return runBrain(actor, { text: msg.text.body.trim(), forwarded: true, sentAt: occurredAt(msg.timestamp) }, session);
+  }
 
   // Edit flow: whatever comes next (text OR voice) replaces the pending batch. Nothing was charged for the pending
   // batch (metering happens at confirmation), so there is nothing to refund. A voice note the plan can't take
@@ -341,6 +351,15 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     }
     const fixed = await videoFixHook(actor, text, session.current_state);
     if (fixed) return fixed;
+    // The bot just asked "who is this?" about a forwarded inquiry: a name and/or a number now belongs to it (30 minutes).
+    if (!actor.isStaff && session.current_state === 'IDLE') {
+      const waiting = await waitingForNameNow(phone);
+      if (waiting) {
+        const num = text.match(/(?:\+?234|0)[\d\s-]{9,13}/)?.[0] ?? null;
+        const nm = text.replace(num ?? '', '').replace(/\s+/g, ' ').trim();
+        if (num || (nm && looksLikeShortName(nm))) return nameInquiry(actor, waiting, { name: looksLikeShortName(nm) ? nm : null, phone: num });
+      }
+    }
     // A lone name right after an entry that owes money but has no customer: it is the customer's name (no need to tap Edit first).
     if (session.current_state === 'IDLE' && looksLikePersonName(text)) {
       const waiting = await latestNamelessPending(actor).catch(() => null);
@@ -380,7 +399,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     // Waiting for the right product name to fix a video: a voice note cannot be turned into a name safely, so ask for it typed (not sent to the AI, which used to mistake it for a stock entry).
     if (await isWaitingForFix(phone)) return reply(phone).text('🎙️ Please *type* the right product name (a few words), like _Premium honey 500ml_, and I will remake the video.');
     const audio = await downloadMedia(msg.audio.id);
-    return runBrain(actor, { audio, sentAt: occurredAt(msg.timestamp), carried: carriedDate, replacing }, session);
+    return runBrain(actor, { audio, sentAt: occurredAt(msg.timestamp), carried: carriedDate, replacing, forwarded: isForwarded(msg) }, session);
   }
   if (msg.type === 'document' && msg.document?.mime_type?.startsWith('image/')) {
     const image = await downloadMedia(msg.document.id);
@@ -1093,6 +1112,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'VRES': return recordVideoResult(actor, a, b2);
     case 'STF': return answerStaffQuestion(actor, a);
     case 'INQX': return removeInquiry(actor, a);
+    case 'FWD': return forwardButton(actor, a, b2);
     case 'VFIX': return askVideoFix(actor);
     case 'VREAL': return remakeWithRealPhotos(actor);
     case 'MSA': return acceptMarginShield(actor, a!, Number(b2));
@@ -1153,7 +1173,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
 
 async function runBrain(
   actor: Actor,
-  input: { sentAt?: string | null; carried?: string | null; replacing?: string | null; text?: string; audio?: { data: Buffer; mimeType: string }; image?: { data: Buffer; mimeType: string; caption?: string } },
+  input: { sentAt?: string | null; carried?: string | null; replacing?: string | null; forwarded?: boolean; text?: string; audio?: { data: Buffer; mimeType: string }; image?: { data: Buffer; mimeType: string; caption?: string } },
   session: Session,
 ): Promise<Reply> {
   // Resolve Smart Order Codes to product names so "sold 2 UNB-7K2" logs against the right product.
@@ -1178,7 +1198,7 @@ async function runBrain(
   }
 
   const brain: BrainResult = await routeMessage({
-    ...input, text,
+    ...input, text, forwarded: input.forwarded,
     business: {
       name: actor.business.name, recentProducts: await recentProductNames(actor.business.id), todayWat: watDateKey(),
       // The debtor list goes to the model for the owner only (it helps match a payment to a debtor). Staff: nothing, so nothing can be echoed back.
@@ -1208,6 +1228,15 @@ async function runBrain(
       .button(BTN.confirm(input.replacing), '✅ Confirm').button(BTN.edit(input.replacing), '✏️ Edit');
   }
 
+  // A forwarded message: inquiry if it clearly is one, otherwise ASK (never guess, never stay silent). A forwarded message is not the owner's own sale, debt or product update.
+  if (input.forwarded) {
+    const snippet = (input.text ?? brain.transcript ?? input.image?.caption ?? '').toString();
+    const kind = input.audio ? 'voice' : input.image ? 'image' : 'text';
+    if (brain.intent === 'RECORD_INQUIRY') return recordInquiry(actor, { ...(brain.inquiry ?? {}), customer_message: brain.inquiry?.customer_message ?? snippet }, input.audio ? 'voice' : 'text', { forwarded: true, snippet });
+    const keepsNormal = ['VERIFY_BANK_ALERT', 'UNDO_LAST', 'CORRECT_LAST', 'QUERY_BUSINESS', 'CHASE_DEBTS', 'CREATE_QUOTE', 'CREATE_VIDEO_SCRIPT', 'SAVE_LOGO', 'CUSTOMER_OUTREACH', 'BUSINESS_ADVICE'];
+    if (!keepsNormal.includes(brain.intent)) return askIsInquiry(actor, snippet, kind);
+  }
+
   switch (brain.intent) {
     case 'LOG_TRANSACTION': {
       if (!brain.transactions?.length) return reply(actor.phone).text(brain.clarification_needed ?? 'I couldn\'t find an amount. Try: _"sold 2 lace 50k cash"_');
@@ -1231,7 +1260,7 @@ async function runBrain(
       return reply(actor.phone).text('✅ *That looks like your logo, so I saved it.* It now appears on your receipts, invoices and statements.', 'It was a product photo? Say *LOGO REMOVE*, then send the photo again with a caption like _Ankara gown 15k_.');
     }
     case 'CREATE_QUOTE': return brain.quote ? createQuote(actor, brain.quote) : reply(actor.phone).text('Tell me the customer, the items and prices, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k, valid 3 days_');
-    case 'RECORD_INQUIRY': return recordInquiry(actor, brain.inquiry ?? {}, input.audio ? 'voice' : 'text');
+    case 'RECORD_INQUIRY': return recordInquiry(actor, brain.inquiry ?? {}, input.audio ? 'voice' : 'text', { snippet: brain.inquiry?.customer_message ?? null });
     case 'RECORD_DEBTS': return proposeDebts(actor, redis, brain.debts);
     case 'SET_PRODUCTS': return proposeProducts(actor, redis, brain.products);
     case 'UPDATE_CUSTOMER': return saveCustomerPhone(actor, brain.customer_update?.name ?? '', brain.customer_update?.phone ?? '');
@@ -1442,7 +1471,7 @@ export async function processImageJob(job: Job<{ phone: string }>, token?: strin
 }
 
 async function processImageBatch(phone: string, raw: string[], scope: string): Promise<void> {
-  const items = raw.map((s) => JSON.parse(s) as { mediaId: string; caption: string; mime: string });
+  const items = raw.map((s) => JSON.parse(s) as { mediaId: string; caption: string; mime: string; forwarded?: boolean });
 
   const actor = await resolveActor(phone);
   if (!actor) return;
@@ -1494,7 +1523,7 @@ async function processImageBatch(phone: string, raw: string[], scope: string): P
     r = await askOrStartVideo(actor, images, quick.name, quick.price, quick.delivery ?? undefined, quick.voice);
   } else if (images.length === 1) {
     // One image is ambiguous: transfer screenshot, supplier receipt, or a single product photo. Let Gemini decide.
-    r = await runBrain(actor, { image: { ...images[0]!, caption } }, await getSession(phone));
+    r = await runBrain(actor, { image: { ...images[0]!, caption }, forwarded: !!items[0]?.forwarded }, await getSession(phone));
   } else {
     // Several images at once = product photos for a video.
     const brain = caption

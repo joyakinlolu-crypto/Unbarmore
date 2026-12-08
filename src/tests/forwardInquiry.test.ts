@@ -1,0 +1,304 @@
+/** Forward as inquiry: a forwarded message is recorded as an inquiry (no name needed), or the owner is asked; names arrive later by text or a shared contact. Real router, fake records. (harness from catchupDates) CATCH-UP SLICE 1: DATES. Naming the day in a message, DATE / the 📅 button on the waiting card, and keeping the day through Edit, proven through the REAL router (harness copied from priceWarningRouter.test.ts). */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  Object.assign(process.env, {
+    SUPABASE_URL: 'http://x.co', SUPABASE_SERVICE_ROLE_KEY: 'x', WHATSAPP_ACCESS_TOKEN: 'x', WHATSAPP_PHONE_NUMBER_ID: 'x',
+    WHATSAPP_DISPLAY_NUMBER: '2348000000000', WHATSAPP_APP_SECRET: 's', WHATSAPP_VERIFY_TOKEN: 'verify-token-123', GEMINI_API_KEY: 'x',
+    REDIS_URL: 'redis://localhost:6379',
+  });
+});
+
+type Entry = { k: 'from' | 'rpc' | 'write'; name: string; op?: string; args?: unknown; eq?: Record<string, unknown> };
+const h = vi.hoisted(() => {
+  const state = {
+    tables: {} as Record<string, Record<string, unknown>[]>,
+    rpcs: {} as Record<string, unknown>,
+    log: [] as Entry[],
+    fetches: [] as { to: string; body: string }[],
+    redis: new Map<string, unknown>(),
+    brain: null as unknown,
+    routeCalls: [] as { business: { owing?: string[] } }[],
+    pdfs: [] as Record<string, unknown>[],
+  };
+  function chain(table: string) {
+    const eq: Record<string, unknown> = {};
+    let op = 'select'; let payload: unknown;
+    const run = (single: boolean) => {
+      if (op !== 'select') state.log.push({ k: 'write', name: table, op, args: payload, eq: { ...eq } });
+      const rows = (state.tables[table] ?? []).filter((r) => Object.entries(eq).every(([c, v]) => !(c in r) || r[c] === v));
+      return { data: single ? (rows[0] ?? null) : rows, error: null, count: rows.length };
+    };
+    const p: any = new Proxy({}, {
+      get(_t, prop: string) {
+        if (prop === 'then') return (res: any, rej: any) => Promise.resolve(run(false)).then(res, rej);
+        if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve(run(true));
+        if (prop === 'eq') return (c: string, v: unknown) => { eq[c] = v; return p; };
+        if (['update', 'insert', 'upsert', 'delete'].includes(prop)) return (a: unknown) => { op = prop; payload = a; return p; };
+        return () => p;
+      },
+    });
+    return p;
+  }
+  const storage = { from: () => ({
+    upload: async () => ({ error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.example/x' }, error: null }),
+    download: async () => ({ data: new Blob([new Uint8Array([1])]), error: null }), list: async () => ({ data: [], error: null }), remove: async () => ({ error: null }),
+  }) };
+  const client = {
+    from: (t: string) => { state.log.push({ k: 'from', name: t }); return chain(t); },
+    rpc: (name: string, args: unknown) => { state.log.push({ k: 'rpc', name, args }); return Promise.resolve({ data: state.rpcs[name] ?? null, error: null }); },
+    storage,
+  };
+  class FakeRedis {
+    on() { return this; }
+    async get(k: string) { return (state.redis.get(k) as string | undefined) ?? null; }
+    async set(k: string, v: unknown, ...a: unknown[]) { if (a.includes('NX') && state.redis.has(k)) return null; state.redis.set(k, String(v)); return 'OK'; }
+    async getdel(k: string) { const v = state.redis.get(k) ?? null; state.redis.delete(k); return v; }
+    async del(...ks: string[]) { ks.forEach((k) => state.redis.delete(k)); return ks.length; }
+    async incr(k: string) { const n = Number(state.redis.get(k) ?? 0) + 1; state.redis.set(k, n); return n; }
+    async expire() { return 1; } async pexpire() { return 1; }
+    async lpush(k: string, ...v: string[]) { const l = (state.redis.get(k) as string[] | undefined) ?? []; l.unshift(...v); state.redis.set(k, l); return l.length; }
+    async rpush(k: string, ...v: string[]) { const l = (state.redis.get(k) as string[] | undefined) ?? []; l.push(...v); state.redis.set(k, l); return l.length; }
+    async ltrim() { return 'OK'; }
+    async lrange(k: string) { return [...((state.redis.get(k) as string[] | undefined) ?? [])]; }
+    multi() { const m: any = { rpush: () => m, pexpire: () => m, lrange: () => m, del: () => m, exec: async () => [] }; return m; }
+  }
+  return { state, client, FakeRedis };
+});
+
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => h.client }));
+vi.mock('ioredis', () => ({ Redis: h.FakeRedis }));
+vi.mock('bullmq', () => ({
+  Queue: class { add = vi.fn(async () => undefined); getJobCounts = vi.fn(async () => ({ waiting: 0, active: 0 })); getJob = vi.fn(async () => undefined); upsertJobScheduler = vi.fn(); },
+  Worker: class { on() { return this; } close() { return Promise.resolve(); } },
+  DelayedError: class DelayedError extends Error {},
+}));
+vi.mock('../services/googleSheets.js', () => ({ appendLedgerRows: async () => undefined, connectSheet: async () => true, extractSheetId: (t: string) => (/docs\.google\.com/.test(t) ? 'sheet1' : null), SHEETS_SERVICE_EMAIL: 'sheets@example.com' }));
+vi.mock('../services/pdfGenerator.js', async (orig) => {
+  const real = await orig<typeof import('../services/pdfGenerator.js')>();
+  return { ...real, receiptPdf: vi.fn(async (a: Record<string, unknown>) => { h.state.pdfs.push(a); return Buffer.from('%PDF'); }) };
+});
+vi.mock('../services/geminiBrain.js', async (orig) => {
+  const real = await orig<typeof import('../services/geminiBrain.js')>();
+  return { ...real, routeMessage: vi.fn(async (input: { business: { owing?: string[] } }) => { h.state.routeCalls.push(input); return h.state.brain; }) };
+});
+
+import { handle } from '../workers/messageWorker.js';
+
+
+// ───────────── helpers ─────────────
+const OWNER = '2348000000001', STAFF = '2348000000002', BID = 'b1';
+const NOW = () => new Date().toISOString();
+
+const business = (over: Record<string, unknown> = {}) => ({
+  id: BID, name: 'Bareeju Farms', owner_phone: OWNER, subscription_tier: 'growth_15k', tx_logged_this_month: 0, rc_number: null, logo_url: 'none',
+  total_value_recovered_ngn: 0, google_sheet_id: null, referral_wallet_ngn: 7777, referral_code: 'UNBAR-TEST', studio_theme: 'clean_minimalist',
+  videos_used_this_month: 0, video_credits: 0, created_at: NOW(), trial_ends_at: NOW(), subscription_expires_at: NOW(), pay_details: null, staff_can_record_expenses_and_restock: false,
+  ...over,
+});
+function as(role: 'owner' | 'staff', biz: Record<string, unknown> = {}) {
+  const b = business(biz);
+  const phone = role === 'owner' ? OWNER : STAFF;
+  h.state.tables.business_users = [{ id: role === 'owner' ? 'u-owner' : 'u-staff', business_id: b.id, phone_number: phone, full_name: role === 'owner' ? 'Bareeju' : 'Ngozi', role, is_active: true, businesses: b }];
+  return phone;
+}
+const sessionRow = (phone: string, state = 'IDLE', payload: Record<string, unknown> = {}, lastInbound = NOW()) => ({ phone_number: phone, business_id: BID, current_state: state, pending_payload: payload, last_inbound_at: lastInbound });
+/** Put one person mid-conversation. Both people always have a session row (the owner's decides whether the free 24h window is open). */
+const session = (state = 'IDLE', payload: Record<string, unknown> = {}, phone = STAFF, ownerLastInbound = NOW()) => {
+  const rows = [sessionRow(OWNER, 'IDLE', {}, ownerLastInbound), sessionRow(STAFF)].filter((r) => r.phone_number !== phone);
+  h.state.tables.whatsapp_sessions = [...rows, sessionRow(phone, state, payload, phone === OWNER ? ownerLastInbound : NOW())];
+};
+let seq = 0;
+const text = (from: string, body: string) => ({ from, id: `m${++seq}`, type: 'text', timestamp: String(Math.floor(Date.now() / 1000)), text: { body } }) as never;
+const tap = (from: string, id: string) => ({ from, id: `m${++seq}`, type: 'interactive', timestamp: String(Math.floor(Date.now() / 1000)), interactive: { type: 'button_reply', button_reply: { id, title: 'x' } } }) as never;
+const out = (r: { toPayload(): Record<string, unknown> } | null) => (r ? JSON.stringify(r.toPayload()) : '');
+const say = async (from: string, body: string) => out(await handle(text(from, body), null));
+const press = async (from: string, id: string) => out(await handle(tap(from, id), null));
+
+/** What the database was asked to do. Identity lookups (who is this, what state are they in) are not "data". */
+const IDENTITY = new Set(['business_users', 'whatsapp_sessions']);
+const dataTouches = () => h.state.log.filter((e) => (e.k === 'from' && !IDENTITY.has(e.name)) || e.k === 'rpc' || (e.k === 'write' && !IDENTITY.has(e.name)));
+const touched = (table: string) => h.state.log.some((e) => e.k === 'from' && e.name === table);
+const rpcCalled = (name: string) => h.state.log.some((e) => e.k === 'rpc' && e.name === name);
+const writes = (table?: string) => h.state.log.filter((e) => e.k === 'write' && (!table || e.name === table));
+const sentTo = (to: string) => h.state.fetches.filter((f) => f.to === to).map((f) => f.body).join('\n');
+const brain = (b: Record<string, unknown>) => { h.state.brain = { language: 'english', ...b }; };
+
+const CUSTOMERS = [{ id: 'c1', business_id: BID, name: 'Mama Tunde', phone_number: '2348031234567', outstanding_debt_ngn: 25000, total_spent_ngn: 90000, debt_since: '2026-10-01T00:00:00Z', name_key: 'mama tunde' }];
+const PRODUCTS = [{ id: 'p1', business_id: BID, name: 'Lace', name_key: 'lace', sku_code: 'UNB-7K2', stock_qty: 10, cost_price_ngn: 15000, selling_price_ngn: 20000, last_sold_at: '2026-01-01T00:00:00Z' }];
+
+beforeEach(() => {
+  h.state.tables = {}; h.state.rpcs = {}; h.state.log = []; h.state.fetches = []; h.state.redis.clear(); h.state.brain = null; h.state.routeCalls = []; h.state.pdfs = [];
+  h.state.rpcs = { consume_quota: true, confirm_batch: 1, undo_batch: true, refund_quota: null, ledger_summary: [{ revenue_ngn: '987654', cash_in_ngn: '500000', expenses_ngn: '100000', restock_ngn: '0', debt_collected_ngn: '40000', net_profit_ngn: '777777', tx_count: '3', cogs_ngn: '10', true_gross_ngn: '1', unpriced_revenue_ngn: '0' }] };
+  session();
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+    const b = JSON.parse(init.body); h.state.fetches.push({ to: b.to, body: init.body });
+    return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'wamid.1' }] }) };
+  }));
+});
+
+
+
+
+// Monday 7 Dec 2026, 21:30 in Lagos: the owner is at home, recording the day's (and yesterday's) sales.
+const TONIGHT = new Date('2026-12-07T20:30:00Z');
+const SUNDAY_NOON = '2026-12-06T11:00:00.000Z';
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(TONIGHT);
+  // the fake database answers "find this customer / product" with whatever is seeded, so the new entries can be built
+  h.state.tables.customers = [{ id: 'c-ada', business_id: BID, name: 'Ada', name_key: 'ada' }];
+  h.state.tables.products = [{ id: 'p-honey', business_id: BID, name: 'Honey', name_key: 'honey', sku_code: 'UNB-HNY', cost_price_ngn: 0, selling_price_ngn: 7000, stock_qty: 50 }];
+});
+afterEach(() => { vi.useRealTimers(); });
+
+const buttons = (r: string) => [...r.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]!);
+const sale = (qty: number, unit: number, who: string | null, item = 'Honey') => ({ type: 'sale', item_name: item, quantity: qty, unit_price_ngn: unit, amount_ngn: qty * unit, amount_paid_ngn: qty * unit, payment_method: 'cash', customer_name: who });
+const insertedDates = () => writes('transactions').filter((w) => w.op === 'insert').flatMap((w) => (w.args as { transaction_date?: string }[]).map((r) => r.transaction_date));
+const dateUpdates = () => writes('transactions').filter((w) => w.op === 'update' && (w.args as { transaction_date?: string }).transaction_date);
+const pendingRow = (over: Record<string, unknown> = {}) => ({
+  id: 'p-1', business_id: BID, batch_id: 'b-pend', logged_by_user_id: 'u-owner', tx_type: 'sale', status: 'pending_confirm', description: '2 × Honey', category: 'Sales',
+  quantity: 2, unit_price_ngn: 7000, total_amount_ngn: 14000, amount_paid_ngn: 14000, balance_due_ngn: 0, payment_method: 'cash', customer_id: 'c-ada', customers: { name: 'Ada' },
+  source_channel: 'whatsapp_text', transaction_date: TONIGHT.toISOString(), created_at: TONIGHT.toISOString(), confirmed_at: null, ...over,
+});
+const brainSaw = () => (h.state.routeCalls[0] as unknown as { text?: string } | undefined)?.text;
+
+import { GENERIC_REPLY, labelOf, nudgeText, previewOf, safeSuggestedReply } from '../lib/inquiry.js';
+import { dueInquiries, winInquiriesFor } from '../flows/inquiry.js';
+import { composeMorning, type MorningFacts } from '../flows/morning.js';
+import { isForwarded } from '../flows/forwardInquiry.js';
+
+const fwd = (from: string, body: string) => ({ from, id: `m${++seq}`, type: 'text', timestamp: String(Math.floor(Date.now() / 1000)), text: { body }, context: { forwarded: true } }) as never;
+const forward = async (from: string, body: string) => out(await handle(fwd(from, body), null));
+const contact = (from: string, name: string, phone: string) => ({ from, id: `m${++seq}`, type: 'contacts', timestamp: String(Math.floor(Date.now() / 1000)), contacts: [{ name: { formatted_name: name }, phones: [{ phone, wa_id: phone.replace(/\D/g, '') }] }] }) as never;
+const sentCtx = () => h.state.routeCalls[0] as unknown as { forwarded?: boolean; text?: string };
+const insertArgs = () => writes('inquiries').find((w) => w.op === 'insert')?.args as Record<string, unknown> | undefined;
+const updates = () => writes('inquiries').filter((w) => w.op === 'update').map((w) => w.args as Record<string, unknown>);
+const Q0 = (over: Record<string, unknown> = {}) => ({ id: 'q1', business_id: BID, customer_name: null, customer_key: null, customer_phone: null, item: 'ankara gown size 14', quoted_ngn: null, status: 'open', created_at: '2026-12-05T10:00:00Z', next_follow_up_on: '2026-12-07', nudges_sent: 0, ...over });
+const tokenOf = (r: string) => /FWD:inq:([0-9a-f-]+)/.exec(r)![1]!;
+
+describe('pure pieces', () => {
+  it('knows a forwarded message from the flags WhatsApp sets', () => {
+    expect(isForwarded({ context: { forwarded: true } })).toBe(true); expect(isForwarded({ context: { frequently_forwarded: true } })).toBe(true);
+    expect(isForwarded({ context: {} })).toBe(false); expect(isForwarded({})).toBe(false);
+  });
+  it('the suggested reply may use only what the customer wrote: an invented price, discount or deadline is replaced by a safe reply', () => {
+    const msg = 'Good evening, how much is the ankara gown?';
+    expect(safeSuggestedReply('Good evening! Thank you for asking. I will confirm the price and get back to you shortly.', msg)).toMatch(/confirm the price/);
+    expect(safeSuggestedReply('It is ₦45,000 only', msg)).toBe(GENERIC_REPLY);
+    expect(safeSuggestedReply('Special offer today only, 20% off!', msg)).toBe(GENERIC_REPLY);
+    expect(safeSuggestedReply('Yes, 2 pieces at 50,000 is fine', 'I want 2 pieces, can you do 50,000?')).toMatch(/50,000/);
+    expect(safeSuggestedReply('The price is ₦30,000', 'how much', 30_000)).toMatch(/30,000/);        // the price the owner gave is allowed
+    expect(safeSuggestedReply('', msg)).toBe(GENERIC_REPLY); expect(safeSuggestedReply(undefined, msg)).toBe(GENERIC_REPLY);
+  });
+  it('an unnamed inquiry is called "Someone", and its message has no name in the greeting', () => {
+    expect(labelOf({ customer_name: null })).toBe('Someone'); expect(labelOf({ customer_name: '  ' })).toBe('Someone'); expect(labelOf({ customer_name: 'Ada' })).toBe('Ada');
+    expect(nudgeText({ customer: null, item: 'rice', quotedNgn: 30_000, nudge: 1, business: 'Acenook' })).toBe('Good day, this is Acenook. I am checking if you are still interested in the rice at ₦30,000. I can keep it for you. Just let me know. Thank you.');
+    expect(previewOf('  a   b  ', 90)).toBe('a b'); expect(previewOf('x'.repeat(200), 50).length).toBe(50);
+  });
+});
+
+describe('forwarding a message', () => {
+  beforeEach(() => { as('owner'); session('IDLE', {}, OWNER); h.state.tables.inquiries = [Q0({ id: 'q9', next_follow_up_on: '2027-01-01' })]; });
+
+  it('a customer asking about something: saved with NO name needed, a reply to send, the follow-up day, a Remove button, and a gentle "who is this?"', async () => {
+    brain({ intent: 'RECORD_INQUIRY', inquiry: { item: 'ankara gown size 14', suggested_reply: 'Good evening! Thank you for asking. I will confirm the price and get back to you shortly.' } });
+    const r = await forward(OWNER, 'Good evening, how much is the ankara gown size 14?');
+    expect(sentCtx().forwarded).toBe(true);                                                   // the router was told it is forwarded
+    expect(r).toMatch(/Saved:\* someone asked about ankara gown size 14/); expect(r).toMatch(/follow up on \*Wednesday 9 Dec/);
+    expect(r).toMatch(/You can reply with/); expect(r).toMatch(/I will confirm the price and get back to you shortly/);
+    expect(r).toMatch(/Who is this\? \*Optional/); expect(buttons(r)).toEqual(['INQX:q9']);
+    expect(insertArgs()).toMatchObject({ customer_name: null, forwarded: true, item: 'ankara gown size 14', snippet: 'Good evening, how much is the ankara gown size 14?', source: 'text' });
+    expect(touched('transactions')).toBe(false);
+  });
+
+  it('an invented price in the suggested reply never reaches the owner', async () => {
+    brain({ intent: 'RECORD_INQUIRY', inquiry: { item: 'ankara gown', suggested_reply: 'Hello! It is ₦45,000 and we have only 2 left today.' } });
+    const r = await forward(OWNER, 'how much is the ankara gown?');
+    expect(r).not.toMatch(/45,000/); expect(r).toMatch(/Let me confirm the details and get back to you shortly/);
+  });
+
+  it('a name inside the forwarded message is kept; none is invented', async () => {
+    brain({ intent: 'RECORD_INQUIRY', inquiry: { customer_name: 'Chinedu', item: '3 bags of rice', customer_message: 'Chinedu here, price of 3 bags of rice?' } });
+    const r = await forward(OWNER, 'Chinedu here, price of 3 bags of rice?');
+    expect(insertArgs()).toMatchObject({ customer_name: 'Chinedu', customer_key: 'chinedu' }); expect(r).not.toMatch(/Who is this/);
+  });
+
+  it('a forwarded message that LOOKS like a command is not run as one (a customer writing "PLANS")', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    const r = await forward(OWNER, 'PLANS');
+    expect(r).not.toMatch(/Unbarmore plans/); expect(r).toMatch(/Is this from a customer asking about something you sell/);
+  });
+
+  it('not sure what it is: it ASKS, quoting the message, with two taps; nothing is saved yet', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    const r = await forward(OWNER, 'Thank you so much, God bless your business');
+    expect(r).toMatch(/You forwarded a message/); expect(r).toMatch(/“Thank you so much, God bless your business”/); expect(r).toMatch(/Is this from a customer asking about something you sell/);
+    expect(buttons(r)).toEqual([expect.stringMatching(/^FWD:inq:/), expect.stringMatching(/^FWD:no:/)]); expect(insertArgs()).toBeUndefined();
+  });
+
+  it('"Yes, an inquiry" saves what was forwarded (no second forward needed); "No" leaves it; an old question says to forward again', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    const ask = await forward(OWNER, 'Do you have size 14 in blue?');
+    const token = tokenOf(ask);
+    const yes = await press(OWNER, `FWD:inq:${token}`);
+    expect(yes).toMatch(/Saved:\* someone asked about Do you have size 14 in blue\?/); expect(insertArgs()).toMatchObject({ customer_name: null, forwarded: true, snippet: 'Do you have size 14 in blue?' });
+    expect(await press(OWNER, `FWD:inq:${token}`)).toMatch(/expired/);                          // used once
+    brain({ intent: 'UNCLEAR_FORWARD' }); h.state.log = [];
+    const ask2 = await forward(OWNER, 'happy new year');
+    expect(await press(OWNER, `FWD:no:${tokenOf(ask2).length ? /FWD:no:([0-9a-f-]+)/.exec(ask2)![1]! : ''}`)).toMatch(/left it alone/); expect(insertArgs()).toBeUndefined();
+  });
+
+  it('a customer saying they have PAID is not turned into a sale: the owner is asked', async () => {
+    brain({ intent: 'LOG_TRANSACTION', transactions: [{ type: 'sale', item_name: 'Lace', quantity: 2, unit_price_ngn: 25_000, amount_ngn: 50_000, amount_paid_ngn: 50_000, payment_method: 'transfer', customer_name: null }] });
+    const r = await forward(OWNER, 'I have sent the 50k for the lace');
+    expect(r).toMatch(/Is this from a customer/); expect(touched('transactions')).toBe(false);
+  });
+
+  it('staff cannot add to the owner\'s pipeline by forwarding', async () => {
+    as('staff'); session('IDLE', {}, STAFF); brain({ intent: 'RECORD_INQUIRY', inquiry: { item: 'rice' } });
+    const r = await forward(STAFF, 'how much is rice');
+    expect(insertArgs()).toBeUndefined(); expect(r).not.toMatch(/Saved/);
+  });
+});
+
+describe('who is this? (always optional)', () => {
+  beforeEach(() => {
+    as('owner'); session('IDLE', {}, OWNER); h.state.tables.inquiries = [Q0()];
+    h.state.redis.set('inqname:' + OWNER, 'q1');                                                 // the bot has just asked about q1
+  });
+  it('a typed name goes to that inquiry', async () => {
+    const r = await say(OWNER, 'Chinedu Okafor');
+    expect(updates()[0]).toMatchObject({ customer_name: 'Chinedu Okafor', customer_key: 'chinedu okafor' }); expect(r).toMatch(/Got it: \*Chinedu Okafor\*/); expect(h.state.redis.has('inqname:' + OWNER)).toBe(false);
+  });
+  it('a name and number together, or a number alone, are both fine', async () => {
+    await say(OWNER, 'Chinedu 0803 123 4567');
+    expect(updates()[0]).toMatchObject({ customer_name: 'Chinedu', customer_phone: '2348031234567' });
+    h.state.redis.set('inqname:' + OWNER, 'q1'); h.state.log = [];
+    const r = await say(OWNER, '08031234567');
+    expect(updates()[0]).toMatchObject({ customer_phone: '2348031234567' }); expect(updates()[0]).not.toHaveProperty('customer_name'); expect(r).toMatch(/tap-to-send link/);
+  });
+  it('a shared contact card gives both', async () => {
+    const r = out(await handle(contact(OWNER, 'Chinedu Okafor', '+234 803 123 4567'), null));
+    expect(updates()[0]).toMatchObject({ customer_name: 'Chinedu Okafor', customer_phone: '2348031234567' }); expect(r).toMatch(/Got it: \*Chinedu Okafor\* \(…4567\)/);
+  });
+  it('something that is not a name is NOT swallowed: a normal question still goes to the AI', async () => {
+    brain({ intent: 'QUERY_BUSINESS', query: { kind: 'profit', period: 'today' } });
+    await say(OWNER, 'what is my profit today');
+    expect(updates()).toEqual([]);
+  });
+  it('a contact card with nothing waiting is thanked, not an error', async () => {
+    h.state.redis.clear(); h.state.tables.inquiries = [];
+    expect(out(await handle(contact(OWNER, 'Ada', '08031234567'), null))).toMatch(/Thanks for the contact/);
+  });
+  it('the owner can simply ignore the question: the inquiry stays, unnamed, and is still followed up', async () => {
+    const due = await dueInquiries({ id: BID, name: 'Acenook' }, '2026-12-07');
+    expect(due).toHaveLength(1); expect(due[0]!.link).toBeNull();
+    const base = { businessName: 'Acenook', yesterday: null, debts: [], quiet: [], lowStock: [], unconfirmed: 0, productsUpdated: 0, customersAdded: 0, isMonday: false, praise: null, appNudge: null, inquiries: due } as unknown as MorningFacts;
+    const t = composeMorning(base).lines.join('\n');
+    expect(t).toMatch(/Someone asked about ankara gown size 14, 2 days ago/); expect(t).toMatch(/Follow up on an inquiry today/); expect(t).toMatch(/No name or number for this one. Open that chat and send:_ "Good day, this is Acenook/);
+  });
+  it('a sale to somebody never closes an inquiry that has no name (it would be a guess)', async () => {
+    expect(await winInquiriesFor(BID, [{ name: 'Ada', amount: 14_000 }])).toEqual([]);
+    expect(updates()).toEqual([]);
+  });
+});
