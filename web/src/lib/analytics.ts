@@ -2,6 +2,7 @@
  * Everything the Charts page shows, computed from the owner's own confirmed transactions.
  * Plain functions with no I/O so they can be tested; the page only fetches rows and calls these.
  */
+import { MISSING_COSTS_SENTENCE, profitStatusFor } from './profit';
 const WAT = 3600_000;
 const DAY = 86_400_000;
 
@@ -152,12 +153,17 @@ export function trendInsight(t: Totals, pts: TrendPoint[], daily: boolean): stri
   return `${pre}${t.profit >= 0 ? (pre ? 'a profit of' : 'You made') : 'You lost'} ${money(Math.abs(t.profit))}: sales ${money(t.revenue)}, minus what the goods cost ${money(t.cogs)}, minus running costs ${money(t.running)}. Best ${daily ? 'day' : 'week'}: ${best.label}.${t.unpriced > 0 ? ` (${money(t.unpriced)} of sales have no cost price yet, so the real profit is lower.)` : ''}`;
 }
 /** The sentence under the money line. Says what came in, what is still owed, and the profit on what has been paid. */
+/** The same rule as everywhere, applied to the profit shown (on the paid part of sales) and the unpriced value on the same footing. */
+export const cashProfitStatus = (c: CashTotals) => { const k = c.sold > 0 ? c.soldPaid / c.sold : 1; return profitStatusFor(c.profit, c.unpriced * k, c.soldPaid); };
 export function cashTrendInsight(c: CashTotals, pts: TrendPoint[], daily: boolean): string {
   if (c.sold === 0 && c.received === 0 && c.running === 0) return 'Nothing recorded in this period yet.';
+  if (cashProfitStatus(c) === 'unknown') return `You received ${money(c.received)}.${c.owed > 0 ? ` ${money(c.owed)} of the ${money(c.sold)} you sold is still owed.` : ''} ${MISSING_COSTS_SENTENCE} (${money(c.unpriced)} of your ${money(c.sold)} sold has no cost price.)`;
   const best = [...pts].sort((a, b) => b.profit - a.profit)[0]!;
-  const pre = c.unpriced > 0 ? 'Up to ' : '';
+  const partial = cashProfitStatus(c) === 'partial';
+  const k = c.sold > 0 ? c.soldPaid / c.sold : 1;
+  const profitText = partial ? `up to ${money(c.profit)} (between ${money(c.profit - c.unpriced * k)} and ${money(c.profit)})` : `${c.profit >= 0 ? '' : '-'}${money(Math.abs(c.profit))}`;
   const credit = c.owed > 0 ? ` ${money(c.owed)} of the ${money(c.sold)} you sold is still owed, and is not counted until it is paid.` : '';
-  return `You received ${money(c.received)}.${credit} Profit${c.owed > 0 ? ' so far' : ''}: ${pre}${c.profit >= 0 ? '' : '-'}${money(Math.abs(c.profit))} (money received for sales, minus what those goods cost, minus running costs ${money(c.running)}). Best ${daily ? 'day' : 'week'}: ${best.label}.`;
+  return `You received ${money(c.received)}.${credit} Profit${c.owed > 0 ? ' so far' : ''}: ${profitText} (money received for sales, minus what those goods cost, minus running costs ${money(c.running)}). Best ${daily ? 'day' : 'week'}: ${best.label}.`;
 }
 export function cashCompareInsight(cur: CashTotals, prev: CashTotals): string {
   if (!prev.received && !prev.spend) return 'Not enough history yet to compare.';

@@ -18,7 +18,7 @@ export async function onboardingSteps(bid: string, videosUsed: number, bot: stri
   const wa = (t: string) => `https://wa.me/${bot}?text=${encodeURIComponent(t)}`;
   return [
     { id: 'first_entry', done: c(tx) > 0, title: 'Tell me a sale or an expense', text: 'Send a voice note or type it, like “sold 2 lace 50k cash”.', href: wa('sold 2 lace 50k cash') },
-    { id: 'costs', done: c(costed) > 0, title: 'Tell me what your items cost you', text: 'Type “lace costs me 15k”. This is how I work out your real profit.', href: wa('lace costs me 15k') },
+    { id: 'costs', done: c(costed) > 0, title: 'Tell me what your items cost you', text: 'Type “lace costs me 15k”. I need this to work out your profit.', href: wa('lace costs me 15k') },
     { id: 'debts', done: c(debtor) > 0 || c(repaid) > 0, title: 'Record who owes you', text: 'Type “Femi owes me 14k, Kalu 28k”.', href: wa('Femi owes me 14k') },
     { id: 'receipt', done: c(receipts) > 0, title: 'Make a customer receipt', text: 'After a sale, tap 🧾 Customer Receipt on WhatsApp.', href: wa('RECEIPT') },
     { id: 'app', done: c(push) > 0, title: 'Get your evening money alert', text: 'Add this app to your Home Screen, then open Settings and tap “Turn on my evening alert”.', href: 'settings' },

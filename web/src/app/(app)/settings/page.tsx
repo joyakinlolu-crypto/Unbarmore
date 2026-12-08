@@ -28,7 +28,7 @@ export default async function Settings() {
   const ws = walletState(wallet, !!pend);
   const paid = b.subscription_tier === 'starter_5k' || b.subscription_tier === 'growth_15k';
   const share = waLink(bot, `Hi Unbarmore ${b.referral_code}`);
-  const shareMsg = `I use Unbarmore to make sales videos, track my profit and catch fake transfer alerts — all on WhatsApp. When you join, say you were referred by ${b.name} (or use my code ${b.referral_code}): ${share}`;
+  const shareMsg = `I use Unbarmore to make sales videos, track my profit and flag suspicious transfer screenshots — all on WhatsApp. When you join, say you were referred by ${b.name} (or use my code ${b.referral_code}): ${share}`;
   const expires = new Date(paid ? b.subscription_expires_at : b.trial_ends_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const upgrade = (t: string) => waLink(bot, t);
   const card = 'rounded-3xl border border-slate-100 p-5 shadow-sm';

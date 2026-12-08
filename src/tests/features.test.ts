@@ -128,8 +128,13 @@ describe('confirmation message: receipt button + low-stock', () => {
     m.getBatchRows.mockResolvedValueOnce([d]).mockResolvedValueOnce([{ ...d, status: 'confirmed' }]);
     m.ledgerSummary.mockResolvedValue({ revenue_ngn: 0, cash_in_ngn: 0, expenses_ngn: 0, restock_ngn: 0, debt_collected_ngn: 184000, net_profit_ngn: 0, tx_count: 1 });
     const text = ((await confirmAndRespond(actor({ total_value_recovered_ngn: 16000 }), 'batch1')).toPayload() as any).interactive.body.text as string;
-    expect(text).toContain('🎉 ₦20,000 collected from your customers.');
-    expect(text).toContain('Money Unbarmore got back for you: ₦200,000');
+    expect(text).toContain('🎉 ₦20,000 debt payment recorded.');
+    // Recorded debt payments are the headline; the margin estimate is its own, labelled line. They are never added together.
+    expect(text).toContain('Debt payments recorded: ₦184,000');
+    expect(text).toContain('Estimated margin protected by your price updates: ₦16,000');
+    expect(text).toContain('an estimate, not cash');
+    expect(text).not.toContain('₦200,000');
+    expect(text).not.toMatch(/got back|recovered for you/i);
   });
   it('a plain sale shows no money-back line, and a failing lookup never breaks the reply', async () => {
     m.getBatchRows.mockResolvedValueOnce([row()]).mockResolvedValueOnce([row({ status: 'confirmed' })]);
@@ -139,7 +144,7 @@ describe('confirmation message: receipt button + low-stock', () => {
     m.getBatchRows.mockResolvedValueOnce([d]).mockResolvedValueOnce([{ ...d, status: 'confirmed' }]);
     m.ledgerSummary.mockRejectedValue(new Error('db down'));
     const t = ((await confirmAndRespond(actor(), 'batch1')).toPayload() as any).interactive.body.text as string;
-    expect(t).toContain('🎉 ₦5,000 collected');
+    expect(t).toContain('🎉 ₦5,000 debt payment recorded');
     expect(t).not.toContain('got back');
   });
   it('after selling an item with no cost price, asks once what it costs (so profit can be real)', async () => {

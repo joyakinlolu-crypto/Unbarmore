@@ -359,3 +359,15 @@ Morning note, confirmations, profit answers, daily push and the weekly report no
 
 ## Cash statements and charts (fix/cash-statements-charts)
 PDF statement (and its download): "Money received" leads, credit shown as "Sold on credit, still owed", profit counts only the paid part ("Profit so far"). Charts: the money line and "this period vs before" count money received per day (incl. old debts paid); best days / best sellers / best customers are labelled "(sold)" and stay on sold amounts. No database change. Rollback: revert the merge commit.
+
+## Phase 1: honest numbers and claims (fix/honest-numbers)
+- "Money got back" is gone. Debt payments the owner RECORDED are the headline; the margin protected by price updates is a separate line labelled "an estimate, not cash". They are never added.
+- Profit rule (one rule everywhere, bot + web): every sale has a cost → profit; 10% of sales or less without a cost → "up to ₦X" + a note; more than 10% → NO profit figure, only "I can't calculate your actual profit yet. Please add the cost price of the goods you sell."
+- CHASE says "reminder prepared", not "reminded" (a prepared link does not prove the owner sent it).
+- Claims corrected: reminders are prepared for the owner to send; screenshot checks flag suspicious screenshots and do not verify transfers; Growth vs Starter video wording fixed (both clean; Growth also drops the Unbarmore mark on receipts, invoices and flyers); welcome message leads with the outcome.
+- No database, payment, price, trial, onboarding-routing or scheduled-job change. Rollback: revert the merge commit.
+
+### Phase 1 follow-up (approved rules)
+- Profit rule is now by the VALUE of sales: exact when every sale has a cost; "up to ₦P (between ₦(P−U) and ₦P)" only when unpriced sales U ≤ 5% of sales AND ≤ 25% of the profit shown AND profit is positive; otherwise no profit figure.
+- "Cash left" is gone everywhere. One line: "Money in minus money out (as recorded)" and "This is not your bank or cash balance." (money received − running costs − stock bought).
+- "Priority help" removed from the Growth plan card and the landing page (no such service exists).

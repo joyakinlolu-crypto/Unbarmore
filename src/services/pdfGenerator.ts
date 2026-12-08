@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import { ngn } from '../lib/money.js';
+import { profitStatusFor } from '../lib/profit.js';
 
 // Bundled DejaVu: built-in PDF fonts (Helvetica) have no ₦ glyph.
 const FONT_DIR = path.resolve('assets/fonts');
@@ -285,16 +286,26 @@ export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
 
     // KPI tiles
     const real = s.trueProfit !== false && s.cogs !== undefined;
-    const tiles: [string, number, string][] = real
+    const paidSales = Math.min(s.revenue, Math.max(0, s.cashIn - s.debtCollected));
+    const owedAmt = Math.max(0, s.revenue - paidSales);   // sold on credit and not paid yet: profit is counted on the paid part only
+    // The same rule as every message: by the VALUE of sales without a cost price, compared with the profit being shown.
+    const scale = owedAmt > 0 && s.revenue > 0 ? paidSales / s.revenue : 1;
+    const status = real ? profitStatusFor(s.netProfit, (s.unpriced ?? 0) * scale, s.revenue * scale) : 'exact';
+    const unknownProfit = real && status === 'unknown';
+    const moneyInOut = s.cashIn - s.expenses - s.restock;
+    const profitTile: [string, string, string] = status === 'partial'
+      ? ['Profit (up to)', `${ngn(s.netProfit)}`, s.netProfit >= 0 ? BRAND.green : BRAND.red]
+      : [owedAmt > 0 ? 'Profit so far' : 'Net Profit', ngn(s.netProfit), s.netProfit >= 0 ? BRAND.green : BRAND.red];
+    const tiles: [string, string, string][] = real
       ? [
-          ['Sales', s.revenue, BRAND.ink],
-          ['Cost of goods + running costs', (s.cogs ?? 0) + s.expenses, BRAND.ink],
-          [(s.unpriced ?? 0) > 0 ? 'Profit (up to)' : 'Net Profit', s.netProfit, s.netProfit >= 0 ? BRAND.green : BRAND.red],
+          ['Sales', ngn(s.revenue), BRAND.ink],
+          unknownProfit ? ['Running costs', ngn(s.expenses), BRAND.ink] : ['Cost of goods + running costs', ngn((s.cogs ?? 0) + s.expenses), BRAND.ink],
+          unknownProfit ? ['Profit', 'Not yet', BRAND.muted] : profitTile,
         ]
       : [
-          ['Revenue', s.revenue, BRAND.ink],
-          ['Expenses + Stock', s.expenses + s.restock, BRAND.ink],
-          ['Cash left (not profit)', s.netProfit, s.netProfit >= 0 ? BRAND.green : BRAND.red],
+          ['Revenue', ngn(s.revenue), BRAND.ink],
+          ['Expenses + Stock', ngn(s.expenses + s.restock), BRAND.ink],
+          ['Money in − out (as recorded)', ngn(moneyInOut), moneyInOut >= 0 ? BRAND.green : BRAND.red],
         ];
     const tw = (w - 16) / 3;
     const ty = doc.y;
@@ -302,14 +313,16 @@ export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
       const tx = x + i * (tw + 8);
       doc.roundedRect(tx, ty, tw, 56, 6).fillColor('#F6F8F7').fill();
       doc.font('reg').fontSize(8).fillColor(BRAND.muted).text(label.toUpperCase(), tx + 10, ty + 10, { width: tw - 20 });
-      doc.font('bold').fontSize(16).fillColor(color).text(ngn(v), tx + 10, ty + 26, { width: tw - 20 });
+      doc.font('bold').fontSize(16).fillColor(color).text(v, tx + 10, ty + 26, { width: tw - 20 });
     });
     doc.y = ty + 66;
     doc.x = x;
     doc.font('reg').fontSize(8).fillColor(BRAND.muted).text(
-      real
-        ? `Profit = sales − cost of the goods sold − running costs. Stock bought this period (${ngn(s.restock)}) is stock on the shelf, not a cost.${(s.unpriced ?? 0) > 0 ? ` ${ngn(s.unpriced ?? 0)} of sales have no cost price yet, so the real profit is lower.` : ''}`
-        : 'Cash left = sales − expenses − stock bought. Cost prices are not set up yet, so this is not true profit.',
+      unknownProfit
+        ? `I can't calculate your actual profit yet. Please add the cost price of the goods you sell. ${ngn(s.unpriced ?? 0)} of the ${ngn(s.revenue)} sold has no cost price yet.`
+        : real
+        ? `Profit = sales − cost of the goods sold − running costs. Stock bought this period (${ngn(s.restock)}) is stock on the shelf, not a cost.${(s.unpriced ?? 0) > 0 ? ` ${ngn(s.unpriced ?? 0)} of sales have no cost price yet, so the real profit is between ${ngn(s.netProfit - (s.unpriced ?? 0) * scale)} and ${ngn(s.netProfit)}.` : ''}`
+        : `Money in minus money out (as recorded) = money received − expenses − stock bought. ${'This is not your bank or cash balance.'} Cost prices are not set up yet, so profit is not shown.`,
       x, doc.y, { width: w },
     );
     doc.moveDown(0.4);
@@ -328,8 +341,8 @@ export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
 
     section('Cash movement');
     line('Cash & transfers received', ngn(s.cashIn));
-    line('…of which old debts collected', ngn(s.debtCollected));
-    if (s.valueRecovered > 0) line('Margin protected by Inflation Shield (all-time)', ngn(s.valueRecovered), BRAND.green);
+    line('…of which old debts paid (as recorded)', ngn(s.debtCollected));
+    if (s.valueRecovered > 0) line('Estimated margin protected by price updates (all-time, an estimate, not cash)', ngn(s.valueRecovered), BRAND.green);
 
     if (s.expenseByCategory.length) {
       section('Expenses by category');

@@ -86,7 +86,7 @@ export default function Chat({ initial, tier, bot, freeLeft, freeLimit, prefill 
         {exhausted && !busy && (
           <div className="rounded-2xl bg-royal p-4 text-white">
             <p className="font-semibold">That was your {freeLimit === 1 ? 'free chat' : `${freeLimit}${' '}free chats`} this month.</p>
-            <p className="mt-1 text-sm text-blue-100">Keep the coaching going — one recovered debt pays for it.</p>
+            <p className="mt-1 text-sm text-blue-100">Keep the coaching going — one debt paid can cover it.</p>
             <a href={`https://wa.me/${bot}?text=${encodeURIComponent('STARTER')}`} className="mt-3 block rounded-xl bg-white px-3 py-3 text-center font-semibold text-royal">
               Upgrade to Starter (₦10,000/mo) for Unlimited CFO Chat
             </a>

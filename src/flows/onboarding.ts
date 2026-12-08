@@ -19,7 +19,7 @@ export async function onboardingSteps(b: Pick<Business, 'id' | 'videos_used_this
   const n = (r: { count: number | null }) => r.count ?? 0;
   return [
     { id: 'first_entry', done: n(tx) > 0, title: 'Tell me a sale or an expense', how: 'Send a voice note or type: _sold 2 lace 50k cash_' },
-    { id: 'costs', done: n(costed) > 0, title: 'Tell me what your items cost you', how: 'Type: _lace costs me 15k_. This is how I work out your real profit' },
+    { id: 'costs', done: n(costed) > 0, title: 'Tell me what your items cost you', how: 'Type: _lace costs me 15k_. I need this to work out your profit' },
     { id: 'debts', done: n(debtor) > 0 || n(repaid) > 0, title: 'Record who owes you', how: 'Type: _Femi owes me 14k, Kalu 28k_' },
     { id: 'receipt', done: n(receipts) > 0, title: 'Make a customer receipt', how: 'After a sale, tap 🧾 Customer Receipt (or say RECEIPT)' },
     { id: 'app', done: n(push) > 0, title: 'Get your evening money alert', how: 'Type DASHBOARD, add it to your Home Screen, tap "Turn on my evening alert"' },

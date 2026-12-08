@@ -34,7 +34,7 @@ export function freeWallText(metric: string, facts?: WallFacts | null): string |
     case 'pdf_receipts_used_this_month':
       return `You've used your ${PLANS.free_limited.pdf_receipts_used_this_month} free receipts this month. Starter (${starter}/mo): *unlimited* receipts, so every customer who asks for one gets it.`;
     case 'ceo_reports_used_this_month':
-      return `Your Sunday profit report is on Starter (${starter}/mo): what you really made, what you spent, and who owes you, every week.`;
+      return `Your Sunday profit report is on Starter (${starter}/mo): what came in, what you spent, your profit once your costs are in, and who owes you, every week.`;
     default: return null;
   }
 }

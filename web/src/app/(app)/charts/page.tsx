@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 import { Columns, Compare, HBars, Stack, TrendLine } from '@/components/charts';
 import {
-  agingInsight, cashCompareInsight, cashTotals, cashTrendInsight, customerInsight, debtAging, expenseBreakdown, expenseInsight, paymentInsight, paymentMix, productInsight, stockHealth,
+  agingInsight, cashCompareInsight, cashProfitStatus, cashTotals, cashTrendInsight, customerInsight, debtAging, expenseBreakdown, expenseInsight, paymentInsight, paymentMix, productInsight, stockHealth,
   topCustomers, topProducts, totals, trend, weekdayInsight, weekdays, type DebtorRow, type ProductRow, type Tx,
 } from '@/lib/analytics';
 import { requireSession } from '@/lib/auth';
@@ -61,9 +61,9 @@ export default async function Charts({ searchParams }: { searchParams: Promise<{
       </div>
       <p className="text-center text-xs text-slate-400">Every chart is built from what you told me on WhatsApp. Nothing to type here.</p>
 
-      <Card title="Money received and profit" insight={cashTrendInsight(ct, points, range <= 31)} ask={`Look at my last ${range} days of sales and profit. What is working and what should I change?`}><TrendLine points={points} /></Card>
+      <Card title="Money received and profit" insight={cashTrendInsight(ct, points, range <= 31)} ask={`Look at my last ${range} days of sales and profit. What is working and what should I change?`}><TrendLine points={points} showProfit={cashProfitStatus(ct) !== 'unknown'} /></Card>
       <Card title="This period vs the one before" insight={cashCompareInsight(ct, cp)} ask="Why did my sales or profit change compared with the period before? What should I do next?">
-        <Compare rows={[{ label: 'Money received', cur: ct.received, prev: cp.received }, { label: 'Costs (goods paid for + running)', cur: ct.spend, prev: cp.spend }, { label: `${ct.unpriced > 0 ? 'Profit (up to)' : ct.owed > 0 ? 'Profit so far' : 'Profit'}`, cur: ct.profit, prev: cp.profit }]} />
+        <Compare rows={[{ label: 'Money received', cur: ct.received, prev: cp.received }, ...(cashProfitStatus(ct) === 'unknown' ? [{ label: 'Running costs', cur: ct.running, prev: cp.running }] : [{ label: 'Costs (goods paid for + running)', cur: ct.spend, prev: cp.spend }, { label: `${ct.unpriced > 0 ? 'Profit (up to)' : ct.owed > 0 ? 'Profit so far' : 'Profit'}`, cur: ct.profit, prev: cp.profit }])]} />
       </Card>
       <Card title="Your best days (sold)" insight={weekdayInsight(days)} ask="Which days are my slowest, and what promo should I run to fill them?"><Columns rows={days} label="Sales by day of the week" /></Card>
       <Card title="Best sellers (sold)" insight={productInsight(prods, t.revenue)} ask="Which of my products should I push harder and which should I stop stocking?"><HBars rows={prods} label="Top products by sales" /></Card>

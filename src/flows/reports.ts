@@ -12,8 +12,8 @@ import { waLink } from '../lib/waLink.js';
 import { weeklyStatementPdf } from '../services/pdfGenerator.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { loadLogo } from './branding.js';
-import { incompleteNote, profitPhrase, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
-import { moneyBack, moneyBackLine, type MoneyBack } from './moneyBack.js';
+import { incompleteNote, MISSING_COSTS_SENTENCE, MONEY_IN_OUT_LABEL, NOT_A_BALANCE, profitPhrase, profitStatus, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
+import { MARGIN_ESTIMATE_LABEL, moneyBack, moneyBackLine, type MoneyBack } from './moneyBack.js';
 import { daysSince, periodRange } from './insights.js';
 import { startClearanceVideo } from './video.js';
 
@@ -27,7 +27,7 @@ export interface WeeklyReport {
   deadStock: { id: string; name: string; qty: number; days: number }[];
   topProducts: { name: string; qty: number; revenue: number }[];
   valueRecovered: number;
-  /** All-time debt collected + margin protected; undefined only in hand-built test fixtures. */
+  /** All-time debt payments recorded, and (separately) estimated margin protected; undefined only in hand-built test fixtures. */
   moneyBack?: MoneyBack;
   periodLabel: string;
   /** "This is based on 5 of 6 days with records…": see lib/completeness.ts. */
@@ -70,6 +70,22 @@ export async function buildWeeklyReport(b: Business): Promise<WeeklyReport> {
 }
 
 /** Body text for the in-window (free) version of the CEO report. */
+/** The one-line headline that goes with the statement PDF. Never a profit figure when costs are missing. */
+export function statementHeadline(r: WeeklyReport): string {
+  const pv = viewOf(r);
+  if (!r.trueProfit) return `${MONEY_IN_OUT_LABEL}: ${ngn(r.cashIn - r.expenses - r.restock)}. ${NOT_A_BALANCE}`;
+  if (profitStatus(pv) === 'unknown') return `${MISSING_COSTS_SENTENCE.replace(/_/g, '')}`;
+  return `${profitWord(pv)} ${profitPhrase(pv)}${profitStatus(pv) === 'partial' ? ' (some cost prices are missing)' : ''}.`;
+}
+
+/** The app notification that goes with the weekly report. No profit figure when costs are missing. */
+export function weeklyPushBody(r: WeeklyReport): string {
+  const pv = viewOf(r);
+  if (!r.trueProfit) return `${MONEY_IN_OUT_LABEL} ${ngn(r.cashIn - r.expenses - r.restock)} · sales ${ngn(r.revenue)}`;
+  if (profitStatus(pv) === 'unknown') return `Add what your goods cost to see your profit · sales ${ngn(r.revenue)}`;
+  return `Profit ${profitStatus(pv) === 'partial' ? `up to ${ngn(r.netProfit)}` : ngn(r.netProfit)} · sales ${ngn(r.revenue)}`;
+}
+
 const viewOf = (r: WeeklyReport) => profitView({ revenue_ngn: r.revenue, expenses_ngn: r.expenses, restock_ngn: r.restock, net_profit_ngn: r.netProfit, cash_in_ngn: r.cashIn, debt_collected_ngn: r.debtCollected, ...(r.trueProfit ? { cogs_ngn: r.cogs, unpriced_revenue_ngn: r.unpriced } : {}) });
 
 export function reportText(b: Business, r: WeeklyReport): string[] {
@@ -77,26 +93,30 @@ export function reportText(b: Business, r: WeeklyReport): string[] {
   const owed = r.debtors.reduce((s, d) => s + d.amount, 0);
   return [
     `📈 *${b.name} — Weekly CEO Report*`,
-    r.trueProfit
+    r.trueProfit && profitStatus(pv) !== 'unknown'
       ? `${receivedPhrase(pv)} · Cost of goods ${ngn(r.cogs)} · Running costs ${ngn(r.expenses)}`
-      : `${receivedPhrase(pv)} · Costs ${ngn(r.expenses + r.restock)}`,
-    `*${r.trueProfit ? profitWord(pv) : 'Cash left'}: ${profitPhrase(pv)}*`,
+      : r.trueProfit
+        ? `${receivedPhrase(pv)} · Running costs ${ngn(r.expenses)}`
+        : `${receivedPhrase(pv)} · Costs ${ngn(r.expenses + r.restock)}`,
+    r.trueProfit ? (profitStatus(pv) === 'unknown' ? `*${MISSING_COSTS_SENTENCE}*` : `*${profitWord(pv)}: ${profitPhrase(pv)}*`) : `*${MONEY_IN_OUT_LABEL}: ${ngn(r.cashIn - r.expenses - r.restock)}*\n_${NOT_A_BALANCE}_`,
     r.completeness ?? '',
     r.trueProfit && r.restock > 0 ? `_Stock bought this week: ${ngn(r.restock)} (on your shelf, not a cost)_` : '',
     ...r.anomalies.slice(0, 2).map((a) => `⚠️ ${a.category} up ${Math.round(a.changePct)}% (${ngn(a.amount)})`),
     owed > 0 ? `💳 ${r.debtors.length} customer${r.debtors.length > 1 ? 's' : ''} owe you ${ngn(owed)}` : '💳 Nobody owes you 🎉',
     r.deadStock[0] ? `🧊 ${r.deadStock[0].name}: no sale in ${r.deadStock[0].days} days` : '',
-    (r.moneyBack ? moneyBackLine(r.moneyBack) : null) ?? (r.valueRecovered > 0 ? `🛡️ Profit protected by Unbarmore: ${ngn(r.valueRecovered)}` : ''),
+    (r.moneyBack ? moneyBackLine(r.moneyBack) : null) ?? (r.valueRecovered > 0 ? `🛡️ ${MARGIN_ESTIMATE_LABEL}: ${ngn(r.valueRecovered)} (an estimate, not cash)` : ''),
   ].concat(r.trueProfit && r.unpriced > 0 ? ['', incompleteNote(profitView({ revenue_ngn: r.revenue, expenses_ngn: r.expenses, restock_ngn: r.restock, net_profit_ngn: r.netProfit, cogs_ngn: r.cogs, unpriced_revenue_ngn: r.unpriced }))!] : []).filter((l, i, a) => l !== '' || (i > 0 && a[i - 1] !== '' && i < a.length - 1));
 }
 
 /** Template body params for unbarmore_weekly_ceo_report (approve in Meta with exactly 5 variables). */
 export function reportTemplateParams(b: Business, r: WeeklyReport): string[] {
   const owed = r.debtors.reduce((s, d) => s + d.amount, 0);
+  const pv = viewOf(r);
   return [
     b.name,
     ngnShort(r.revenue),
-    ngnShort(r.netProfit),
+    // The approved template has one slot for profit. When costs are missing it carries words, never a number we cannot support.
+    r.trueProfit && profitStatus(pv) === 'unknown' ? 'not yet (add your goods costs)' : `${r.trueProfit && profitStatus(pv) === 'partial' ? 'up to ' : ''}${ngnShort(r.netProfit)}`,
     owed > 0 ? `${ngnShort(owed)} (${r.debtors.length} customers)` : '₦0',
     r.anomalies[0] ? `${r.anomalies[0].category} up ${Math.round(r.anomalies[0].changePct)}%` : 'none',
   ];
@@ -126,7 +146,7 @@ export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'englis
     const msg = reminderText({ customer: d.name, amountNgn: d.outstanding_debt_ngn, business: actor.business.name, days, lang });
     const link = waLink(d.phone_number, msg);
     const when = d.debt_due_date ? ` · promised ${promiseLabel(String(d.debt_due_date).slice(0, 10))}` : '';
-    const asked = d.last_reminder_sent_at ? ` · reminded ${daysSince(d.last_reminder_sent_at) === 0 ? 'today' : `${daysSince(d.last_reminder_sent_at)}d ago`}` : '';
+    const asked = d.last_reminder_sent_at ? ` · reminder prepared ${daysSince(d.last_reminder_sent_at) === 0 ? 'today' : `${daysSince(d.last_reminder_sent_at)}d ago`}` : '';
     const block = ['', `*${d.name}* · ${ngn(d.outstanding_debt_ngn)}${days >= 1 ? ` · ${days}d` : ''}${when}${asked}`, link ? `👉 ${link}` : `${msg}\n_(no number saved: copy this)_`].join('\n');
     if (used + block.length > CHASE_BUDGET && lines.length) break;
     lines.push(block); used += block.length; sent.push(d.id);
@@ -171,7 +191,7 @@ export async function statementReply(actor: Actor): Promise<Reply> {
     const path = await uploadFile('pdf-receipts', `${actor.business.id}/statements/${name}`, pdf, 'application/pdf');
     return reply(actor.phone)
       .document(await signedUrl('pdf-receipts', path), name)
-      .text(`📄 Income & Expense Statement, ${r.periodLabel}. ${r.trueProfit ? 'Profit' : 'Cash left'} ${ngn(r.netProfit)}${r.unpriced > 0 ? ' (up to: some cost prices are missing)' : ''}.`, 'Good for loan applications & your accountant.');
+      .text(`📄 Income & Expense Statement, ${r.periodLabel}. ${statementHeadline(r)}`, 'Good for loan applications & your accountant.');
   } catch (e) {
     await refundUnlessLedgered(() => refundQuota(actor.business.id, 'pdf_receipts_used_this_month')).catch(() => undefined);
     throw e;

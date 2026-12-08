@@ -51,7 +51,7 @@ const planName = (tier: string) => (tier === 'growth_15k' ? 'Growth' : 'Starter'
 
 const prices = (): string[] => [
   `⭐ *Starter* ${ngn(PRICES_NGN.starter_5k.monthly)}/month, about ${ngn(Math.round(PRICES_NGN.starter_5k.monthly / 30))} a day: unlimited logging by text or voice, debt reminders, the 7 AM and 9 PM notes, ${PLANS.starter_5k.videos_used_this_month} videos.`,
-  `🚀 *Growth* ${ngn(PRICES_NGN.growth_15k.monthly)}/month: ${PLANS.growth_15k.videos_used_this_month} videos with no watermark, staff numbers, live Google Sheet.`,
+  `🚀 *Growth* ${ngn(PRICES_NGN.growth_15k.monthly)}/month: ${PLANS.growth_15k.videos_used_this_month} videos a month, no Unbarmore mark on your receipts, invoices and flyers, staff numbers, live Google Sheet.`,
   `💡 Pay *yearly* and get 2 months free, with no monthly debit to fail: Starter ${ngn(PRICES_NGN.starter_5k.annual)}, Growth ${ngn(PRICES_NGN.growth_15k.annual)}.`,
 ];
 

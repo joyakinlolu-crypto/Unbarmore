@@ -3,7 +3,7 @@ import { isServiceShop } from '../lib/shopKind.js';
 import { praiseLines, type PraiseFacts } from '../lib/morningPraise.js';
 import { db, ledgerSummary, topProducts, type Business } from '../db/supabase.js';
 import { ngn, watDateKey } from '../lib/money.js';
-import { profitPhrase, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
+import { profitSegment, profitView, receivedPhrase } from '../lib/profit.js';
 import { clientStats, lapsed } from './clients.js';
 import { periodRange } from './insights.js';
 import { firstName, reminderText } from '../lib/debtReminders.js';
@@ -148,8 +148,8 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   else if (ro) focus = runOutFocus(ro);
   else if (low[0]) focus = `👉 Restock *${low[0].name}* before you miss a sale.`;
   else if (unconfirmed > 0) focus = '👉 First, tap ✅ *Confirm* on the entries waiting above, so your numbers are right.';
-  else if ((!f.yesterday || f.yesterday.count === 0) && touched > 0) focus = '👉 Now tell me what you *sold*, like _Sold 2 lace 40k_ or _Did braids for Ada 15k_, and I will show what you really made.';
-  else if (!f.yesterday || f.yesterday.count === 0) focus = '👉 Send me yesterday\'s sales and spending in one voice note and I\'ll tell you what you really made.';
+  else if ((!f.yesterday || f.yesterday.count === 0) && touched > 0) focus = '👉 Now tell me what you *sold*, like _Sold 2 lace 40k_ or _Did braids for Ada 15k_, and I will show what you received and what is still owed.';
+  else if (!f.yesterday || f.yesterday.count === 0) focus = '👉 Send me yesterday\'s sales and spending in one voice note and I\'ll show you what you received and what is still owed.';
   else focus = '👉 Have a great day! Send a voice note when the first sale or expense happens.';
   lines.push('', focus);
   const target = urgent ?? (debts[0] && debts[0].late === null ? debts[0] : undefined);
@@ -231,6 +231,9 @@ async function gatherPraise(biz: Business, from: Date, to: Date, revenue: number
   return { revenue, avgDaily: prior > 0 ? prior / 7 : null, top: top[0] ?? null, service: isServiceShop(biz), week: lw };
 }
 
+/** The "Yesterday:" line of the 7 AM note: money received first, and profit only when costs allow it. */
+export const yesterdayLine = (s: Parameters<typeof profitView>[0]): string => { const v = profitView(s); return `${receivedPhrase(v)} · ${profitSegment(v)}`; };
+
 export async function gatherMorning(biz: Business): Promise<MorningFacts> {
   const { from, to } = periodRange('yesterday');
   const [s, debts, clients, prods] = await Promise.all([
@@ -242,7 +245,7 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
   const v = profitView(s);
   return {
     businessName: biz.name,
-    yesterday: { count: s.tx_count, line: `${receivedPhrase(v)} · ${profitWord(v)} ${profitPhrase(v)}` },
+    yesterday: { count: s.tx_count, line: yesterdayLine(s) },
     debts,
     quiet: lapsed(clients).slice(0, 2).map((c) => ({ name: c.name, days: Math.floor((Date.now() - new Date(c.lastBuy!).getTime()) / DAY), spent: c.spent })),
     lowStock: (prods.data ?? []).map((p) => ({ name: p.name as string, left: Math.max(0, Number(p.stock_qty)) })),

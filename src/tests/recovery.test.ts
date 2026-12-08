@@ -140,7 +140,7 @@ describe('CHASE: one message, a tap-to-send link per customer', () => {
   it('shows a promised day and how long ago they were last reminded', async () => {
     m.debtors.mockResolvedValue([d({ debt_due_date: '2026-11-27', last_reminder_sent_at: new Date(Date.now() - 2 * 86400_000).toISOString() })]);
     const t = body(await chaseDebtsReply(actor));
-    expect(t).toContain('promised Friday'); expect(t).toContain('reminded 2d ago');
+    expect(t).toContain('promised Friday'); expect(t).toContain('reminder prepared 2d ago'); expect(t).not.toMatch(/reminded|reminder sent/i);
   });
   it('never exceeds WhatsApp\'s message size, even with a long list in Yoruba', async () => {
     m.debtors.mockResolvedValue(Array.from({ length: 12 }, (_, i) => d({ id: `i${i}`, name: `Customer ${i}`, phone_number: `0803123450${i % 10}` })));
