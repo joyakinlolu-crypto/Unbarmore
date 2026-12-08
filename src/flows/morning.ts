@@ -9,6 +9,8 @@ import { periodRange } from './insights.js';
 import { firstName, reminderText } from '../lib/debtReminders.js';
 import { waLink } from '../lib/waLink.js';
 import { openInstalmentsDue, quotesDue, type QuoteDue } from './quotesDue.js';
+import { dueInquiries, inquiryWeek, type InquiryDue, type InquiryWeek } from './inquiry.js';
+import { addDaysYmd, agoText, describeInquiry } from '../lib/inquiry.js';
 import type { InstalmentDue } from '../lib/quote.js';
 import { runOutFocus, runOutLine, runOutRisk, WINDOW_DAYS, type RunOut } from '../lib/runOut.js';
 
@@ -27,6 +29,10 @@ export interface MorningFacts {
   quotes?: QuoteDue[];
   /** Open invoices whose deposit / first instalment is due or late and was never marked paid. */
   instalments?: InstalmentDue[];
+  /** Price inquiries due a follow-up today (at most 3). */
+  inquiries?: InquiryDue[];
+  /** Last week's inquiries and how they ended (shown on Mondays only). */
+  inquiryWeek?: InquiryWeek | null;
   /** Items that will sell out within days at their real selling speed (see lib/runOut.ts). Preferred over the flat lowStock line. */
   runningOut?: RunOut[];
   /** Entries logged in the last 3 days that were never confirmed: they are NOT in any total until the owner taps Confirm. */
@@ -43,6 +49,7 @@ export interface MorningFacts {
 }
 export type AppNudge = 'open' | 'install' | null;
 export interface Button { id: string; title: string }
+const todayYmd = () => watDateKey();
 export interface MorningMessage { lines: string[]; buttons: Button[]; hasWork: boolean }
 
 export function appNudgeText(kind: Exclude<AppNudge, null>): string {
@@ -108,7 +115,7 @@ function quoteFocus(q: QuoteDue): string {
 
 /** Pure: facts in, message out. Priority of the single "start with" line: overdue/today debts > upcoming > quiet customers > low stock > log yesterday. */
 export function composeMorning(f: MorningFacts): MorningMessage {
-  const inst = (f.instalments ?? []).slice(0, 2), quotes = (f.quotes ?? []).slice(0, 2), debts = f.debts.slice(0, 3), quiet = f.quiet.slice(0, 1), ro = f.runningOut?.[0], low = ro ? [] : f.lowStock.slice(0, 1);
+  const inq = (f.inquiries ?? []).slice(0, 3), inst = (f.instalments ?? []).slice(0, 2), quotes = (f.quotes ?? []).slice(0, 2), debts = f.debts.slice(0, 3), quiet = f.quiet.slice(0, 1), ro = f.runningOut?.[0], low = ro ? [] : f.lowStock.slice(0, 1);
   const lines: string[] = [`☀️ *Good morning, ${f.businessName}!*`];
   const unconfirmed = Math.max(0, f.unconfirmed ?? 0), prods = Math.max(0, f.productsUpdated ?? 0), custs = Math.max(0, f.customersAdded ?? 0), touched = prods + custs;
   if (f.yesterday && f.yesterday.count > 0) { lines.push(`Yesterday: ${f.yesterday.line}`); if (f.praise) lines.push(...praiseLines(f.praise)); }
@@ -119,6 +126,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
 
   const items = [
     ...debts.map(debtLine),
+    ...inq.map((i) => `• ${i.customer_name} asked about ${describeInquiry(i)}, ${agoText(i.created_at, todayYmd())}`),
     ...inst.map(instalmentLine),
     ...quotes.map(quoteLine),
     ...quiet.map((c) => `• ${c.name} hasn't bought in ${plural(c.days, 'day')} (spent ${ngn(c.spent)})`),
@@ -133,6 +141,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   if (urgent) focus = `👉 *Start with ${urgent.name}: ${ngn(urgent.amount)}.* A kind message this morning beats chasing later.`;
   else if (debts[0] && debts[0].late === null) focus = `👉 *Start with ${debts[0].name}:* ${ngn(debts[0].amount)} is still waiting. A friendly nudge today.`;
   else if (upcoming) focus = `👉 Get ready: ${upcoming.name}'s ${ngn(upcoming.amount)} is due soon. Remind them early.`;
+  else if (inq[0]) focus = `👉 *Message ${inq[0].customer_name} today.* They asked about the ${inq[0].item} ${agoText(inq[0].created_at, todayYmd())}. A short follow-up wins sales people forget about.`;
   else if (inst[0]) focus = instalmentFocus(inst[0]);
   else if (quotes[0]) focus = quoteFocus(quotes[0]);
   else if (quiet[0]) focus = `👉 *Message ${quiet[0].name} today.* A past customer is the cheapest sale you can make.`;
@@ -146,6 +155,11 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   const target = urgent ?? (debts[0] && debts[0].late === null ? debts[0] : undefined);
   const link = target ? waLink(target.phone, reminderText({ customer: target.name, amountNgn: target.amount, business: f.businessName, days: target.age })) : null;
   if (target && link) lines.push(`👉 Tap to send ${firstName(target.name)}'s reminder: ${link}`);
+  else if (!target && inq[0]) lines.push(inq[0].link ? `👉 Tap to send ${firstName(inq[0].customer_name)}'s message: ${inq[0].link}` : `💬 _You have no number for ${firstName(inq[0].customer_name)}. You can send:_ "${inq[0].text}"`);
+  if (f.isMonday && f.inquiryWeek && f.inquiryWeek.opened > 0) {
+    const w = f.inquiryWeek;
+    lines.push('', `🙋 *Inquiries last week:* ${w.opened} asked, ${w.won} became ${w.won === 1 ? 'a sale' : 'sales'}${w.wonNgn ? ` (${ngn(w.wonNgn)})` : ''}${w.lost ? `, ${w.lost} got no answer${w.lostQuotedNgn ? ` (about ${ngn(w.lostQuotedNgn)})` : ''}` : ''}.`);
+  }
   if (f.appNudge) lines.push('', appNudgeText(f.appNudge));
   if (f.isMonday) lines.push('', '_Reply REMINDERS OFF to pause these morning and evening notes._');
 
@@ -235,6 +249,8 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
     runningOut: isServiceShop(biz) ? [] : await runningOutFor(biz.id).catch(() => []),
     quotes: PLANS[biz.subscription_tier].quoteExpiry ? await quotesDue(biz.id).catch(() => []) : [],
     instalments: await openInstalmentsDue(biz.id).catch(() => []),
+    inquiries: await dueInquiries(biz).catch(() => []),
+    inquiryWeek: new Date(Date.now() + 3600_000).getUTCDay() === 1 ? await inquiryWeek(biz.id, addDaysYmd(watDateKey(), -7), watDateKey()).catch(() => null) : null,
     praise: v.revenue > 0 || s.tx_count > 0 ? await gatherPraise(biz, from, to, v.revenue).catch(() => null) : null,
     unconfirmed: await unconfirmedCount(biz.id).catch(() => 0),
     productsUpdated: await productsUpdatedBetween(biz.id, from, to).catch(() => 0),

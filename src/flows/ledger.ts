@@ -1,3 +1,4 @@
+import { winInquiriesFor } from './inquiry.js';
 import { freeWallText, type WallFacts } from '../lib/walls.js';
 import { realBuyerName } from '../lib/placeholderName.js';
 import { chargedViaLedger, namedOpRef } from '../lib/opScope.js';
@@ -221,6 +222,14 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   // Very first entry ever: celebrate and point at the next step (keeps new owners from stalling after one try).
   if (actor.business.tx_logged_this_month === 0 && metered && !actor.isStaff && Date.now() - new Date(actor.business.created_at ?? Date.now()).getTime() < 3 * 86_400_000) {
     r.text('', '🎉 *First entry saved!* Next: tell me who owes you, like _Femi owes me 14k_');
+  }
+
+  // A sale to someone who had asked about it: close their inquiry, in one line of this same message (owner only: the notebook is the owner's pipeline).
+  if (!actor.isStaff) {
+    const byBuyer = new Map<string, number>();
+    for (const t of rows) if (t.tx_type === 'sale' && t.customers?.name) byBuyer.set(t.customers.name, (byBuyer.get(t.customers.name) ?? 0) + Number(t.total_amount_ngn));
+    const won = byBuyer.size ? await winInquiriesFor(actor.business.id, [...byBuyer].map(([name, amount]) => ({ name, amount }))) : [];
+    if (won.length) r.text('', `🎯 ${won.join(', ')} asked about this earlier, and it is now a sale. Well done!`);
   }
 
   // The moment that sells the app: money owed to them just came in.

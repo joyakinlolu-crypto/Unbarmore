@@ -1,3 +1,4 @@
+import { markInquiriesNudged } from '../flows/inquiry.js';
 import { claimStaffQuestion } from '../flows/staffQuestion.js';
 import { releaseDueRewards } from '../services/referralHold.js';
 import { cancelStuckVideos } from './stuckVideos.js';
@@ -27,6 +28,7 @@ import { remindersOff } from '../flows/reminders.js';
 import { runRenewalReminders } from '../flows/renewal.js';
 import { profitView } from '../lib/profit.js';
 import { splitFromString } from '../lib/setAside.js';
+import { eveningPromptLine } from '../lib/inquiry.js';
 import { eveningLines } from '../lib/evening.js';
 import { periodRange } from '../flows/insights.js';
 import { buildWeeklyReport, reportTemplateParams, reportText } from '../flows/reports.js';
@@ -104,11 +106,14 @@ async function dailyMorning(): Promise<void> {
       if (await remindersOff(biz.id)) continue;                          // the owner said stop
       if (!(await claimOutbound(biz.id, 'daily_morning', day))) continue;
 
-      const msg = composeMorning(await gatherMorning(biz));
+      const facts = await gatherMorning(biz);
+      const msg = composeMorning(facts);
       const monthLine = firstOfMonthLine(biz.subscription_tier);
       const r = reply(biz.owner_phone).text(...msg.lines, ...(monthLine ? ['', monthLine] : []));
       for (const btn of msg.buttons) r.button(btn.id, btn.title);
-      await r.send().catch(() => undefined);
+      const sent = await r.send().then(() => true, () => false);
+      // The inquiry follow-ups in the note count as "shown" only once the note really went out; otherwise they are shown again tomorrow.
+      if (sent && facts.inquiries?.length) await markInquiriesNudged(facts.inquiries.map((i) => i.id));
       // Once per video, 3–10 days after it was made: did it bring a customer? Inside the free window, only after the main note.
       const ask = await claimDueFollowup(biz.id, biz.owner_phone);
       if (ask) await ask.send().catch(() => undefined);
@@ -141,8 +146,8 @@ async function dailyCheckin(): Promise<void> {
       r.text(`🌙 *${biz.name}*`, ...pendingLines(pend, 0));   // entries exist but none confirmed: "nothing recorded today" would be untrue
     } else if (t.tx_count === 0) {
       const [np, nc] = await Promise.all([productsUpdatedBetween(biz.id, from, to).catch(() => 0), customersAddedBetween(biz.id, from, to).catch(() => 0)]);
-      if (np + nc > 0) r.text(`🌙 *${biz.name}*`, `${doneLine(np, nc)} today, thank you. No sales are recorded yet.`, 'Did you sell anything? Send a quick voice note and I\'ll add it.');
-      else r.text(`🌙 *${biz.name}* — nothing recorded today.`, 'Did you sell anything? Send a quick voice note and I\'ll add it.');
+      if (np + nc > 0) r.text(`🌙 *${biz.name}*`, `${doneLine(np, nc)} today, thank you. No sales are recorded yet.`, 'Did you sell anything, or did anyone ask your price? Send a quick voice note and I\'ll add it.');
+      else r.text(`🌙 *${biz.name}* — nothing recorded today.`, 'Did you sell anything, or did anyone ask your price? Send a quick voice note and I\'ll add it.');
     } else {
       const pv = profitView(t);
       r.text(...eveningLines({
@@ -151,6 +156,9 @@ async function dailyCheckin(): Promise<void> {
         entriesWaiting: pend.entries, manyWaiting: pend.batches > 1,
       }));
     }
+    // Some days bring inquiries and no sales: ask, three evenings a week, inside this same message (no extra send).
+    const inquiryPrompt = t.tx_count > 0 ? eveningPromptLine(new Date(Date.now() + 3600_000).getUTCDay()) : null;
+    if (inquiryPrompt) r.text('', inquiryPrompt);
     // Growth: EOD owner audit of staff activity, folded into the same message (no extra send).
     if (biz.subscription_tier === 'growth_15k') {
       const { data: staffTx } = await db.from('transactions').select('logged_by_user_id, total_amount_ngn, business_users(full_name, role)')
