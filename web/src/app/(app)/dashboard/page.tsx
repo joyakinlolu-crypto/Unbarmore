@@ -82,7 +82,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <div><p className="text-xs text-slate-500">Cash left</p><p className={`text-lg font-bold ${todayIn - todayOut >= 0 ? 'text-profit' : 'text-alert'}`}>{ngn(todayIn - todayOut)}</p></div>
             </div>
             <p className="mt-2 text-center text-xs text-slate-500">
-              {tv.stockBought > 0 ? `Includes ${ngn(tv.stockBought)} stock bought. ` : ''}{tv.basis === 'true' ? 'Profit' : 'Sales minus spending'}: <b className={tv.profit >= 0 ? 'text-profit' : 'text-alert'}>{profitPhrase(tv)}</b>{tv.basis === 'true' && tv.stockBought > 0 ? ' (stock counts as a cost once sold)' : ''}
+              {tv.stockBought > 0 ? `Includes ${ngn(tv.stockBought)} stock bought. ` : ''}{tv.basis === 'true' ? profitLabel(tv) : 'Sales minus spending'}: <b className={(tv.owed > 0 ? tv.profitInHand : tv.profit) >= 0 ? 'text-profit' : 'text-alert'}>{profitPhrase(tv)}</b>{tv.basis === 'true' && tv.stockBought > 0 ? ' (stock counts as a cost once sold)' : ''}
             </p>
           </>
         ) : (
@@ -126,8 +126,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <PushPrompt />
 
       <section className="grid grid-cols-2 gap-3" aria-label="This month">
-        <Kpi label="Sales this month" value={ngn(revenue)} />
-        <Kpi label={`${profitLabel(pv)} this month`} value={profitPhrase(pv)} sub={pv.basis === 'true' ? (pv.marginPct !== null ? `${pv.marginPct}% of sales` : undefined) : 'sales − expenses − stock bought'} tone={pv.profit >= 0 ? 'profit' : 'alert'} />
+        {pv.owed > 0 || pv.oldPaid > 0
+          ? <Kpi label="Money received this month" value={ngn(pv.inHand)} sub={pv.owed > 0 ? `${ngn(pv.owed)} still owed from ${ngn(revenue)} sold` : `from ${ngn(revenue)} sold`} />
+          : <Kpi label="Sales this month" value={ngn(revenue)} />}
+        <Kpi label={`${profitLabel(pv)} this month`} value={profitPhrase(pv)} sub={pv.basis === 'true' ? (pv.marginPct !== null ? `${pv.marginPct}% of sales${pv.owed > 0 ? ' · paid part only' : ''}` : undefined) : 'sales − expenses − stock bought'} tone={(pv.owed > 0 ? pv.profitInHand : pv.profit) >= 0 ? 'profit' : 'alert'} />
         {pv.basis === 'true' ? (
           <>
             <Kpi label="Cost of what you sold" value={ngn(pv.cogs)} sub="what the items cost you" tone="alert" />
