@@ -8,7 +8,7 @@ import { botNumber } from '@/lib/whatsapp';
 
 export const metadata: Metadata = {
   title: { absolute: 'Unbarmore: stop losing money you have already earned' },
-  description: 'Send a voice note on WhatsApp. Unbarmore records the sale, chases the people who owe you, and turns your photos into sales videos. 14 days free, no card, no app.',
+  description: 'Send a voice note on WhatsApp. Unbarmore records the sale, chases the people who owe you, remembers every customer who asked, and turns your photos into sales videos. 14 days free, no card, no app.',
   robots: { index: true, follow: true },
   openGraph: { title: 'Unbarmore: know if you really made money today', description: 'Sales, debts, profit and sales videos for your shop, all inside WhatsApp.', type: 'website' },
 };
@@ -25,9 +25,12 @@ const FEATURES = [
   { e: '🎬', t: 'Sales videos from photos', d: 'Send product photos, get a short video with voiceover, your price and your number. Post it to your Status.' },
   { e: '📊', t: 'Know your real profit', d: 'A Sunday report and a 9 PM check: what came in, what went out, what you really made.' },
   { e: '🛡️', t: 'Catch fake transfer alerts', d: 'Send the bank alert screenshot before you hand over the goods.' },
+  { e: '🎯', t: 'No customer slips away', d: 'Someone says “let me think” or “how much?” Forward their message to Unbarmore. It remembers, reminds you to follow up, and tells you when they buy.' },
   { e: '🧾', t: 'Professional invoices in seconds', d: 'Say it, get a branded PDF with your logo, payment plan and due dates. Forward it to your customer. Receipts too.' },
 ];
 const FAQ = [
+  ['Does it count money I have not received?', 'No. Unbarmore counts the money in your hand. If you sell for ₦6,000,000 and only ₦500,000 has been paid, your note says “Received ₦500,000, ₦5,500,000 still owed”, and your profit counts only what has been paid.'],
+  ['A customer asked the price and went quiet. Can it help?', 'Yes. Forward their message (or a screenshot of the chat) to Unbarmore. It keeps a list of who asked, reminds you when to follow up, and marks it as won when they buy.'],
   ['I am not good with phones or apps.', 'If you can send a voice note on WhatsApp, you can use Unbarmore. There is nothing to install and nothing to learn: you talk, it writes.'],
   ['Do I need to download an app?', 'No. Unbarmore works inside the WhatsApp you already use. There is an optional dashboard on the web if you like charts.'],
   ['Is it really free to start?', `Yes. You get a ${P.trialDays}-day free trial with no card. After that you are never locked out: you keep a smaller free plan, and you can upgrade any time.`],
@@ -94,6 +97,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
               <li>❌ Debts remembered only when you feel bold enough to ask.</li>
               <li>❌ No time for adverts, so nothing gets posted.</li>
               <li>❌ Old customers go quiet and you never notice.</li>
+              <li>❌ Someone asked the price, you were busy, and they bought somewhere else.</li>
               <li>❌ “Please send me an invoice” means retyping it in Word.</li>
             </ul>
           </div>
@@ -104,11 +108,47 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
               <li>✅ A polite reminder is written for you, ready to send.</li>
               <li>✅ Send photos, get a sales video with voice and price.</li>
               <li>✅ Quiet customers are spotted so you can bring them back.</li>
+              <li>✅ Every “how much?” is remembered and followed up.</li>
               <li>✅ A branded invoice with a payment plan, in one voice note.</li>
             </ul>
           </div>
         </div>
         <p className="mt-4 rounded-2xl bg-mist p-4 text-center text-sm text-slate-700">A part-time assistant to write down sales, chase debts and make adverts can cost <b>₦100,000 a month or more</b>. Unbarmore Starter is <b>{ngn(P.starter.monthly)}</b>, and the first {P.trialDays} days are free.</p>
+      </section>
+
+      <section className="pb-6">
+        <p className="text-sm font-semibold uppercase tracking-wide text-accent">Never lose a customer again</p>
+        <h2 className="mt-1 text-2xl font-extrabold">“Let me think about it” should not mean “goodbye”</h2>
+        <p className="mt-2 text-slate-600">Every day someone asks your price, hears it, and goes quiet. You are busy, you forget, and they buy from the next person. Unbarmore keeps a notebook so that does not happen.</p>
+        <div className="mt-4 space-y-2">
+          <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-tr-sm bg-emerald-100 p-3 text-sm">↪️ <i>Forwarded:</i> “Good evening, how much is the 3-bedroom flat? I will get back to you.”</div>
+          <div className="w-fit max-w-[90%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white p-3 text-sm shadow-sm">🎯 Saved. I will remind you in 2 days to follow up.<br /><span className="text-slate-500">When they buy, I will tell you it is now a sale.</span></div>
+        </div>
+        <ul className="mt-4 space-y-2 text-slate-700">
+          <li>📲 <b>Forward the message</b> or send a screenshot of the chat. No typing.</li>
+          <li>⏰ <b>A reminder at the right time</b>, with a ready message you can send.</li>
+          <li>🏆 <b>Marked as won</b> when they become a sale.</li>
+        </ul>
+      </section>
+
+      <section className="pb-6">
+        <p className="text-sm font-semibold uppercase tracking-wide text-accent">Honest numbers</p>
+        <h2 className="mt-1 text-2xl font-extrabold">We count the money in your hand</h2>
+        <p className="mt-2 text-slate-600">Sold ₦6,000,000 of land but only ₦500,000 has come in? Most apps still say you made ₦6 million. Unbarmore will not.</p>
+        <div className="mt-4 w-fit max-w-full rounded-2xl rounded-tl-sm border border-slate-200 bg-white p-3 text-sm shadow-sm">
+          <b>☀️ Yesterday</b><br />Received ₦500,000 · ₦5,500,000 still owed (sold ₦6,000,000)<br />Profit so far ₦166,667
+        </div>
+        <p className="mt-3 text-slate-600">What is owed is shown as owed, and chased. It becomes profit only when it is paid.</p>
+      </section>
+
+      <section className="pb-6">
+        <h2 className="text-xl font-extrabold">Made for how you sell</h2>
+        <div className="mt-3 flex flex-wrap gap-2 text-sm">
+          {['👗 Fashion and fabric', '🛒 Provisions and shops', '🍲 Food and catering', '🏠 Land and property', '💇 Beauty and services', '🔧 Technicians and trades', '📦 Online sellers'].map((x) => (
+            <span key={x} className="rounded-full bg-mist px-3 py-1 font-semibold text-royal">{x}</span>
+          ))}
+        </div>
+        <p className="mt-3 text-sm text-slate-600">Part-payments, instalments and “I will pay on Friday” are understood, and you are reminded when each one is due.</p>
       </section>
 
       <section className="pb-6">
