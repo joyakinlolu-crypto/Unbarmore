@@ -216,7 +216,7 @@ describe('the questions and what the buttons do', () => {
     h.state.tables.customers = [{ id: 'c1', business_id: BID, name: 'Mama Tunde', outstanding_debt_ngn: 25000, total_spent_ngn: 90000, debt_since: '2026-10-01T00:00:00Z', name_key: 'mama tunde', phone_number: '2348031234567' }];
     expect(await press(OWNER, 'QRY:owed')).toMatch(/Mama Tunde/);
     expect(await press(OWNER, 'QRY:cash')).toMatch(/987,654|500,000|cash/i);
-    expect(await press(OWNER, 'QRY:month')).toMatch(/Sales/);
+    expect(await press(OWNER, 'QRY:month')).toMatch(/Sold: ₦987,654/);
   });
   it('"clients to follow" asks who owes vs who stopped buying; the buttons lead to the real lists', async () => {
     as('owner'); session('IDLE', {}, OWNER);

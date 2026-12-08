@@ -12,7 +12,7 @@ import { waLink } from '../lib/waLink.js';
 import { weeklyStatementPdf } from '../services/pdfGenerator.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { loadLogo } from './branding.js';
-import { incompleteNote, profitPhrase, profitView } from '../lib/profit.js';
+import { incompleteNote, profitPhrase, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
 import { moneyBack, moneyBackLine, type MoneyBack } from './moneyBack.js';
 import { daysSince, periodRange } from './insights.js';
 import { startClearanceVideo } from './video.js';
@@ -54,7 +54,7 @@ export async function buildWeeklyReport(b: Business): Promise<WeeklyReport> {
   });
   const fmt = (d: Date) => new Date(d.getTime() + 3600_000).toISOString().slice(5, 10);
   return {
-    revenue: s.revenue_ngn, expenses: s.expenses_ngn, restock: s.restock_ngn, netProfit: profitView(s).profit,
+    revenue: s.revenue_ngn, expenses: s.expenses_ngn, restock: s.restock_ngn, netProfit: profitView(s).owed > 0 ? profitView(s).profitInHand : profitView(s).profit,
     cogs: s.cogs_ngn ?? 0, unpriced: s.unpriced_revenue_ngn ?? 0, trueProfit: s.cogs_ngn !== undefined,
     cashIn: s.cash_in_ngn, debtCollected: s.debt_collected_ngn,
     expenseByCategory,
@@ -70,14 +70,17 @@ export async function buildWeeklyReport(b: Business): Promise<WeeklyReport> {
 }
 
 /** Body text for the in-window (free) version of the CEO report. */
+const viewOf = (r: WeeklyReport) => profitView({ revenue_ngn: r.revenue, expenses_ngn: r.expenses, restock_ngn: r.restock, net_profit_ngn: r.netProfit, cash_in_ngn: r.cashIn, debt_collected_ngn: r.debtCollected, ...(r.trueProfit ? { cogs_ngn: r.cogs, unpriced_revenue_ngn: r.unpriced } : {}) });
+
 export function reportText(b: Business, r: WeeklyReport): string[] {
+  const pv = viewOf(r);
   const owed = r.debtors.reduce((s, d) => s + d.amount, 0);
   return [
     `📈 *${b.name} — Weekly CEO Report*`,
     r.trueProfit
-      ? `Sales ${ngn(r.revenue)} · Cost of goods ${ngn(r.cogs)} · Running costs ${ngn(r.expenses)}`
-      : `Sales ${ngn(r.revenue)} · Costs ${ngn(r.expenses + r.restock)}`,
-    `*${r.trueProfit ? 'Profit' : 'Cash left'}: ${profitPhrase(profitView({ revenue_ngn: r.revenue, expenses_ngn: r.expenses, restock_ngn: r.restock, net_profit_ngn: r.netProfit, ...(r.trueProfit ? { cogs_ngn: r.cogs, unpriced_revenue_ngn: r.unpriced } : {}) }))}*`,
+      ? `${receivedPhrase(pv)} · Cost of goods ${ngn(r.cogs)} · Running costs ${ngn(r.expenses)}`
+      : `${receivedPhrase(pv)} · Costs ${ngn(r.expenses + r.restock)}`,
+    `*${r.trueProfit ? profitWord(pv) : 'Cash left'}: ${profitPhrase(pv)}*`,
     r.completeness ?? '',
     r.trueProfit && r.restock > 0 ? `_Stock bought this week: ${ngn(r.restock)} (on your shelf, not a cost)_` : '',
     ...r.anomalies.slice(0, 2).map((a) => `⚠️ ${a.category} up ${Math.round(a.changePct)}% (${ngn(a.amount)})`),

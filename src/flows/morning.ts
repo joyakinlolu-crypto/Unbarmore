@@ -3,7 +3,7 @@ import { isServiceShop } from '../lib/shopKind.js';
 import { praiseLines, type PraiseFacts } from '../lib/morningPraise.js';
 import { db, ledgerSummary, topProducts, type Business } from '../db/supabase.js';
 import { ngn, watDateKey } from '../lib/money.js';
-import { profitLabel, profitPhrase, profitView } from '../lib/profit.js';
+import { profitPhrase, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
 import { clientStats, lapsed } from './clients.js';
 import { periodRange } from './insights.js';
 import { firstName, reminderText } from '../lib/debtReminders.js';
@@ -227,7 +227,7 @@ async function gatherPraise(biz: Business, from: Date, to: Date, revenue: number
     revenue > 0 ? topProducts(biz.id, from, to, 1).catch(() => []) : Promise.resolve([]),
     isMonday ? (async () => { const r = periodRange('last_week'); const [cur, prev] = await Promise.all([ledgerSummary(biz.id, r.from, r.to), ledgerSummary(biz.id, new Date(r.from.getTime() - 7 * DAY), r.from)]); return { revenue: profitView(cur).revenue, prev: profitView(prev).revenue }; })().catch(() => null) : Promise.resolve(null),
   ]);
-  const prior = before ? profitView(before).revenue : 0;
+  const prior = before ? profitView(before).inHand : 0;
   return { revenue, avgDaily: prior > 0 ? prior / 7 : null, top: top[0] ?? null, service: isServiceShop(biz), week: lw };
 }
 
@@ -242,7 +242,7 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
   const v = profitView(s);
   return {
     businessName: biz.name,
-    yesterday: { count: s.tx_count, line: `Sales ${ngn(v.revenue)} · ${profitLabel(v)} ${profitPhrase(v)}` },
+    yesterday: { count: s.tx_count, line: `${receivedPhrase(v)} · ${profitWord(v)} ${profitPhrase(v)}` },
     debts,
     quiet: lapsed(clients).slice(0, 2).map((c) => ({ name: c.name, days: Math.floor((Date.now() - new Date(c.lastBuy!).getTime()) / DAY), spent: c.spent })),
     lowStock: (prods.data ?? []).map((p) => ({ name: p.name as string, left: Math.max(0, Number(p.stock_qty)) })),
@@ -251,7 +251,7 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
     instalments: await openInstalmentsDue(biz.id).catch(() => []),
     inquiries: await dueInquiries(biz).catch(() => []),
     inquiryWeek: new Date(Date.now() + 3600_000).getUTCDay() === 1 ? await inquiryWeek(biz.id, addDaysYmd(watDateKey(), -7), watDateKey()).catch(() => null) : null,
-    praise: v.revenue > 0 || s.tx_count > 0 ? await gatherPraise(biz, from, to, v.revenue).catch(() => null) : null,
+    praise: v.inHand > 0 ? await gatherPraise(biz, from, to, v.inHand).catch(() => null) : null,
     unconfirmed: await unconfirmedCount(biz.id).catch(() => 0),
     productsUpdated: await productsUpdatedBetween(biz.id, from, to).catch(() => 0),
     customersAdded: await customersAddedBetween(biz.id, from, to).catch(() => 0),

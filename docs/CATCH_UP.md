@@ -353,3 +353,6 @@ Lost inquiries are lost money, and a shop with many inquiries and few sales gets
 - **Every answer goes to the admin phone at once** ("📝 Feedback · … Acenook (trial, day 9, …1234) …the words"). While the admin's 24-hour WhatsApp window is closed it is held and delivered with the missed alerts, never lost. `FEEDBACK LIST [n]` (admin) shows the latest.
 - **Migration 035** (`supabase/migrations/035_feedback.sql`, NOT applied to production): table `feedback`. The bot works without it (answers still reach the admin; only `FEEDBACK LIST` needs it). Rollback: `DROP TABLE IF EXISTS feedback;`. Read it: `SELECT created_at, stage, rating, choice, message, tier FROM feedback ORDER BY created_at DESC LIMIT 50;`
 - Note: on the first morning after deploy every shop already 7-60 days old is due one question (each is asked once). Expect a small wave of answers that day.
+
+## Cash in hand, not money promised (fix/cash-in-hand)
+Morning note, confirmations, profit answers, daily push and the weekly report now lead with money RECEIVED. Credit shows as "still owed (sold ₦X)". Profit counts only the paid share ("Profit so far"). Fully paid days read exactly as before. No database change. Rollback: revert the merge commit.
