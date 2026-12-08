@@ -356,3 +356,6 @@ Lost inquiries are lost money, and a shop with many inquiries and few sales gets
 
 ## Cash in hand, not money promised (fix/cash-in-hand)
 Morning note, confirmations, profit answers, daily push and the weekly report now lead with money RECEIVED. Credit shows as "still owed (sold ₦X)". Profit counts only the paid share ("Profit so far"). Fully paid days read exactly as before. No database change. Rollback: revert the merge commit.
+
+## Cash statements and charts (fix/cash-statements-charts)
+PDF statement (and its download): "Money received" leads, credit shown as "Sold on credit, still owed", profit counts only the paid part ("Profit so far"). Charts: the money line and "this period vs before" count money received per day (incl. old debts paid); best days / best sellers / best customers are labelled "(sold)" and stay on sold amounts. No database change. Rollback: revert the merge commit.
