@@ -33,13 +33,32 @@ export function totals(rows: Tx[]): Totals {
 }
 
 export interface TrendPoint { label: string; revenue: number; spend: number; profit: number }
-/** One point per day (≤ 31 days) or per week (longer). Empty days are kept so gaps are visible. */
-export function trend(rows: Tx[], from: Date, days: number): TrendPoint[] {
-  const per = new Map<string, { revenue: number; spend: number }>();
+
+/**
+ * MONEY IN HAND. A sale on credit is not money yet: only what was actually paid counts (plus old debts paid in the period).
+ * Profit counts the paid share of a sale's cost, and running costs in full (they are real money out).
+ */
+export interface CashTotals { sold: number; soldPaid: number; owed: number; oldPaid: number; received: number; cogsPaid: number; running: number; spend: number; profit: number; unpriced: number }
+const paidOf = (t: Tx) => Math.min(n(t.total_amount_ngn), Math.max(0, n(t.amount_paid_ngn)));
+const cogsPaidOf = (t: Tx) => { const total = n(t.total_amount_ngn); return total > 0 ? cogsOf(t) * (paidOf(t) / total) : cogsOf(t); };
+export function cashTotals(rows: Tx[]): CashTotals {
+  let sold = 0, soldPaid = 0, oldPaid = 0, cogsPaid = 0, running = 0, unpriced = 0;
   for (const t of rows) {
-    const k = watDay(t.transaction_date); const e = per.get(k) ?? { revenue: 0, spend: 0 };
-    if (t.tx_type === 'sale') { e.revenue += n(t.total_amount_ngn); e.spend += cogsOf(t); }   // cost of what was sold that day
-    else if (t.tx_type === 'expense') e.spend += n(t.total_amount_ngn);                          // running costs; stock bought is NOT a cost
+    if (t.tx_type === 'sale') { sold += n(t.total_amount_ngn); soldPaid += paidOf(t); cogsPaid += cogsPaidOf(t); if (t.unit_cost_ngn === null || t.unit_cost_ngn === undefined) unpriced += n(t.total_amount_ngn); }
+    else if (t.tx_type === 'debt_repayment') oldPaid += n(t.amount_paid_ngn);
+    else if (t.tx_type === 'expense') running += n(t.total_amount_ngn);
+  }
+  return { sold, soldPaid, owed: Math.max(0, sold - soldPaid), oldPaid, received: soldPaid + oldPaid, cogsPaid, running, spend: cogsPaid + running, profit: Math.round(soldPaid - cogsPaid - running), unpriced };
+}
+
+/** One point per day (≤ 31 days) or per week (longer). Empty days are kept so gaps are visible. `revenue` here is MONEY RECEIVED. */
+export function trend(rows: Tx[], from: Date, days: number): TrendPoint[] {
+  const per = new Map<string, { revenue: number; spend: number; soldPaid: number }>();
+  for (const t of rows) {
+    const k = watDay(t.transaction_date); const e = per.get(k) ?? { revenue: 0, spend: 0, soldPaid: 0 };
+    if (t.tx_type === 'sale') { e.revenue += paidOf(t); e.soldPaid += paidOf(t); e.spend += cogsPaidOf(t); }   // cost of what was PAID for
+    else if (t.tx_type === 'debt_repayment') e.revenue += n(t.amount_paid_ngn);                                // old debt paid: money in
+    else if (t.tx_type === 'expense') e.spend += n(t.total_amount_ngn);                                         // running costs; stock bought is NOT a cost
     per.set(k, e);
   }
   const keys = Array.from({ length: days }, (_, i) => watDay(new Date(from.getTime() + i * DAY)));
@@ -49,7 +68,8 @@ export function trend(rows: Tx[], from: Date, days: number): TrendPoint[] {
     const slice = keys.slice(i, i + size);
     const revenue = slice.reduce((a, k) => a + (per.get(k)?.revenue ?? 0), 0);
     const spend = slice.reduce((a, k) => a + (per.get(k)?.spend ?? 0), 0);
-    out.push({ label: label(slice[0]!), revenue, spend, profit: revenue - spend });
+    const soldPaid = slice.reduce((a, k) => a + (per.get(k)?.soldPaid ?? 0), 0);
+    out.push({ label: label(slice[0]!), revenue, spend, profit: Math.round(soldPaid - spend) });
   }
   return out;
 }
@@ -130,6 +150,20 @@ export function trendInsight(t: Totals, pts: TrendPoint[], daily: boolean): stri
   const best = [...pts].sort((a, b) => b.profit - a.profit)[0]!;
   const pre = t.unpriced > 0 ? 'Up to ' : '';
   return `${pre}${t.profit >= 0 ? (pre ? 'a profit of' : 'You made') : 'You lost'} ${money(Math.abs(t.profit))}: sales ${money(t.revenue)}, minus what the goods cost ${money(t.cogs)}, minus running costs ${money(t.running)}. Best ${daily ? 'day' : 'week'}: ${best.label}.${t.unpriced > 0 ? ` (${money(t.unpriced)} of sales have no cost price yet, so the real profit is lower.)` : ''}`;
+}
+/** The sentence under the money line. Says what came in, what is still owed, and the profit on what has been paid. */
+export function cashTrendInsight(c: CashTotals, pts: TrendPoint[], daily: boolean): string {
+  if (c.sold === 0 && c.received === 0 && c.running === 0) return 'Nothing recorded in this period yet.';
+  const best = [...pts].sort((a, b) => b.profit - a.profit)[0]!;
+  const pre = c.unpriced > 0 ? 'Up to ' : '';
+  const credit = c.owed > 0 ? ` ${money(c.owed)} of the ${money(c.sold)} you sold is still owed, and is not counted until it is paid.` : '';
+  return `You received ${money(c.received)}.${credit} Profit${c.owed > 0 ? ' so far' : ''}: ${pre}${c.profit >= 0 ? '' : '-'}${money(Math.abs(c.profit))} (money received for sales, minus what those goods cost, minus running costs ${money(c.running)}). Best ${daily ? 'day' : 'week'}: ${best.label}.`;
+}
+export function cashCompareInsight(cur: CashTotals, prev: CashTotals): string {
+  if (!prev.received && !prev.spend) return 'Not enough history yet to compare.';
+  if (!prev.received) return `Money received this period: ${money(cur.received)}. Last period had none.`;
+  const ch = Math.round(((cur.received - prev.received) / prev.received) * 100);
+  return `Money received is ${ch >= 0 ? 'up' : 'down'} ${Math.abs(ch)}% on the period before (${money(cur.received)} vs ${money(prev.received)}).`;
 }
 export function weekdayInsight(bars: Bar[]): string {
   const total = bars.reduce((a, b) => a + b.value, 0); if (!total) return 'No sales in this period yet.';

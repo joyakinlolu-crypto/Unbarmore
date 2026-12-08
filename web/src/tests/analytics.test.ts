@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  agingInsight, compareInsight, debtAging, expenseBreakdown, paymentInsight, paymentMix, stockHealth, topCustomers, topProducts, totals, trend, trendInsight, watDay, weekdayInsight, weekdays, type Tx,
+  agingInsight, cashCompareInsight, cashTotals, cashTrendInsight, compareInsight, debtAging, expenseBreakdown, paymentInsight, paymentMix, stockHealth, topCustomers, topProducts, totals, trend, trendInsight, watDay, weekdayInsight, weekdays, type Tx,
 } from '@/lib/analytics';
 
 const DAY = 86_400_000;
@@ -38,9 +38,11 @@ describe('analytics', () => {
   it('trend: one point per Lagos day, empty days kept, profit per day', () => {
     const pts = trend(rows, new Date('2026-11-22T23:00:00Z'), 7); // starts Mon 23 Nov WAT
     expect(pts).toHaveLength(7);
-    expect(pts.map((p) => p.revenue)).toEqual([70000, 0, 0, 0, 0, 100000, 0]);
-    expect(pts[0]).toMatchObject({ spend: 42000, profit: 28000 });    // Monday: goods sold cost 30k + 12k
+    // MONEY RECEIVED per day: Monday 30k + 20k paid (20k of the 50k sale is still owed), Wednesday 12k old debt paid, Saturday 100k
+    expect(pts.map((p) => p.revenue)).toEqual([50000, 0, 12000, 0, 0, 100000, 0]);
+    expect(pts[0]).toMatchObject({ spend: 30000, profit: 20000 });    // Monday: cost of what was PAID for (30k×30/50 = 18k, + 12k)
     expect(pts[1]).toMatchObject({ spend: 15000, profit: -15000 });   // Tuesday: only the fuel; the 40k stock purchase is not a cost
+    expect(pts[2]).toMatchObject({ profit: 0 });                      // an old debt paid is money in, not profit
   });
   it('trend: long ranges are grouped weekly', () => {
     expect(trend(rows, new Date('2026-09-01T00:00:00Z'), 90)).toHaveLength(13);
@@ -97,5 +99,31 @@ describe('analytics', () => {
     expect(totals([])).toEqual({ revenue: 0, cogs: 0, running: 0, stockBought: 0, spend: 0, profit: 0, unpriced: 0 });
     expect(weekdayInsight(weekdays([]))).toContain('No sales');
     expect(paymentMix([])).toEqual([]);
+  });
+});
+
+
+describe('money in hand: the ₦6,000,000 land sale with ₦500,000 paid', () => {
+  const land: Tx[] = [tx({ day: '2026-11-23', quantity: 1, unit_cost_ngn: 4_000_000, total_amount_ngn: 6_000_000, amount_paid_ngn: 500_000, description: '1 × Land' })];
+  it('counts what came in, shows the rest as owed, and profit on the paid part only', () => {
+    const c = cashTotals(land);
+    expect(c).toMatchObject({ sold: 6_000_000, received: 500_000, owed: 5_500_000, profit: 166_667 });
+    expect(trend(land, new Date('2026-11-22T23:00:00Z'), 1)[0]).toMatchObject({ revenue: 500_000, profit: 166_667 });
+  });
+  it('the sentence says so in plain words', () => {
+    const s = cashTrendInsight(cashTotals(land), trend(land, new Date('2026-11-22T23:00:00Z'), 1), true);
+    expect(s).toContain('You received ₦500,000');
+    expect(s).toContain('₦5,500,000 of the ₦6,000,000 you sold is still owed');
+    expect(s).toContain('Profit so far');
+  });
+  it('the sold-based charts (best sellers) still show the full sold amount', () => {
+    expect(topProducts(land)[0]).toMatchObject({ value: 6_000_000 });
+  });
+  it('comparison speaks of money received', () => {
+    expect(cashCompareInsight(cashTotals(land), cashTotals([tx({ day: '2026-11-10', total_amount_ngn: 250_000, amount_paid_ngn: 250_000 })]))).toContain('up 100%');
+  });
+  it('nothing owed: reads like before', () => {
+    const c = cashTotals([tx({ day: '2026-11-23', quantity: 1, unit_cost_ngn: 4000, total_amount_ngn: 10000, amount_paid_ngn: 10000 })]);
+    expect(c.owed).toBe(0); expect(c.profit).toBe(6000);
   });
 });

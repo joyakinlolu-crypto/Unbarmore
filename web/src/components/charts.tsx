@@ -45,14 +45,14 @@ export function TrendLine({ points }: { points: TrendPoint[] }) {
   const line = (k: 'revenue' | 'profit') => points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join(' ');
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Sales and profit over time">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Money received and profit over time">
         {[lo, (lo + hi) / 2, hi].map((v, i) => <g key={i}><line x1={padL} x2={W} y1={y(v)} y2={y(v)} stroke="#E2E8F0" /><text x={padL - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill="#94A3B8">{ngnShort(v)}</text></g>)}
         {lo < 0 && <line x1={padL} x2={W} y1={y(0)} y2={y(0)} stroke="#94A3B8" strokeDasharray="4 3" />}
         <path d={line('revenue')} fill="none" stroke="#2563EB" strokeWidth="2.5" strokeLinejoin="round" />
         <path d={line('profit')} fill="none" stroke="#16A34A" strokeWidth="2.5" strokeLinejoin="round" />
         {points.map((p, i) => (i === 0 || i === points.length - 1 || i % Math.ceil(points.length / 5) === 0) && <text key={i} x={x(i)} y={H - 5} textAnchor="middle" fontSize="11" fill="#94A3B8">{p.label}</text>)}
       </svg>
-      <div className="mt-1 flex gap-4 text-xs text-slate-500"><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-accent" />Sales</span><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-profit" />Profit</span></div>
+      <div className="mt-1 flex gap-4 text-xs text-slate-500"><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-accent" />Money received</span><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-profit" />Profit</span></div>
     </div>
   );
 }

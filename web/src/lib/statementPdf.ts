@@ -40,21 +40,34 @@ export function monthlyStatementPdf(s: MonthlyStatement): Promise<Buffer> {
     const h = (t: string) => { doc.moveDown(0.8); doc.font('b').fontSize(12).fillColor('#1E3A8A').text(t, x); doc.moveDown(0.4); };
 
     h('Summary');
-    row('Sales (revenue)', ngn(s.revenue));
+    const paidSales = Math.min(s.revenue, Math.max(0, s.cashIn - s.debtCollected));
+    const owed = Math.max(0, s.revenue - paidSales);
+    const credit = owed > 0;
+    // MONEY IN HAND comes first. Sold-on-credit is shown as owed, never as received.
+    if (credit || s.debtCollected > 0) {
+      row('Sold in the month', ngn(s.revenue));
+      row('Money received', ngn(s.cashIn), true);
+      if (s.debtCollected > 0) row('…of which old debts collected', ngn(s.debtCollected));
+      if (credit) row('Sold on credit, still owed', ngn(owed), false, '#B45309');
+    } else {
+      row('Sales (revenue)', ngn(s.revenue));
+      row('Money received', ngn(s.cashIn));
+    }
     if (s.cogs !== undefined) {
-      row('Cost of the goods sold', ngn(s.cogs));
-      row('Gross profit', ngn(s.revenue - s.cogs));
+      // Profit counts only the paid share of the goods' cost; running costs are real money out.
+      const cogsPaid = s.revenue > 0 ? s.cogs * (paidSales / s.revenue) : s.cogs;
+      const profit = credit ? Math.round(paidSales - cogsPaid - s.expenses) : s.netProfit;
+      row('Cost of the goods sold' + (credit ? ' (paid part)' : ''), ngn(credit ? cogsPaid : s.cogs));
       row('Operating expenses (rent, fuel, staff…)', ngn(s.expenses));
-      row((s.unpriced ?? 0) > 0 ? 'Net profit (at most)' : 'Net profit', ngn(s.netProfit), true, s.netProfit >= 0 ? '#059669' : '#E11D48');
+      row(`${credit ? 'Profit so far (money received only)' : (s.unpriced ?? 0) > 0 ? 'Net profit (at most)' : 'Net profit'}`, ngn(profit), true, profit >= 0 ? '#059669' : '#E11D48');
       row('Memo: stock purchases (on the shelf, not a cost)', ngn(s.restock));
-      if ((s.unpriced ?? 0) > 0) { doc.font('r').fontSize(8).fillColor('#B45309').text(`${ngn(s.unpriced ?? 0)} of sales have no cost price recorded, so the real profit is lower.`, x); doc.moveDown(0.3); }
+      if (credit) { doc.font('r').fontSize(8).fillColor('#64748B').text('Sales that are not paid yet are not counted as profit until the money comes in.', x); doc.moveDown(0.4); }
+      if ((s.unpriced ?? 0) > 0) { doc.font('r').fontSize(8).fillColor('#B45309').text(`${ngn(s.unpriced ?? 0)} of sales have no cost price recorded, so the real profit is lower.`, x); doc.moveDown(0.4); }
     } else {
       row('Operating expenses', ngn(s.expenses));
       row('Stock purchases', ngn(s.restock));
-      row('Cash left (sales − expenses − stock; not profit)', ngn(s.netProfit), true, s.netProfit >= 0 ? '#059669' : '#E11D48');
+      row('Cash left (money received − expenses − stock; not profit)', ngn(s.cashIn - s.expenses - s.restock), true, s.cashIn - s.expenses - s.restock >= 0 ? '#059669' : '#E11D48');
     }
-    row('Cash & transfers received', ngn(s.cashIn));
-    row('…of which old debts collected', ngn(s.debtCollected));
     if (s.categories.length) { h('Expenses by category'); s.categories.forEach((c) => row(c.category, ngn(c.amount))); }
     if (s.topProducts.length) { h('Best sellers'); s.topProducts.forEach((p) => row(`${p.name} × ${p.qty}`, ngn(p.revenue))); }
     if (s.debtors.length) { h('Customers owing (as of today)'); s.debtors.forEach((d) => row(d.name, ngn(d.amount))); }

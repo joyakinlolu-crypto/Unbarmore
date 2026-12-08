@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 import { Columns, Compare, HBars, Stack, TrendLine } from '@/components/charts';
 import {
-  agingInsight, compareInsight, customerInsight, debtAging, expenseBreakdown, expenseInsight, paymentInsight, paymentMix, productInsight, stockHealth,
-  topCustomers, topProducts, totals, trend, trendInsight, weekdayInsight, weekdays, type DebtorRow, type ProductRow, type Tx,
+  agingInsight, cashCompareInsight, cashTotals, cashTrendInsight, customerInsight, debtAging, expenseBreakdown, expenseInsight, paymentInsight, paymentMix, productInsight, stockHealth,
+  topCustomers, topProducts, totals, trend, weekdayInsight, weekdays, type DebtorRow, type ProductRow, type Tx,
 } from '@/lib/analytics';
 import { requireSession } from '@/lib/auth';
 import { ngn, watDayStart } from '@/lib/format';
@@ -38,6 +38,7 @@ export default async function Charts({ searchParams }: { searchParams: Promise<{
   const cur = all.filter((t) => new Date(t.transaction_date) >= from);
   const prev = all.filter((t) => new Date(t.transaction_date) < from);
   const t = totals(cur), tp = totals(prev);
+  const ct = cashTotals(cur), cp = cashTotals(prev);
   const points = trend(cur, from, range);
   const days = weekdays(cur), prods = topProducts(cur), custs = topCustomers(cur), pay = paymentMix(cur), exp = expenseBreakdown(cur);
   const aging = debtAging((debtRes.data ?? []) as unknown as DebtorRow[]);
@@ -60,13 +61,13 @@ export default async function Charts({ searchParams }: { searchParams: Promise<{
       </div>
       <p className="text-center text-xs text-slate-400">Every chart is built from what you told me on WhatsApp. Nothing to type here.</p>
 
-      <Card title="Sales and profit" insight={trendInsight(t, points, range <= 31)} ask={`Look at my last ${range} days of sales and profit. What is working and what should I change?`}><TrendLine points={points} /></Card>
-      <Card title="This period vs the one before" insight={compareInsight(t, tp)} ask="Why did my sales or profit change compared with the period before? What should I do next?">
-        <Compare rows={[{ label: 'Sales', cur: t.revenue, prev: tp.revenue }, { label: 'Costs (goods sold + running)', cur: t.spend, prev: tp.spend }, { label: t.unpriced > 0 ? 'Profit (up to)' : 'Profit', cur: t.profit, prev: tp.profit }]} />
+      <Card title="Money received and profit" insight={cashTrendInsight(ct, points, range <= 31)} ask={`Look at my last ${range} days of sales and profit. What is working and what should I change?`}><TrendLine points={points} /></Card>
+      <Card title="This period vs the one before" insight={cashCompareInsight(ct, cp)} ask="Why did my sales or profit change compared with the period before? What should I do next?">
+        <Compare rows={[{ label: 'Money received', cur: ct.received, prev: cp.received }, { label: 'Costs (goods paid for + running)', cur: ct.spend, prev: cp.spend }, { label: `${ct.unpriced > 0 ? 'Profit (up to)' : ct.owed > 0 ? 'Profit so far' : 'Profit'}`, cur: ct.profit, prev: cp.profit }]} />
       </Card>
-      <Card title="Your best days" insight={weekdayInsight(days)} ask="Which days are my slowest, and what promo should I run to fill them?"><Columns rows={days} label="Sales by day of the week" /></Card>
-      <Card title="Best sellers" insight={productInsight(prods, t.revenue)} ask="Which of my products should I push harder and which should I stop stocking?"><HBars rows={prods} label="Top products by sales" /></Card>
-      <Card title="Best customers" insight={customerInsight(custs, t.revenue)} ask="How do I get my best customers to buy more and bring their friends?"><HBars rows={custs} color="#16A34A" label="Top customers by spend" /></Card>
+      <Card title="Your best days (sold)" insight={weekdayInsight(days)} ask="Which days are my slowest, and what promo should I run to fill them?"><Columns rows={days} label="Sales by day of the week" /></Card>
+      <Card title="Best sellers (sold)" insight={productInsight(prods, t.revenue)} ask="Which of my products should I push harder and which should I stop stocking?"><HBars rows={prods} label="Top products by sales" /></Card>
+      <Card title="Best customers (sold)" insight={customerInsight(custs, t.revenue)} ask="How do I get my best customers to buy more and bring their friends?"><HBars rows={custs} color="#16A34A" label="Top customers by spend" /></Card>
       <Card title="How you get paid" insight={paymentInsight(pay)} ask="How can I reduce credit sales and get paid faster?"><Stack slices={pay} label="Share of money received by payment method" /></Card>
       <Card title="Where your money goes (cash out)" insight={expenseInsight(exp)} ask="Where am I overspending, and where can I cut costs without hurting sales?"><HBars rows={exp} color="#E11D48" label="Spending by category" /></Card>
       <Card title="Who owes you, and for how long" insight={agingInsight(aging)} ask="Write me a plan to collect the money customers owe me, starting with the oldest."><HBars rows={aging} color="#F59E0B" label="Money owed by age" /></Card>
