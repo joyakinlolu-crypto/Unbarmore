@@ -394,3 +394,9 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - A photo with no words is remembered the moment it arrives (not after the 8-second wait for more photos), so words typed right after can use it; the photo's own "what should I do with it?" is skipped once a typed request used it.
 - "AI flyer <name> <price>" typed after a photo, or at the "name and price?" step, goes to the AI-poster flow (1 video credit), never to the video flow or the free template.
 - No database change. Rollback: revert the merge commit.
+
+## What to post with the flyer (feat/flyer-post-text)
+- A flyer (template or AI poster) now arrives as two messages, like a video: the picture with the words to post as its caption (headline, product, price, how to order; plus the tappable Make-yours-free line on plans whose flyer carries the Unbarmore footer), then the how-to message. Built from the owner's own facts, no AI call.
+- "Premium", "Pro", "Designer" inside a product name no longer trigger the AI poster or get stripped from the name; only "AI flyer", "flyer ai", "premium flyer" style requests do.
+- `Reply.followUp()` lets any message be followed by others, sent in order, each at most once.
+- No database change. Rollback: revert the merge commit.

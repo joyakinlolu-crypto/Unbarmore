@@ -28,3 +28,17 @@ describe('name and price the way Nigerians write them', () => {
   });
   it('a price written only in words is still not guessed (it asks instead)', () => { expect(parseVideoCaption('Honey four thousand')).toBeNull(); });
 });
+
+
+import { stripAiWord, wantsAiPoster } from '../flows/flyer.js';
+describe('a product called "Premium ..." or "Pro ..." is a product, not a request for the AI poster', () => {
+  it('the AI words next to the flyer word are requests; the same words inside a name are not', () => {
+    for (const c of ['AI flyer Honey 4k', 'ai poster gele 5k', 'premium flyer gele 5k', 'designer poster gele 5k', 'pro flyer gele 5k', 'flyer ai Honey 4k', 'Ai Flyer Premium Non smelly Palm Oil 4k per lit']) expect(wantsAiPoster(c), c).toBe(true);
+    for (const c of ['flyer Premium palm oil 4k', 'flyer Pro plus soap 2k', 'make flyer Premium Non smelly Palm oil 4k per lit', 'Make flyer. Premium Non smelly Palm oil 4k', 'flyer Designer bag 15k']) expect(wantsAiPoster(c), c).toBe(false);
+  });
+  it('the AI poster keeps "Premium" in the product name', () => {
+    expect(flyerCaption(stripAiWord('Ai Flyer Premium Non smelly Palm Oil 4k per lit'))).toMatchObject({ name: 'Premium Non smelly Palm Oil', price: 4000 });
+    expect(flyerCaption(stripAiWord('premium flyer gele 5k'))).toMatchObject({ name: 'Gele', price: 5000 });
+    expect(flyerCaption(stripAiWord('AI flyer Pro plus soap 2k'))).toMatchObject({ name: 'Pro plus soap', price: 2000 });
+  });
+});

@@ -1,5 +1,7 @@
+import { env } from '../config/env.js';
 import { recordLimitHit } from '../lib/limitHits.js';
 import { flyerThemeFor } from '../lib/brandColour.js';
+import { flyerPostText } from '../lib/flyerPost.js';
 import { PLANS, PRICES_NGN } from '../config/plans.js';
 import { ngn } from '../lib/money.js';
 import { consumeFlyer, consumeVideoCredit, giveBackNow, opRef, refundFlyer, refundUnlessLedgered, refundVideoCredit, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
@@ -69,9 +71,11 @@ export const wantsFlyerHelp = (text: string) => {
 const monthKey = () => watDateKey().slice(0, 7);
 
 /** "AI flyer", "premium poster", "flyer ai": the full-bleed AI poster instead of a template. */
-export const wantsAiPoster = (caption: string) => /\b(?:ai|premium|designer|pro)\s+(?:flyers?|posters?)\b|\b(?:flyers?|posters?)\s+(?:ai|premium|pro)\b/i.test(caption);
+// "AI" next to the word (either side), or "premium / designer / pro" BEFORE it ("premium flyer"). "flyer Premium palm oil 4k" is a product called Premium palm oil, not a request.
+export const wantsAiPoster = (caption: string) => /\b(?:ai|premium|designer|pro)\s+(?:flyers?|posters?)\b|\b(?:flyers?|posters?)\s+ai\b/i.test(caption);
 /** Remove the AI words so the rest parses as product and price. */
-export const stripAiWord = (caption: string) => caption.replace(/\b(?:ai|premium|designer|pro)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+// Only the AI words NEXT TO the flyer word go; the same words inside a product name ("Premium palm oil", "Pro Plus soap") stay.
+export const stripAiWord = (caption: string) => caption.replace(/\b(?:ai|premium|designer|pro)\s+(flyers?|posters?)\b/gi, '$1').replace(/\b(flyers?|posters?)\s+ai\b/gi, '$1').replace(/\s+/g, ' ').trim();
 
 /** Did the owner name a colour? If not, the poster picks one that suits the photo. */
 export const colourNamed = (text: string) => /\b(green|navy|wine)\b/i.test(text);
@@ -100,10 +104,13 @@ export async function flyerReply(actor: Actor, photo: Buffer, caption: string, p
     // INTERIM (replaced by the usage ledger): the upload is part of "making the flyer": if it fails the allowance must come back too.
     path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/${Date.now()}.png`, png, 'image/png');
   } catch (e) { await refundUnlessLedgered(() => refundFlyer(actor.business.id, monthKey())); throw e; }
+  // MESSAGE 1: the flyer, with the words to post as its own caption (forwarding or posting it carries them). MESSAGE 2: what to do next.
+  const footer = PLANS[actor.business.subscription_tier].watermark !== 'none';
   return reply(actor.phone)
     .image(await signedUrl('cleaned-images', path))
-    .text(`🖼️ *${parsed.name}* is ready. Post it on your WhatsApp Status now.`, 'Other looks: add *SALE* (flash sale), *NEW* (new arrival) or *RESTOCK*, and *GREEN*, *NAVY* or *WINE* to choose the colour (I pick one that suits your photo if you do not), e.g. _flyer gele 5k sale navy_.',
-      'Want a fully designed AI poster? Send the photo with _AI flyer ' + parsed.name + ' ' + (parsed.price / 1000 >= 1 && parsed.price % 1000 === 0 ? parsed.price / 1000 + 'k' : parsed.price) + '_ (uses 1 video credit).');
+    .text(flyerPostText({ name: parsed.name, priceNgn: parsed.price, tag, shopPhone: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone), shopName: actor.business.name, promo: footer && actor.business.referral_code ? { botNumber: env.WHATSAPP_DISPLAY_NUMBER, referralCode: String(actor.business.referral_code) } : null }))
+    .followUp(reply(actor.phone).text(`🖼️ *${parsed.name}* is ready. Post it on your WhatsApp Status now. The words above go with it: hold the caption to copy them.`, 'Other looks: add *SALE* (flash sale), *NEW* (new arrival) or *RESTOCK*, and *GREEN*, *NAVY* or *WINE* to choose the colour (I pick one that suits your photo if you do not), e.g. _flyer gele 5k sale navy_.',
+      'Want a fully designed AI poster? Send the photo with _AI flyer ' + parsed.name + ' ' + (parsed.price / 1000 >= 1 && parsed.price % 1000 === 0 ? parsed.price / 1000 + 'k' : parsed.price) + '_ (uses 1 video credit).'));
 }
 
 /**
@@ -130,7 +137,10 @@ export async function aiPosterReply(actor: Actor, photo: { data: Buffer; mimeTyp
     }
     const png = await fitPoster(made.data);
     const path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/ai-${Date.now()}.png`, png, 'image/png');
-    return reply(actor.phone).image(await signedUrl('cleaned-images', path)).text(`🎨 Your AI poster for *${parsed.name}* is ready. Check the spelling and the price before you post it.`);
+    // MESSAGE 1: the poster with the words to post as its caption. MESSAGE 2: check it, then post.
+    return reply(actor.phone).image(await signedUrl('cleaned-images', path))
+      .text(flyerPostText({ name: parsed.name, priceNgn: parsed.price, shopPhone: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone), shopName: actor.business.name }))
+      .followUp(reply(actor.phone).text(`🎨 Your AI poster for *${parsed.name}* is ready. Check the spelling and the price before you post it. The words above go with it: hold the caption to copy them.`));
   } catch (err) {
     // A thrown failure is retried: with the ledger the retry reuses this charge (and a permanent failure refunds it); without it, give it back now.
     await refundUnlessLedgered(giveBack).catch(() => undefined);

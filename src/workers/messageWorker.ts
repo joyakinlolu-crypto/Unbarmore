@@ -132,8 +132,17 @@ export interface SendOutcome {
   code: number | null;
 }
 
-/** Same as sendReplySafely, but says WHY a message failed, so callers can alert with the real reason or hold the message for later. */
+/** Same as sendReplySafely, but says WHY a message failed, so callers can alert with the real reason or hold the message for later. Follow-up messages (Reply.followUp) go out right after, in order. */
 export async function sendReplyOutcome(r: Reply, to: string, dedupeKey?: string): Promise<SendOutcome> {
+  const out = await sendOneReply(r, to, dedupeKey);
+  if (out.error === null) {   // sent, or an earlier run already sent it. A refused message is not followed by its follow-ups.
+    let i = 0;
+    for (const f of r.followUps) await sendOneReply(f, to, dedupeKey ? `${dedupeKey}:f${i++}` : undefined);
+  }
+  return out;
+}
+
+async function sendOneReply(r: Reply, to: string, dedupeKey?: string): Promise<SendOutcome> {
   let error: string | null = null;
   let code: number | null = null;
   const deliver = async (): Promise<boolean> => {
