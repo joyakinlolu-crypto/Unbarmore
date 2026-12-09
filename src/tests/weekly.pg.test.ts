@@ -125,7 +125,8 @@ describe.skipIf(!pgAvailable())('WEEKLY report on real PostgreSQL', () => {
   it('registration completion is a proxy, shown separately', async () => {
     const r = await run();
     expect(r.total.named).toBe(10);                      // everyone except B3 ("My Business")
-    expect(r.total.answered).toBe(3);                    // B1 (about), B4 (heard), B7 (kind)
+    expect(r.total.answered).toBe(2);                    // B1 (about) and B7 (kind). B4 only has "heard from": a campaign tag fills that in on arrival, so it is not an answer
+    expect(r.total.registered).toBe(10);                 // named, or said what they sell: B3 has neither
   });
 
   it('activation (2+ confirmed entries within 7 days, or a finished video, or an AI flyer) and each component', async () => {

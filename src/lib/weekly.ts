@@ -44,6 +44,8 @@ export const sourceOf = (b: Pick<BizRow, 'signup_source' | 'referred_by_business
 export interface Facts {
   id: string; week: string; source: string; tier: string;
   named: boolean; answered: boolean;
+  /** Registered (PROXY): has a name OR has answered what they sell / products-or-services. The name is now asked AFTER the first win, so it alone no longer means "registered". */
+  registered: boolean;
   entries: number; sale: boolean; expense: boolean; restock: boolean; debtRepay: boolean;
   debt: boolean; videoDone: boolean; videoTried: boolean; poster: boolean;
   entry2: boolean; activated: boolean; matured: boolean;
@@ -74,7 +76,8 @@ export function factsFor(b: BizRow, d: Data, now: number): Facts {
   const limitMetrics = [...new Set((d.limitHits ?? []).filter((h) => h.business_id === b.id && Date.parse(h.created_at) >= t0 && Date.parse(h.created_at) < t3).map((h) => h.metric))];
   return {
     id: b.id, week: weekKey(b.created_at), source: sourceOf(b), tier: b.subscription_tier,
-    named: !isUnnamed(b.name), answered: !isUnnamed(b.name) && !!(b.about_business || b.heard_from || b.business_kind),
+    // `answered` = really answered a profile question. "heard from" is not counted: a campaign tag fills it in on arrival, before any question.
+    named: !isUnnamed(b.name), answered: !!(b.about_business || b.business_kind), registered: !isUnnamed(b.name) || !!(b.about_business || b.business_kind),
     entries: early.length, sale: types.has('sale'), expense: types.has('expense'), restock: types.has('restock'), debtRepay: types.has('debt_repayment'),
     debt, videoDone, videoTried: vids.length > 0, poster,
     entry2, activated: entry2 || videoDone || poster, matured: now >= t7,
@@ -93,7 +96,7 @@ export function factsFor(b: BizRow, d: Data, now: number): Facts {
 }
 
 export interface Stats {
-  signups: number; named: number; answered: number;
+  signups: number; registered: number; named: number; answered: number;
   entry2: number; anyEntry: number; sale: number; expense: number; debt: number; videoDone: number; poster: number; activated: number; open: number;
   waiting: number; undoneOnly: number; videoTriedNotDone: number;
   /** Shops that reached a plan limit in their first 3 days, how many of them have paid, and which limits (a shop can hit several). */
@@ -103,7 +106,7 @@ export interface Stats {
 export const statsOf = (fs: Facts[]): Stats => {
   const c = (f: (x: Facts) => boolean) => fs.filter(f).length;
   return {
-    signups: fs.length, named: c((x) => x.named), answered: c((x) => x.answered),
+    signups: fs.length, registered: c((x) => x.registered), named: c((x) => x.named), answered: c((x) => x.answered),
     entry2: c((x) => x.entry2), anyEntry: c((x) => x.entries >= 1), sale: c((x) => x.sale), expense: c((x) => x.expense), debt: c((x) => x.debt),
     videoDone: c((x) => x.videoDone), poster: c((x) => x.poster), activated: c((x) => x.activated), open: c((x) => !x.matured),
     waiting: c((x) => x.waiting), undoneOnly: c((x) => x.undoneOnly), videoTriedNotDone: c((x) => x.videoTried && !x.videoDone),
@@ -154,7 +157,7 @@ export function buildReport(d: Data, now: number, opts: { weeks?: number; adminP
 
 /** What this report cannot know. Printed under every report so nobody reads a number as more certain than it is. */
 export const LIMITS = [
-  'Registration "completed" is a PROXY: the business has a name (step 1) or answered a profile question. No timestamp or "finished" flag exists, so skipping every question looks the same as stopping. Shops from before the profile questions only have the name test.',
+  'Registration "completed" is a PROXY: the business has a name or answered what it sells. No timestamp or "finished" flag exists, so skipping every question looks the same as stopping. Shops from before the profile questions only have the name test.',
   'Flyers are only visible when an AI flyer was made (usage log). A plain flyer, or one made before usage logging, leaves no record. Videos are exact.',
   'Limit hits (days 1-3) need migration 037; earlier shops have none.',
   '"Told us but never confirmed" counts shops with entries and none ever confirmed. It cannot tell "forgot to tap" from "changed their mind".',

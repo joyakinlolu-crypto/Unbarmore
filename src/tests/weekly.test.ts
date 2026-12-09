@@ -87,3 +87,24 @@ describe('limit hits in the first 3 days (migration 037)', () => {
     expect(data.limitHits).toEqual([]);
   });
 });
+
+
+describe('registered (proxy) now that the name is asked after the first win', () => {
+  const b = (o: object) => biz({ created_at: '2026-12-08T10:00:00Z', ...o });
+  it('a shop with no name yet is still registered once it has said what it sells or whether it sells products or services', () => {
+    const t = (o: object) => buildReport(empty([b(o)]), NOW, { weeks: 2 }).total;
+    expect(t({ name: 'My Business', about_business: 'honey' })).toMatchObject({ registered: 1, named: 0, answered: 1 });
+    expect(t({ name: 'My Business', business_kind: 'services' })).toMatchObject({ registered: 1, named: 0, answered: 1 });
+  });
+  it('named alone counts as registered too (shops from before the change)', () => {
+    expect(buildReport(empty([b({ name: 'Ada Fabrics' })]), NOW, { weeks: 2 }).total).toMatchObject({ registered: 1, named: 1, answered: 0 });
+  });
+  it('nothing yet is not registered, and "heard from" alone (filled by a campaign tag on arrival) is not an answer', () => {
+    expect(buildReport(empty([b({ name: 'My Business' })]), NOW, { weeks: 2 }).total).toMatchObject({ registered: 0, named: 0, answered: 0 });
+    expect(buildReport(empty([b({ name: 'My Business', heard_from: 'status-debt' })]), NOW, { weeks: 2 }).total).toMatchObject({ registered: 0, answered: 0 });
+  });
+  it('the report line shows registered first', () => {
+    const text = formatReport(buildReport(empty([b({ name: 'My Business', about_business: 'honey' })]), NOW, { weeks: 2 })).join('\n');
+    expect(text).toContain('Registered (proxy): 1 (100%) · 1 answered');
+  });
+});
