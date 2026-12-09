@@ -1,7 +1,8 @@
 import { can, ownerOnlyReply } from '../lib/permissions.js';
 import crypto from 'node:crypto';
 import { newToken, pendingKey, undoKey } from '../lib/pendingKeys.js';
-import { applyCatalogue, undoCatalogue, type CataloguePending } from './catalogueImport.js';
+import { applyCatalogue, interruptedSaveReply, undoCatalogue, type CataloguePending } from './catalogueImport.js';
+import { track } from '../lib/catalogueStats.js';
 import { normalisePhone } from '../lib/waLink.js';
 import { db, upsertCustomer, upsertProduct, type Actor } from '../db/supabase.js';
 import { ngn } from '../lib/money.js';
@@ -240,7 +241,7 @@ type Undo =
   | { kind: 'debts'; rows: { id: string; added: number; prevSince: string | null; prevDue: string | null }[] }
   | { kind: 'products'; rows: { id: string; created: boolean; prev: { stock: number; cost: number; price: number } }[] }
   | { kind: 'clients'; rows: { id: string; created: boolean; prevPhone: string | null }[] }
-  | { kind: 'catalogue'; rows: { id: string; created: boolean; prev: { cost: number; price: number; prevCost: number | null } }[] };
+  | { kind: 'catalogue'; rows: { id: string; created: boolean; prev: { cost: number; price: number; prevCost: number | null; applied?: { price?: number; cost?: number } } }[] };
 
 const CHUNK = 200;
 const chunks = <T,>(a: T[], n = CHUNK): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_v, i) => a.slice(i * n, (i + 1) * n));
@@ -329,7 +330,7 @@ async function applyProducts(businessId: string, items: ProductItem[], undoRows:
 export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<Reply> {
   if (!can(actor, 'confirm_record_action')) return ownerOnlyReply(actor, 'confirm_record_action');   // owner only: checked before anything is read or written
   const raw = await kv.getdel(key(actor.phone, tk)); // atomic: a double-tap can only apply once
-  if (!raw) return reply(actor.phone).text('That one has expired or was already handled. Send it again.');
+  if (!raw) return (await interruptedSaveReply(actor, kv, tk)) ?? reply(actor.phone).text('That one has expired or was already handled. Send it again.');
   const p = JSON.parse(raw) as Pending;
   if (p.businessId !== actor.business.id) return reply(actor.phone).text('That one has expired. Send it again.');
 
@@ -367,7 +368,7 @@ export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<R
       .button(`ACTUNDO:${undoToken}`, '↩️ Undo');
   }
 
-  if (p.kind === 'catalogue') return applyCatalogue(actor, kv, p, undoToken);
+  if (p.kind === 'catalogue') return applyCatalogue(actor, kv, p, undoToken, tk);
 
   const undo: Undo = { kind: 'products', rows: [] };
   const stats = await applyProducts(actor.business.id, p.items, undo.rows);
@@ -380,7 +381,8 @@ export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<R
 
 export async function cancelAction(actor: Actor, kv: KV, tk: string): Promise<Reply> {
   if (!can(actor, 'confirm_record_action')) return ownerOnlyReply(actor, 'confirm_record_action');
-  await kv.getdel(key(actor.phone, tk));
+  const gone = await kv.getdel(key(actor.phone, tk));
+  if (gone && (JSON.parse(gone) as Pending).kind === 'catalogue') await track(kv, 'cancelled', actor.business.id);
   return reply(actor.phone).text('👍 Cancelled. Nothing was changed.');
 }
 
@@ -398,7 +400,7 @@ export async function undoAction(actor: Actor, kv: KV, tk: string): Promise<Repl
     }
     return reply(actor.phone).text('↩️ Done. Those debts are removed.');
   }
-  if (u.kind === 'catalogue') return undoCatalogue(actor, u.rows);
+  if (u.kind === 'catalogue') return undoCatalogue(actor, kv, u.rows);
   if (u.kind === 'clients') {
     const made = u.rows.filter((r) => r.created);
     for (const part of chunks(made)) {

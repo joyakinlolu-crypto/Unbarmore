@@ -9,18 +9,20 @@ vi.hoisted(() => {
 
 /* A tiny in-memory Supabase: tables of rows, supporting the few query shapes records.ts uses. */
 const store = vi.hoisted(() => ({
-  customers: [] as Record<string, any>[], products: [] as Record<string, any>[], seq: 0, failBulk: false, log: [] as string[], failUpdate: false,
+  customers: [] as Record<string, any>[], products: [] as Record<string, any>[], businesses: [] as Record<string, any>[], seq: 0, failBulk: false, log: [] as string[], failUpdate: false, throwUpdate: false, keep: new Set<string>(), onInsert: null as null | (() => void),
 }));
 vi.mock('../db/supabase.js', () => {
-  const table = (name: 'customers' | 'products') => {
+  const table = (name: 'customers' | 'products' | 'businesses') => {
     const filters: ((r: any) => boolean)[] = [];
     let op: 'select' | 'update' | 'delete' | 'insert' = 'select'; let patch: any = null;
     const run = () => {
       const rows = store[name].filter((r) => filters.every((f) => f(r)));
+      if (op === 'update' && store.throwUpdate) throw new Error('db down');
       if (op === 'update' && store.failUpdate) return { data: null, error: { message: 'boom' } } as any;
       if (op === 'update') rows.forEach((r) => Object.assign(r, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined))));
+      if (op === 'delete' && rows.some((r) => store.keep.has(r.id))) return { data: null, error: { code: '23503', message: 'in use' } } as any;
       if (op === 'delete') store[name] = store[name].filter((r) => !rows.includes(r));
-      if (op === 'insert') { store.log.push(`insert ${[patch].flat().length}`); if (store.failBulk && [patch].flat().length > 1) return { data: null, error: { code: '23505', message: 'dup' } } as any; const made = [patch].flat().map((p) => ({ id: `${name[0]}${++store.seq}`, name_key: String(p.name).trim().replace(/\s+/g, ' ').toLowerCase(), outstanding_debt_ngn: 0, debt_since: null, debt_due_date: null, ...p })); store[name].push(...made); return { data: made, error: null }; }
+      if (op === 'insert') { store.onInsert?.(); store.log.push(`insert ${[patch].flat().length}`); if (store.failBulk && [patch].flat().length > 1) return { data: null, error: { code: '23505', message: 'dup' } } as any; const made = [patch].flat().map((p) => ({ id: `${name[0]}${++store.seq}`, name_key: String(p.name).trim().replace(/\s+/g, ' ').toLowerCase(), outstanding_debt_ngn: 0, debt_since: null, debt_due_date: null, ...p })); store[name].push(...made); return { data: made, error: null }; }
       return { data: rows, error: null };
     };
     const q: any = {
@@ -45,15 +47,22 @@ vi.mock('../db/supabase.js', () => {
 });
 
 import { applyEdit } from '../lib/catalogueReview.js';
-import { catalogueEditReply, proposeCatalogueReview, REVIEW_KEY, type ReviewKV } from '../flows/catalogueImport.js';
+import { catalogueEditReply, catalogueStatsReply, proposeCatalogueReview, REVIEW_KEY, type ReviewKV } from '../flows/catalogueImport.js';
 import { cancelAction, confirmAction, undoAction } from '../flows/records.js';
+import { catalogueReviewOn } from '../lib/catalogueFlag.js';
+import { formatStats, readStats, statsKey, track } from '../lib/catalogueStats.js';
 import type { ListPhoto } from '../services/geminiBrain.js';
 
 const mk = () => {
   const m = new Map<string, string>();
-  const kv: ReviewKV = { set: async (k: string, v: string) => { m.set(k, v); }, get: async (k: string) => m.get(k) ?? null, getdel: async (k: string) => { const v = m.get(k) ?? null; m.delete(k); return v; } };
-  return { m, kv };
+  const hashes = new Map<string, Record<string, string>>();
+  const kv: ReviewKV = {
+    set: async (k: string, v: string) => { m.set(k, v); }, get: async (k: string) => m.get(k) ?? null, getdel: async (k: string) => { const v = m.get(k) ?? null; m.delete(k); return v; },
+    hincrby: async (k: string, f: string, n: number) => { const h = hashes.get(k) ?? {}; h[f] = String((Number(h[f]) || 0) + n); hashes.set(k, h); },
+  };
+  return { m, kv, hashes };
 };
+const counted = (k: ReturnType<typeof mk>, event: string) => Object.entries([...k.hashes.values()][0] ?? {}).find(([f]) => f === event)?.[1];
 const owner = { phone: '2348000000001', isStaff: false, user: { id: 'u1', full_name: 'Ada' }, business: { id: 'b1', name: 'Ada Shop' } } as never;
 const staff = { phone: '2348000000002', isStaff: true, user: { id: 'u2', full_name: 'Ngozi', role: 'staff' }, business: { id: 'b1', name: 'Ada Shop' } } as never;
 const txt = (r: { toPayload(): any }) => { const p = r.toPayload(); return p.type === 'interactive' ? p.interactive.body.text : p.text.body; };
@@ -70,7 +79,7 @@ async function open(rows: ListPhoto['rows'], supplier?: string, a: never = owner
 }
 const say = async (k: ReturnType<typeof mk>, t: string, a: never = owner) => { const r = await catalogueEditReply(a, k.kv, t); return r ? txt(r) : null; };
 
-beforeEach(() => { store.customers = []; store.products = []; store.seq = 0; store.failUpdate = false; });
+beforeEach(() => { store.customers = []; store.products = []; store.seq = 0; store.failUpdate = false; store.throwUpdate = false; store.keep.clear(); store.onInsert = null; });
 
 describe('opening a review', () => {
   it('saves nothing, shows every line, and sends the Save/Cancel buttons as a second short message', async () => {
@@ -273,4 +282,150 @@ describe('editing while a review is open', () => {
     expect(o.m.get(REVIEW_KEY((owner as any).phone))).toBe(o.tk);
   });
   it('applyEdit is exported for the pure tests', () => { expect(typeof applyEdit).toBe('function'); });
+});
+
+describe('a save that goes wrong half-way', () => {
+  it('products already added stay recorded for Undo, the owner is told exactly what happened, and the rest is not saved', async () => {
+    seed('Lace', 10, 9000, 25000);
+    const o = await open([{ name: 'Soap', price: '500' }, { name: 'Lace', price: '28000' }]);
+    await say(o, 'APPLY 2'); store.throwUpdate = true;
+    const r = await confirmAction(owner, o.kv, o.tk);
+    expect(txt(r)).toMatch(/Something went wrong while saving/); expect(txt(r)).toMatch(/1 new product was added/); expect(txt(r)).toMatch(/rest was NOT saved/);
+    expect(find('soap')).toBeTruthy(); expect(find('lace')!.selling_price_ngn).toBe(25000);
+    store.throwUpdate = false;
+    await undoAction(owner, o.kv, ids(r).find((i: string) => i.startsWith('ACTUNDO:'))!.split(':')[1]!);
+    expect(find('soap')).toBeUndefined();                                         // the product added before the failure is removed by Undo
+    expect(counted(o, 'save_failed')).toBe('1');
+  });
+  it('sending the photo again after a failure does not duplicate or overwrite what was already added', async () => {
+    const o = await open([{ name: 'Soap', price: '500', quantity: '30' }]);
+    await confirmAction(owner, o.kv, o.tk);
+    find('soap')!.stock_qty = 12;                                                  // sold some since
+    const again = await open([{ name: 'Soap', price: '500', quantity: '30' }]);
+    expect(txt(again.r)).toMatch(/on your list/);
+    await confirmAction(owner, again.kv, again.tk);
+    expect(store.products).toHaveLength(1); expect(find('soap')!.stock_qty).toBe(12);
+  });
+  it('a crash mid-save leaves a marker: the owner who taps Save again hears "interrupted" with an Undo button, not "expired"', async () => {
+    const o = await open([{ name: 'Soap', price: '500' }]);
+    o.m.delete(`pending:${(owner as any).phone}:${o.tk}`);                          // the process died after taking the pending record
+    o.m.set(`applying:${(owner as any).phone}:${o.tk}`, 'undo123');
+    const r = await confirmAction(owner, o.kv, o.tk);
+    expect(txt(r)).toMatch(/saving this list, or I was interrupted/); expect(ids(r)).toEqual(['ACTUNDO:undo123']);
+    expect(counted(o, 'save_interrupted')).toBe('1');
+  });
+  it('the code itself leaves the marker while it is saving (seen at the moment of the first insert) and the Undo record already exists', async () => {
+    const o = await open([{ name: 'Soap', price: '500' }]);
+    let seen: { marker: string | undefined; undo: boolean } | null = null;
+    store.onInsert = () => { seen = { marker: o.m.get(`applying:${(owner as any).phone}:${o.tk}`), undo: [...o.m.keys()].some((k) => k.startsWith(`undo:${(owner as any).phone}:`)) }; };
+    await confirmAction(owner, o.kv, o.tk);
+    expect(seen!.marker).toBeTruthy(); expect(seen!.undo).toBe(true);
+  });
+  it('after a normal save the marker is gone, so a second tap says expired', async () => {
+    const o = await open([{ name: 'Soap', price: '500' }]);
+    await confirmAction(owner, o.kv, o.tk);
+    expect(o.m.has(`applying:${(owner as any).phone}:${o.tk}`)).toBe(false);
+    expect(txt(await confirmAction(owner, o.kv, o.tk))).toMatch(/expired or was already handled/);
+  });
+});
+
+describe('Undo', () => {
+  it('does not overwrite a price the owner changed again after the import', async () => {
+    const lace = seed('Lace', 10, 9000, 25000);
+    const o = await open([{ name: 'Lace', price: '28000', cost: '12000' }]);
+    await say(o, 'APPLY 1');
+    const r = await confirmAction(owner, o.kv, o.tk);
+    lace.selling_price_ngn = 30000;                                                // the owner raised it again
+    const u = await undoAction(owner, o.kv, ids(r).find((i: string) => i.startsWith('ACTUNDO:'))!.split(':')[1]!);
+    expect(lace.selling_price_ngn).toBe(30000);                                    // kept
+    expect(lace.cost_price_ngn).toBe(9000);                                        // the untouched-since cost is put back
+    expect(txt(u)).toMatch(/1 price\/cost was left as it is now/);
+    expect(counted(o, 'undo_left_alone')).toBe('1');
+  });
+  it('a product the import added that has since been used in a sale stays, the rest are removed, and Undo says so', async () => {
+    const o = await open([{ name: 'Soap', price: '500' }, { name: 'Rice', price: '900' }]);
+    const r = await confirmAction(owner, o.kv, o.tk);
+    store.keep.add(find('soap')!.id);                                              // a sale now points at Soap: the database refuses to delete it
+    const u = await undoAction(owner, o.kv, ids(r).find((i: string) => i.startsWith('ACTUNDO:'))!.split(':')[1]!);
+    expect(find('soap')).toBeTruthy(); expect(find('rice')).toBeUndefined();
+    expect(txt(u)).toMatch(/1 new product already used in a sale or video stays on your list/);
+    store.keep.clear();
+  });
+  it('works only once and only for 10 minutes (the Undo record expires)', async () => {
+    const o = await open([{ name: 'Soap', price: '500' }]);
+    const r = await confirmAction(owner, o.kv, o.tk);
+    const tok = ids(r).find((i: string) => i.startsWith('ACTUNDO:'))!.split(':')[1]!;
+    await undoAction(owner, o.kv, tok);
+    expect(txt(await undoAction(owner, o.kv, tok))).toMatch(/Nothing to undo/);
+  });
+  it('the Save reply says Undo is the button, and that the typed word UNDO undoes the last sale instead', async () => {
+    const o = await open([{ name: 'Soap', price: '500' }]);
+    expect(txt(await confirmAction(owner, o.kv, o.tk))).toMatch(/Typing the word UNDO undoes your last sale/);
+  });
+});
+
+describe('expired reviews and the 40-line limit', () => {
+  it('an expired review: edits and Save both say so plainly and change nothing', async () => {
+    const o = await open([{ name: 'Soap', price: '500' }]);
+    o.m.delete(`pending:${(owner as any).phone}:${o.tk}`);                          // the 30 minutes ran out
+    expect(await say(o, 'FIX 1 price 600')).toMatch(/expired.*Nothing more was changed/s);
+    expect(txt(await confirmAction(owner, o.kv, o.tk))).toMatch(/expired or was already handled/);
+    expect(store.products).toHaveLength(0);
+    expect(counted(o, 'expired')).toBe('1');
+  });
+  it('a page over 40 lines: the first 40 are reviewed, the note tells the owner to save first and photograph only the rest, and the Save reply repeats it', async () => {
+    const rows = Array.from({ length: 45 }, (_v, i) => ({ name: `Product ${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`, price: '1000' }));
+    const o = await open(rows);
+    expect(txt(o.r)).toMatch(/only checked the first 40 lines/); expect(txt(o.r)).toMatch(/Save or cancel this list first/);
+    const r = await confirmAction(owner, o.kv, o.tk);
+    expect(store.products).toHaveLength(40);
+    expect(txt(r)).toMatch(/5 more lines than I check at once/);
+    expect(counted(o, 'over_limit')).toBe('1');
+  });
+  it('a second photo while a review is open replaces it, and says so (the first review was not saved)', async () => {
+    const a = await open([{ name: 'Soap', price: '500' }]);
+    const r2 = (await proposeCatalogueReview(owner, a.kv, photo([{ name: 'Rice', price: '900' }])))!;
+    expect(txt(r2)).toMatch(/earlier list was not saved/);
+    expect(counted(a, 'replaced')).toBe('1');
+  });
+});
+
+describe('controlled release switch and monitoring', () => {
+  it('the switch: off by default, "all", or a list of business ids', () => {
+    expect(catalogueReviewOn('b1', undefined)).toBe(false); expect(catalogueReviewOn('b1', '')).toBe(false);
+    expect(catalogueReviewOn('b1', 'all')).toBe(true); expect(catalogueReviewOn('b1', 'ALL ')).toBe(true);
+    expect(catalogueReviewOn('b1', 'b2, b1')).toBe(true); expect(catalogueReviewOn('b1', 'b2;b3')).toBe(false); expect(catalogueReviewOn('b1', 'b10')).toBe(false);
+  });
+  it('counts the early-warning events, per day and per business, and never records names or prices', async () => {
+    seed('Lace', 10, 9000, 25000);
+    const o = await open([{ name: 'Soap', price: '500' }, { name: 'Lace', price: '40000' }, { name: 'Gold chain', price: '5', cost: '3' }]);
+    await say(o, 'FIX 3 price 5000'); await say(o, 'REMOVE 2');
+    await cancelAction(owner, o.kv, o.tk);
+    const h = [...o.hashes.values()][0]!;
+    expect(h.opened).toBe('1'); expect(h.lines_read).toBe('3'); expect(h.lines_held).toBe('1'); expect(h.lines_big_change).toBe('1');
+    expect(h.edit_fix).toBe('1'); expect(h.edit_remove).toBe('1'); expect(h.cancelled).toBe('1'); expect(h['opened|b1']).toBe('1');
+    expect(JSON.stringify([...o.hashes])).not.toMatch(/Soap|Lace|Gold|500|40000/);
+  });
+  it('a monitoring failure never stops an import', async () => {
+    const k = mk(); k.kv.hincrby = async () => { throw new Error('redis down'); };
+    const r = await proposeCatalogueReview(owner, k.kv, photo([{ name: 'Soap', price: '500' }]));
+    expect(txt(r!)).toMatch(/I read 1 product/);
+    await expect(track(null, 'opened', 'b1')).resolves.toBeUndefined();
+  });
+  it('the admin report shows opens, saves, cancels, correction rate and undo rate', async () => {
+    const hash: Record<string, string> = { opened: '10', saved: '6', cancelled: '2', lines_read: '100', lines_held: '12', edit_fix: '8', edit_remove: '4', undone: '1', 'opened|b1': '10', 'saved|b1': '6', 'cancelled|b1': '2', 'edit_fix|b1': '8', 'edit_remove|b1': '4', 'undone|b1': '1' };
+    const rep = await readStats({ hincrby: async () => 0, hgetall: async (key: string) => (key === statsKey() ? hash : {}) }, 14);
+    const text = formatStats(rep, { b1: 'Bareeju Farms' });
+    expect(text).toMatch(/opened: 10 · saved: 6 \(60%\) · cancelled: 2 \(20%\)/); expect(text).toMatch(/12% of lines needed a fix or removal/); expect(text).toMatch(/Undo: 1 \(17% of saves\)/);
+    expect(text).toMatch(/Bareeju Farms: 10 opened, 6 saved, 2 cancelled, 12 fixes\/removals, 1 undo/);
+  });
+});
+
+describe('admin report', () => {
+  it('CATALOGUE STATS reads the counters and names the businesses', async () => {
+    store.businesses = [{ id: 'b1', name: 'Bareeju Farms' }];
+    const hash: Record<string, string> = { opened: '3', saved: '2', 'opened|b1': '3', 'saved|b1': '2' };
+    const rep = await catalogueStatsReply('2348000000009', { hincrby: async () => 0, hgetall: async (key: string) => (key === statsKey() ? hash : {}) });
+    expect(txt(rep)).toMatch(/Reviews opened: 3 · saved: 2/); expect(txt(rep)).toMatch(/Bareeju Farms: 3 opened, 2 saved/);
+  });
 });

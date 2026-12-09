@@ -93,7 +93,7 @@ import { startCreditPurchase, videoLimitReply } from '../flows/videoCredits.js';
 import { closeShopReply } from '../flows/close.js';
 import { AWAIT_LIST_KEY, AWAIT_LIST_TTL_S, importPhotoReply, listPhotoAskReply } from '../flows/importPhoto.js';
 import { isListPhotoCaption } from '../lib/listPhoto.js';
-import { catalogueEditReply } from '../flows/catalogueImport.js';
+import { catalogueEditReply, catalogueStatsReply } from '../flows/catalogueImport.js';
 import { AWAIT_LOGO_KEY, AWAIT_LOGO_TTL_S, logoAskReply, saveLogo, useNameAsLogo } from '../flows/branding.js';
 import { customerReceiptReply, latestReceiptBatch } from '../flows/receipts.js';
 import {
@@ -245,6 +245,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     const missed = await missedAlertsReply(phone);
     if (missed) await sendReplySafely(missed, phone);
   }
+  if (msg.type === 'text' && isAdmin(phone) && /^catalogue\s+stats$/i.test(msg.text?.body?.trim() ?? '')) return catalogueStatsReply(phone, redis);
   if (msg.type === 'text' && isAdmin(phone)) {
     const alertCmd = await adminAlertCommand(phone, msg.text?.body ?? ''); // ALERTS · TEST ALERT
     if (alertCmd) return alertCmd;
@@ -875,7 +876,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'my-number', match: (c) => c.t.match(/^(?:my|sales|shop|video) (?:whatsapp )?number(?:\s+(.+))?$/i), capability: 'business_settings', run: (c, m) => setSalesNumber(c.actor, m[1]?.trim()) }),
   defineRoute({ id: 'import-photo', match: (c) => /^(?:import\s+(?:from\s+)?photo|photo\s+import|read\s+my\s+(?:notebook|book)|(?:import|add|load)\s+(?:my\s+)?(?:customers?|clients?|products?|list)\s+from\s+(?:a\s+|my\s+)?(?:photo|picture|pic|notebook|book))$/i.test(c.t), capability: 'record_clients', run: async (c) => {
     await redis.set(AWAIT_LIST_KEY(c.actor.phone), '1', 'EX', AWAIT_LIST_TTL_S);
-    return listPhotoAskReply(c.actor.phone);
+    return listPhotoAskReply(c.actor.phone, c.actor.business.id);
   } }),
   defineRoute({ id: 'logo', match: (c) => c.upper === 'LOGO', capability: 'business_settings', run: async (c) => {
     await redis.set(AWAIT_LOGO_KEY(c.actor.phone), '-', 'EX', AWAIT_LOGO_TTL_S);

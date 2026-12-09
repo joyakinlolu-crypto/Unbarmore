@@ -304,7 +304,7 @@ export function renderReview(rv: Review): string {
   const head = [
     `📸 *I read ${total} product${total === 1 ? '' : 's'} from your photo.* Nothing is saved yet.`,
     ...(rv.supplier ? [`_Supplier on the page: ${rv.supplier} (shown here only, not saved)._`] : []),
-    ...(rv.beyondCap ? [`⚠️ I only checked the first ${MAX_REVIEW_ROWS} lines. Send the rest as a second photo.`] : []),
+    ...(rv.beyondCap ? [`⚠️ I only checked the first ${MAX_REVIEW_ROWS} lines. Save or cancel this list first, then send a photo of just the lines that are left.`] : []),
     ...(rv.skippedNoName ? [`${rv.skippedNoName} line${rv.skippedNoName === 1 ? '' : 's'} without a readable name ${rv.skippedNoName === 1 ? 'was' : 'were'} left out.`] : []),
     '',
     '✅ new, will be added · 🔒 already on your list: stock is never changed, and a new price is only used if you type APPLY · 🟡 held until you check it',

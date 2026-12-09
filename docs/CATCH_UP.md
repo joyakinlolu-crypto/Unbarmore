@@ -411,3 +411,11 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - Messages: the review is one long plain message (WhatsApp cuts button messages at 1,024 characters) plus a short second message with Save / Cancel; each edit answers with one short message.
 - No database change, no new setting. Cost: still one photo-reading from the OCR allowance, given back if nothing usable is found.
 - Rollback: revert the merge commit (the review record is temporary and expires on its own).
+
+### Catalogue import: controlled release (same branch)
+- `CATALOGUE_REVIEW_FOR` switch: empty = old behaviour for everyone, `all`, or a list of business ids. See `docs/CATALOGUE_PILOT.md` for tester selection SQL, invite message, monitoring thresholds and rollback.
+- Save is crash-safe: the Undo record is written after every step and a marker is left while saving; a second tap during or after a crash says "saving or interrupted" with an Undo button. A failure part-way tells the owner exactly what was and was not saved.
+- Undo puts a price/cost back only if it still holds what the import wrote; a price the owner changed again since is left alone and the owner is told.
+- A newer photo replaces an unsaved review and says so; a page over 40 lines tells the owner to save first and photograph only the rest.
+- The Save reply states that the typed word UNDO undoes the last sale, and the Undo button undoes the import.
+- Counters only (no names, prices or phones) per day and business: `CATALOGUE STATS` (admin).
