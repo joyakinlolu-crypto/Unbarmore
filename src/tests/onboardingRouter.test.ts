@@ -599,3 +599,52 @@ describe('a photo sent on its own, then "make flyer" typed (real router)', () =>
     expect(typeof r).toBe('string');
   });
 });
+
+describe('the photo and the words arrive within seconds of each other', () => {
+  const asStarterOwner = () => { as('owner', { name: 'Bareeju Farms', subscription_tier: 'starter_5k' }); session('IDLE', {}, OWNER); };
+  const imageMsg = (caption?: string) => ({ from: OWNER, id: `m${++seq}`, type: 'image', timestamp: String(Math.floor(Date.now() / 1000)), image: { id: 'MIDARRIVE', mime_type: 'image/jpeg', ...(caption ? { caption } : {}) } }) as never;
+
+  it('a photo with no words is remembered the moment it ARRIVES (before the wait for more photos), so words typed right after can use it', async () => {
+    asStarterOwner();
+    await handle(imageMsg(), null);
+    expect(JSON.parse(h.state.redis.get(`lastphoto:${OWNER}`) as string)).toMatchObject({ mediaId: 'MIDARRIVE', mime: 'image/jpeg' });
+  });
+  it('a photo that already has words on it is not remembered (those words are its instructions)', async () => {
+    asStarterOwner();
+    await handle(imageMsg('flyer Honey 4500'), null);
+    expect(h.state.redis.has(`lastphoto:${OWNER}`)).toBe(false);
+  });
+  it('"AI flyer <name> <price>" typed right after the photo goes to the AI-flyer flow with that photo, NOT to the video flow', async () => {
+    asStarterOwner();
+    h.state.redis.set(`lastphoto:${OWNER}`, JSON.stringify({ mediaId: 'MID9', mime: 'image/jpeg', at: Date.now() }));
+    const r = await say(OWNER, 'Ai Flyer Premium Non smelly Palm Oil 4k per lit');
+    expect(r).not.toContain('Send 2–5 photos');                       // the video question the owner got before
+    expect(h.state.redis.get('photo_used:MID9')).toBe('1');            // the photo's own "what should I do with it?" will be skipped
+  });
+  it('a plain "flyer Honey 4500" typed with no photo kept still gets the how-to (and never the video question)', async () => {
+    asStarterOwner();
+    const r = await say(OWNER, 'flyer Honey 4500');
+    expect(r).toContain('Send ONE product photo'); expect(r).not.toContain('Send 2–5 photos');
+  });
+  it('at the "name and price?" step, "AI flyer …" means the AI poster (1 video credit), not the free template', async () => {
+    asStarterOwner();
+    session('AWAITING_FLYER_INFO', { path: 'b1/flyers/pending-1.jpg', palette: 0, tag: null, _at: Date.now() }, OWNER);
+    const r = await say(OWNER, 'Ai Flyer Premium Non smelly Palm Oil 4k per lit');
+    expect(r).toContain('uses *1 video credit*');                      // no credit on this test shop: the AI-poster flow answered, not the template
+    expect(r).not.toContain('is ready. Post it');
+  });
+  it('at the same step, a plain name and price still makes the free template flyer path', async () => {
+    asStarterOwner();
+    session('AWAITING_FLYER_INFO', { path: 'b1/flyers/pending-1.jpg', palette: 0, tag: null, _at: Date.now() }, OWNER);
+    const r = await say(OWNER, 'Premium Non smelly Palm Oil 4k per lit');
+    expect(r).not.toContain('uses *1 video credit*');
+  });
+});
+
+describe('words with "flyer" in them at the name-and-price step answer that step', () => {
+  it('"flyer Honey 4500" typed while the bot waits for the name and price makes the flyer; it does not restart the how-to', async () => {
+    as('owner', { name: 'Bareeju Farms', subscription_tier: 'starter_5k' }); session('AWAITING_FLYER_INFO', { path: 'b1/flyers/pending-1.jpg', palette: 0, tag: null, _at: Date.now() }, OWNER);
+    const r = await say(OWNER, 'flyer Honey 4500');
+    expect(r).not.toContain('Send ONE product photo');
+  });
+});

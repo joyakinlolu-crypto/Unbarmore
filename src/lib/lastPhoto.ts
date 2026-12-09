@@ -28,3 +28,6 @@ export const shouldKeepPhoto = (brain: { intent?: string; bank_alert?: { is_bank
   !(brain.intent === 'VERIFY_BANK_ALERT' || brain.bank_alert?.is_bank_alert || brain.bank_alert?.is_supplier_receipt);
 
 export const forgetPhoto = (kv: KV, phone: string): Promise<unknown> => kv.del(KEY(phone));
+
+/** A photo that a typed request has already used: its own "what should I do with it?" must not follow the flyer. */
+export const markPhotoUsed = (kv: KV, mediaId: string): Promise<unknown> => kv.set(`photo_used:${mediaId}`, '1', 'EX', 300);
