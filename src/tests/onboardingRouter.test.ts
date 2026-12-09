@@ -163,17 +163,19 @@ describe('first contact: explain, then ask ONE thing', () => {
     expect(r).toContain('Welcome to *Unbarmore*');
     expect(r).toContain('who owes you');
     expect(r).toContain('14 days free');
-    expect(r).toContain('4 quick questions');
-    expect(r).toContain('1. What is your business name?');
+    expect(r).toContain('3 quick questions');
+    expect(r).toContain('1. What do you sell or do?');
+    expect(r).not.toContain('What is your business name?');   // the NAME is asked after the first win
+    expect(r).toContain('I will ask your business name after your first result');
     expect(r).not.toMatch(/Send ONE product photo|flyer Ankara|Femi owes/);
-    expect(lastState()).toBe('ONBOARDING_NAME');
+    expect(lastState()).toBe('ONBOARDING_ABOUT');
     expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'generic', skipHeard: false });
   });
 
   it('a flyer link is remembered for AFTER the questions, and a tagged link means "how did you hear" is already known', async () => {
     h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
     const r = await say(NEWBIE, 'Make a flyer for me #fb-flyer');
-    expect(r).toContain('3 quick questions');
+    expect(r).toContain('2 quick questions');
     expect(r).not.toMatch(/Send ONE product photo/);
     expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'flyer', skipHeard: true });
     expect(bizUpdates().some((u) => u.signup_source === 'fb-flyer')).toBe(true);
@@ -186,7 +188,7 @@ describe('question 1: business name', () => {
     const r = await say(OWNER, 'My business name is Ada Fabrics. We sell lace.');
     expect(bizUpdates().some((u) => u.name === 'Ada Fabrics')).toBe(true);
     expect(r).toContain('Ada Fabrics');
-    expect(r).toContain('2. What do you sell or do?');
+    expect(r).toContain('1. What do you sell or do?');
     expect(buttonIds(r)).toContain('ONB_ASKIP');
     expect(lastState()).toBe('ONBOARDING_ABOUT');
   });
@@ -202,15 +204,15 @@ describe('question 1: business name', () => {
   it('a second unusable answer moves on instead of trapping them; they stay unnamed (the soft ask continues later)', async () => {
     midway('ONBOARDING_NAME', { tries: 1 });
     const r = await say(OWNER, 'ok');
-    expect(r).toContain('2. What do you sell or do?');
+    expect(r).toContain('1. What do you sell or do?');
     expect(bizUpdates().some((u) => 'name' in u)).toBe(false);
     expect(lastState()).toBe('ONBOARDING_ABOUT');
   });
   it('typing skip, or tapping Skip for now, moves on', async () => {
     midway('ONBOARDING_NAME');
-    expect(await say(OWNER, 'skip')).toContain('2. What do you sell or do?');
+    expect(await say(OWNER, 'skip')).toContain('1. What do you sell or do?');
     midway('ONBOARDING_NAME');
-    expect(await press(OWNER, 'ONB_NSKIP')).toContain('2. What do you sell or do?');
+    expect(await press(OWNER, 'ONB_NSKIP')).toContain('1. What do you sell or do?');
   });
 });
 
@@ -219,13 +221,13 @@ describe('question 2: what you sell', () => {
     midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
     const r = await say(OWNER, said);
     expect(bizUpdates().some((u) => u.about_business === saved)).toBe(true);
-    expect(r).toContain('3. Do you sell products, offer services, or both?');
+    expect(r).toContain('2. Do you sell products, offer services, or both?');
     expect(buttonIds(r)).toEqual(['ONB_KIND:products', 'ONB_KIND:services', 'ONB_KIND:both']);
     expect(lastState()).toBe('ONBOARDING_KIND');
   });
   it('when the link already told us how they heard, "how did you hear" is skipped and they land on the first win after the kind tap', async () => {
     midway('ONBOARDING_ABOUT', { skipHeard: true, hook: 'flyer' }, { name: 'Ada Fabrics' });
-    expect(await say(OWNER, 'Ankara and lace')).toContain('3. Do you sell products');
+    expect(await say(OWNER, 'Ankara and lace')).toContain('2. Do you sell products');
     midway('ONBOARDING_KIND', { skipHeard: true, hook: 'flyer', about: 'Ankara and lace' }, { name: 'Ada Fabrics' });
     const r = await press(OWNER, 'ONB_KIND:products');
     expect(r).not.toContain('How did you hear');
@@ -237,7 +239,7 @@ describe('question 2: what you sell', () => {
   it('skip is fine: nothing is saved and the next question still comes', async () => {
     midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
     const r = await press(OWNER, 'ONB_ASKIP');
-    expect(r).toContain('3. Do you sell products');
+    expect(r).toContain('2. Do you sell products');
     expect(bizUpdates().some((u) => 'about_business' in u)).toBe(false);
   });
 });
@@ -330,13 +332,13 @@ describe('voice notes during setup, and message spacing', () => {
     h.state.heard = 'I dey sell pure honey';
     const r = out(await handle(voice(OWNER), null));
     expect(bizUpdates().some((u) => u.about_business === 'pure honey')).toBe(true);
-    expect(r).toContain('3. Do you sell products');
+    expect(r).toContain('2. Do you sell products');
     expect(h.state.routeCalls.length).toBe(0);
   });
   it('a voice note answers question 1 (the name)', async () => {
     midway('ONBOARDING_NAME');
     h.state.heard = 'Ada Fabrics';
-    expect(out(await handle(voice(OWNER), null))).toContain('2. What do you sell or do?');
+    expect(out(await handle(voice(OWNER), null))).toContain('1. What do you sell or do?');
   });
   it('an unintelligible voice note gets a kind retry with a Skip button, and keeps the question open', async () => {
     midway('ONBOARDING_ABOUT', {}, { name: 'Ada Fabrics' });
@@ -393,14 +395,14 @@ describe('people who sell services, not stock', () => {
     midway('ONBOARDING_KIND', {}, { name: 'Ada Fabrics' });
     const r = await say(OWNER, said);
     expect(bizUpdates().some((u) => u.business_kind === kind)).toBe(true);
-    expect(r).toContain('4. How did you hear about Unbarmore?');
+    expect(r).toContain('3. How did you hear about Unbarmore?');
     expect(lastState()).toBe('ONBOARDING_REFERRAL');
   });
   it('an unclear answer is asked once more with the buttons, then we move on without saving', async () => {
     midway('ONBOARDING_KIND', {}, { name: 'Ada Fabrics' });
     expect(buttonIds(await say(OWNER, 'hmm'))).toEqual(['ONB_KIND:products', 'ONB_KIND:services', 'ONB_KIND:both']);
     midway('ONBOARDING_KIND', { tries: 1 }, { name: 'Ada Fabrics' });
-    expect(await say(OWNER, 'hmm')).toContain('4. How did you hear');
+    expect(await say(OWNER, 'hmm')).toContain('3. How did you hear');
     expect(bizUpdates().some((u) => 'business_kind' in u)).toBe(false);
   });
   it('a voice note answers the kind question', async () => {
@@ -408,7 +410,7 @@ describe('people who sell services, not stock', () => {
     midway('ONBOARDING_KIND', {}, { name: 'Ada Fabrics' });
     h.state.heard = 'na services I dey do';
     const v = { from: OWNER, id: `m${++seq}`, type: 'audio', timestamp: String(Math.floor(Date.now() / 1000)), audio: { id: 'a1' } } as never;
-    expect(out(await h2(v, null))).toContain('4. How did you hear');
+    expect(out(await h2(v, null))).toContain('3. How did you hear');
     expect(bizUpdates().some((u) => u.business_kind === 'services')).toBe(true);
   });
   it('the "no usable answer" retry also shows a service example', async () => {
@@ -440,7 +442,7 @@ describe('event kit', () => {
     h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
     const r = await say(NEWBIE, 'LCCI');
     expect(r).toContain('meet you at the *LCCI* event');
-    expect(r).toContain('3 quick questions');   // the link already says how they heard, so that question is skipped
+    expect(r).toContain('2 quick questions');   // the link already says how they heard, so that question is skipped
     expect(writes('businesses').some((w) => (w.args as { heard_from?: string }).heard_from === 'lcci')).toBe(true);
   });
   it('EVENT shows who came through lcci, who has started using it, and the video line; fake test numbers are left out', async () => {
@@ -505,5 +507,56 @@ describe('9 PM check-in names entries that were never confirmed', () => {
     const sent = sentTo(OWNER);
     expect(sent).toContain('You added 1 customer today');
     expect(sent).not.toContain('nothing recorded today');
+  });
+});
+
+import { nameAskDue, nameFirstReply, needsBusinessName } from '../lib/nameGate.js';
+
+describe('the business NAME is asked AFTER the first win, never before it', () => {
+  it('a new person is asked what they sell first, and the "ask the name softly" counter does NOT start yet', async () => {
+    h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
+    const r = await say(NEWBIE, 'Hi');
+    expect(r).toContain('1. What do you sell or do?');
+    expect(r).not.toContain('What is your business name?');
+    expect(h.state.redis.has(`unnamed:${NEWBIE}`)).toBe(false);
+    expect(lastState()).toBe('ONBOARDING_ABOUT');
+  });
+  it('questions are answered with the shop still unnamed; when they finish, the first win arrives and the name counter starts', async () => {
+    midway('ONBOARDING_REFERRAL', { hook: 'debt' }, { name: 'My Business' });
+    const r = await press(OWNER, 'ONB_SKIP');
+    expect(r).toContain("You're all set");
+    expect(r).toContain('Femi owes me 14k');                              // the debt first win
+    expect(r).not.toContain('What is your business name?');
+    expect(h.state.redis.get(`unnamed:${OWNER}`)).toBe('0');            // from here on, the name is asked softly after the win
+  });
+  it('someone who goes straight to real work (a sale typed at a question) is not stopped, and the name ask is armed for later', async () => {
+    midway('ONBOARDING_ABOUT', {}, { name: 'My Business' });
+    brain({ intent: 'LOG_TRANSACTION', transactions: [{ type: 'sale', item_name: 'Lace', quantity: 2, unit_price_ngn: 20000, amount_paid_ngn: 40000, payment_method: 'cash' }] });
+    await say(OWNER, 'sold 2 lace 40k cash');
+    expect(h.state.redis.get(`unnamed:${OWNER}`)).toBe('0');
+  });
+  it('a shop that already has a name is never asked again', async () => {
+    midway('ONBOARDING_REFERRAL', { hook: 'generic' }, { name: 'Ada Fabrics' });
+    await press(OWNER, 'ONB_SKIP');
+    expect(h.state.redis.has(`unnamed:${OWNER}`)).toBe(false);
+  });
+  it('the soft ask is due on the 3rd and 6th reply only: reply 1 is the win itself, reply 2 the entry', () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map(nameAskDue)).toEqual([false, false, true, false, false, true, false]);
+  });
+  it('a receipt or invoice is never made under "My Business": the name is asked first and nothing is used up', () => {
+    expect(needsBusinessName({ name: 'My Business' })).toBe(true);
+    expect(needsBusinessName({ name: 'Ada Fabrics' })).toBe(false);
+    const owner = JSON.stringify(nameFirstReply({ phone: OWNER, isStaff: false }, 'receipt').toPayload());
+    expect(owner).toContain('What name should be on your receipt?'); expect(owner).toContain('my business is Ada Fabrics'); expect(owner).toContain('Nothing has been used up');
+    expect(JSON.stringify(nameFirstReply({ phone: STAFF, isStaff: true }, 'invoice').toPayload())).toContain('The owner needs to set the business name first');
+  });
+  it('through the real router: asking for a receipt on an unnamed shop asks for the name and touches no allowance', async () => {
+    as('owner', { name: 'My Business' });
+    session('IDLE', {}, OWNER);
+    h.state.tables.transactions = [{ id: 't1', business_id: BID, batch_id: 'b1', tx_type: 'sale', status: 'confirmed', description: '2 × Lace', quantity: 2, unit_price_ngn: 20000, total_amount_ngn: 40000, amount_paid_ngn: 40000, payment_method: 'cash', logged_by_user_id: 'u-owner', confirmed_at: new Date().toISOString(), created_at: new Date().toISOString(), customers: { name: 'Mama Tunde', phone_number: null }, source_channel: 'whatsapp_text' }];
+    const r = await press(OWNER, 'RCPT:b1');
+    expect(r).toContain('What name should be on your receipt?');
+    expect(rpcCalled('consume_quota')).toBe(false);
+    expect(h.state.pdfs.length).toBe(0);
   });
 });

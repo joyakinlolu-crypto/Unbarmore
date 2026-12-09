@@ -371,3 +371,10 @@ PDF statement (and its download): "Money received" leads, credit shown as "Sold 
 - Profit rule is now by the VALUE of sales: exact when every sale has a cost; "up to ₦P (between ₦(P−U) and ₦P)" only when unpriced sales U ≤ 5% of sales AND ≤ 25% of the profit shown AND profit is positive; otherwise no profit figure.
 - "Cash left" is gone everywhere. One line: "Money in minus money out (as recorded)" and "This is not your bank or cash balance." (money received − running costs − stock bought).
 - "Priority help" removed from the Growth plan card and the landing page (no such service exists).
+
+## Phase 2: faster first wins and value-based upgrade moments (feat/phase2-first-wins)
+- A (routing): campaign tags choose the first win (#debt, #flyer, #status-debt, #status-sales, #winback); the whole tag is kept as the channel; unknown tags get the one-tap choice.
+- B: the business NAME is asked after the first win (soft ask on the 3rd and 6th reply after onboarding). Receipts and invoices ask for the name first if it is still missing. Questions before the first win: what you sell, products/services, (how you heard).
+- C: upgrade moments, each inside a message sent anyway: after the 2nd trial video; after the first recorded debt payment (trial/free only, once); a "your first days" summary in the 7 AM note on trial days 3-6 (once, counted figures only). Entries are never blocked.
+- E: `limit_hits` (migration 037, NOT applied until you say "Run 037"): one row per shop, limit and day. The WEEKLY report shows, per week and source, how many shops hit a limit in days 1-3 and how many of those paid. The bot works without the table.
+Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.

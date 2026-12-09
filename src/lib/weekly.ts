@@ -21,7 +21,8 @@ export interface VideoRow { business_id: string; status: string; created_at: str
 export interface PosterRow { business_id: string; day: string; calls: number }
 export interface CustRow { business_id: string; created_at: string; debt_since: string | null; outstanding_debt_ngn: number | string | null }
 export interface PayRow { business_id: string | null; amount_ngn: number | string; created_at: string; processed_at: string | null; status: string; raw_payload?: unknown }
-export interface Data { businesses: BizRow[]; tx: TxRow[]; videos: VideoRow[]; posters: PosterRow[]; customers: CustRow[]; payments: PayRow[]; extraBusinesses?: BizRow[] }
+export interface LimitRow { business_id: string; metric: string; created_at: string }
+export interface Data { businesses: BizRow[]; tx: TxRow[]; videos: VideoRow[]; posters: PosterRow[]; customers: CustRow[]; payments: PayRow[]; extraBusinesses?: BizRow[]; /** Plan limits reached (migration 037). Absent when the table is not there yet. */ limitHits?: LimitRow[] }
 
 /** Numbers that are not real customers: the fake test range and the admin's own number. */
 export const isTestNumber = (phone: string | null | undefined, adminPhone?: string | null): boolean => {
@@ -48,6 +49,8 @@ export interface Facts {
   entry2: boolean; activated: boolean; matured: boolean;
   everTx: boolean; everConfirmed: boolean; waiting: boolean; undoneOnly: boolean;
   trialEnded: boolean;
+  /** Reached any plan limit within the first 3 days (migration 037), and which limits. */
+  hitLimit3: boolean; limitMetrics: string[];
   paidEver: boolean; payingNow: boolean; inGrace: boolean; lapsed: boolean; granted: boolean; revenue: number;
 }
 
@@ -67,6 +70,8 @@ export function factsFor(b: BizRow, d: Data, now: number): Facts {
   const paidTier = PAID_TIERS.includes(b.subscription_tier);
   const expiry = b.subscription_expires_at ? Date.parse(b.subscription_expires_at) : null;
   const entry2 = early.length >= 2;
+  const t3 = t0 + 3 * DAY;
+  const limitMetrics = [...new Set((d.limitHits ?? []).filter((h) => h.business_id === b.id && Date.parse(h.created_at) >= t0 && Date.parse(h.created_at) < t3).map((h) => h.metric))];
   return {
     id: b.id, week: weekKey(b.created_at), source: sourceOf(b), tier: b.subscription_tier,
     named: !isUnnamed(b.name), answered: !isUnnamed(b.name) && !!(b.about_business || b.heard_from || b.business_kind),
@@ -77,6 +82,7 @@ export function factsFor(b: BizRow, d: Data, now: number): Facts {
     waiting: tx.length > 0 && conf.length === 0 && tx.some((x) => x.status === 'pending_confirm'),
     undoneOnly: tx.length > 0 && conf.length === 0 && tx.every((x) => x.status === 'undone'),
     trialEnded: !!b.trial_ends_at && Date.parse(b.trial_ends_at) < now,
+    hitLimit3: limitMetrics.length > 0, limitMetrics,
     paidEver: paid.length > 0,
     payingNow: paid.length > 0 && paidTier,
     inGrace: paid.length > 0 && paidTier && expiry !== null && expiry < now,
@@ -90,6 +96,8 @@ export interface Stats {
   signups: number; named: number; answered: number;
   entry2: number; anyEntry: number; sale: number; expense: number; debt: number; videoDone: number; poster: number; activated: number; open: number;
   waiting: number; undoneOnly: number; videoTriedNotDone: number;
+  /** Shops that reached a plan limit in their first 3 days, how many of them have paid, and which limits (a shop can hit several). */
+  limitHit3: number; limitHit3Paid: number; limitByMetric: Record<string, number>;
   trialStarts: number; trialEnded: number; paidEver: number; convertedOfEnded: number; payingNow: number; starter: number; growth: number; inGrace: number; lapsed: number; granted: number; revenue: number;
 }
 export const statsOf = (fs: Facts[]): Stats => {
@@ -99,6 +107,8 @@ export const statsOf = (fs: Facts[]): Stats => {
     entry2: c((x) => x.entry2), anyEntry: c((x) => x.entries >= 1), sale: c((x) => x.sale), expense: c((x) => x.expense), debt: c((x) => x.debt),
     videoDone: c((x) => x.videoDone), poster: c((x) => x.poster), activated: c((x) => x.activated), open: c((x) => !x.matured),
     waiting: c((x) => x.waiting), undoneOnly: c((x) => x.undoneOnly), videoTriedNotDone: c((x) => x.videoTried && !x.videoDone),
+    limitHit3: c((x) => x.hitLimit3), limitHit3Paid: c((x) => x.hitLimit3 && x.paidEver),
+    limitByMetric: fs.reduce((m, x) => { for (const k of x.limitMetrics) m[k] = (m[k] ?? 0) + 1; return m; }, {} as Record<string, number>),
     trialStarts: fs.length, trialEnded: c((x) => x.trialEnded), paidEver: c((x) => x.paidEver), convertedOfEnded: c((x) => x.trialEnded && x.paidEver),
     payingNow: c((x) => x.payingNow), starter: c((x) => x.payingNow && x.tier === 'starter_5k'), growth: c((x) => x.payingNow && x.tier === 'growth_15k'),
     inGrace: c((x) => x.inGrace), lapsed: c((x) => x.lapsed), granted: c((x) => x.granted), revenue: fs.reduce((a, x) => a + x.revenue, 0),
@@ -146,5 +156,6 @@ export function buildReport(d: Data, now: number, opts: { weeks?: number; adminP
 export const LIMITS = [
   'Registration "completed" is a PROXY: the business has a name (step 1) or answered a profile question. No timestamp or "finished" flag exists, so skipping every question looks the same as stopping. Shops from before the profile questions only have the name test.',
   'Flyers are only visible when an AI flyer was made (usage log). A plain flyer, or one made before usage logging, leaves no record. Videos are exact.',
+  'Limit hits (days 1-3) need migration 037; earlier shops have none.',
   '"Told us but never confirmed" counts shops with entries and none ever confirmed. It cannot tell "forgot to tap" from "changed their mind".',
 ];

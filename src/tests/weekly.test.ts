@@ -44,3 +44,46 @@ describe('fetchData tolerance', () => {
     expect(seen.filter((c) => /about_business/.test(c))).toHaveLength(1); expect(seen.some((c) => c.startsWith('id, owner_phone, name') && !/about_business/.test(c))).toBe(true);
   });
 });
+
+import { formatReport } from '../flows/weekly.js';
+const hit = (metric: string, ms: number, business_id = 'b1') => ({ business_id, metric, created_at: new Date(T0 + ms).toISOString() });
+const paidRow = (business_id = 'b1') => ({ business_id, amount_ngn: 10000, created_at: '2026-12-05T10:00:00Z', processed_at: '2026-12-05T10:00:01Z', status: 'success' });
+const DAYMS = 86_400_000;
+
+describe('limit hits in the first 3 days (migration 037)', () => {
+  it('a hit inside the first 3 days counts; one on day 3 exactly or later does not', () => {
+    const r = (ms: number) => buildReport({ ...empty([biz()]), limitHits: [hit('videos_used_this_month', ms)] } as never, NOW, { weeks: 2 }).total;
+    expect(r(1000).limitHit3).toBe(1);
+    expect(r(3 * DAYMS - 1).limitHit3).toBe(1);
+    expect(r(3 * DAYMS).limitHit3).toBe(0);
+    expect(r(5 * DAYMS).limitHit3).toBe(0);
+  });
+  it('counts shops, not hits, and says which limits and how many of those shops went on to pay', () => {
+    const data = {
+      ...empty([biz({ id: 'b1' }), biz({ id: 'b2', owner_phone: '2348011113333' }), biz({ id: 'b3', owner_phone: '2348011114444' })]),
+      limitHits: [hit('videos_used_this_month', 1000), hit('flyers', 2000), hit('videos_used_this_month', 3000), hit('videos_used_this_month', 4000, 'b2')],
+      payments: [paidRow('b1')],
+    } as never;
+    const t = buildReport(data, NOW, { weeks: 2 }).total;
+    expect(t.limitHit3).toBe(2);                                // b1 and b2 (b3 hit nothing); b1's repeats count once
+    expect(t.limitHit3Paid).toBe(1);                            // only b1 paid
+    expect(t.limitByMetric).toEqual({ videos_used_this_month: 2, flyers: 1 });
+  });
+  it('without the table (older database) the report is unchanged and has no limit lines', () => {
+    const r = buildReport(empty([biz()]), NOW, { weeks: 2 });
+    expect(r.total.limitHit3).toBe(0); expect(r.total.limitByMetric).toEqual({});
+    const text = formatReport(r).join('\n');
+    expect(text).not.toContain('Hit a plan limit'); expect(text).not.toContain('Limits reached in days 1-3');
+  });
+  it('with data, the report shows the per-source line and the by-limit line', () => {
+    const data = { ...empty([biz()]), limitHits: [hit('videos_used_this_month', 1000)], payments: [paidRow()] } as never;
+    const text = formatReport(buildReport(data, NOW, { weeks: 2 })).join('\n');
+    expect(text).toContain('Hit a plan limit in days 1-3: 1 (1 have paid)');
+    expect(text).toContain('Limits reached in days 1-3, by limit: videos 1');
+  });
+  it('fetchData survives the table being missing (migration 037 not applied)', async () => {
+    const read: Reader = async (q) => { if (q.table === 'limit_hits') throw new Error('relation "limit_hits" does not exist'); return []; };
+    const { data } = await fetchData(read, NOW, 4);
+    expect(data.limitHits).toEqual([]);
+  });
+});

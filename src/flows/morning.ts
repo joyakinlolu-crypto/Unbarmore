@@ -1,7 +1,8 @@
 import { PLANS } from '../config/plans.js';
 import { isServiceShop } from '../lib/shopKind.js';
 import { praiseLines, type PraiseFacts } from '../lib/morningPraise.js';
-import { db, ledgerSummary, topProducts, type Business } from '../db/supabase.js';
+import { claimOutbound, db, debtors, ledgerSummary, topProducts, type Business } from '../db/supabase.js';
+import { firstDaysDue, firstDaysLines, type FirstDaysFacts } from '../lib/upgradeMoments.js';
 import { ngn, watDateKey } from '../lib/money.js';
 import { profitSegment, profitView, receivedPhrase } from '../lib/profit.js';
 import { clientStats, lapsed } from './clients.js';
@@ -43,6 +44,8 @@ export interface MorningFacts {
   customersAdded?: number;
   /** What to celebrate and suggest when yesterday had sales (see lib/morningPraise.ts). */
   praise?: PraiseFacts | null;
+  /** Days 3 to 6 of the trial, once: what the owner has done so far, in counted figures (see lib/upgradeMoments.ts). null = not due. */
+  firstDays?: FirstDaysFacts | null;
   isMonday: boolean;
   /** Gentle invitation to the web app: 'open' = hasn't opened it yet, 'install' = opened it but no Home Screen alert yet, null = nothing today. */
   appNudge?: AppNudge;
@@ -123,6 +126,8 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   else if (touched > 0) lines.push(`${doneLine(prods, custs)} yesterday. That is not a sale, so no sales were recorded.`);
   else lines.push('Nothing was recorded yesterday.');
   if (unconfirmed > 0) lines.push(`⚠️ *${unconfirmed} ${unconfirmed === 1 ? 'entry' : 'entries'}* you logged ${unconfirmed === 1 ? 'is' : 'are'} waiting for your ✅ *Confirm*. Until you tap it, ${unconfirmed === 1 ? 'it is' : 'they are'} not counted in your sales or profit. Scroll up to that message and tap ✅ Confirm (or ✖ to cancel).`);
+
+  if (f.firstDays) { const fd = firstDaysLines(f.firstDays); if (fd.length) lines.push('', ...fd); }
 
   const items = [
     ...debts.map(debtLine),
@@ -234,6 +239,25 @@ async function gatherPraise(biz: Business, from: Date, to: Date, revenue: number
 /** The "Yesterday:" line of the 7 AM note: money received first, and profit only when costs allow it. */
 export const yesterdayLine = (s: Parameters<typeof profitView>[0]): string => { const v = profitView(s); return `${receivedPhrase(v)} · ${profitSegment(v)}`; };
 
+/** Trial days 3 to 6, once per shop: only counted figures. Claimed here so the line is shown one morning only. null when not due or there is nothing to show yet. */
+async function gatherFirstDays(biz: Business): Promise<FirstDaysFacts | null> {
+  if (!firstDaysDue(biz.subscription_tier, biz.created_at, Date.now())) return null;
+  const [sum, owing, inq] = await Promise.all([
+    ledgerSummary(biz.id, new Date(biz.created_at), new Date()),
+    debtors(biz.id, 50).catch(() => []),
+    db.from('inquiries').select('id', { count: 'exact', head: true }).eq('business_id', biz.id).eq('status', 'open').then((r) => (r.error ? 0 : (r.count ?? 0)), () => 0),
+  ]);
+  const facts: FirstDaysFacts = {
+    entries: Number(sum.tx_count ?? 0), sales: Number(sum.revenue_ngn ?? 0),
+    owed: owing.reduce((a, d) => a + d.outstanding_debt_ngn, 0), owedCount: owing.filter((d) => d.outstanding_debt_ngn > 0).length,
+    debtPayments: Number(sum.debt_collected_ngn ?? 0), openInquiries: inq,
+    trialEnds: biz.trial_ends_at ? new Date(Date.parse(biz.trial_ends_at) + 3_600_000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : null,
+  };
+  if (facts.entries < 1) return null;                                                   // no result yet: no prompt
+  if (!(await claimOutbound(biz.id, 'trial_first_days', 'once'))) return null;           // shown on one morning only
+  return facts;
+}
+
 export async function gatherMorning(biz: Business): Promise<MorningFacts> {
   const { from, to } = periodRange('yesterday');
   const [s, debts, clients, prods] = await Promise.all([
@@ -258,6 +282,7 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
     unconfirmed: await unconfirmedCount(biz.id).catch(() => 0),
     productsUpdated: await productsUpdatedBetween(biz.id, from, to).catch(() => 0),
     customersAdded: await customersAddedBetween(biz.id, from, to).catch(() => 0),
+    firstDays: await gatherFirstDays(biz).catch(() => null),
     isMonday: new Date(Date.now() + 3600_000).getUTCDay() === 1,
     appNudge: appNudgeFor(biz.created_at, await appUsage(biz.id).catch(() => 'alerts' as const), 'morning'),
   };

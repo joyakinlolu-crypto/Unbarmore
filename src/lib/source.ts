@@ -16,6 +16,8 @@ export const SOURCE_SUGGESTIONS: { tag: string; label: string; text?: string }[]
   { tag: 'fb-debt', label: 'Facebook groups · debt hook', text: 'Track my debtors #fb-debt' },
   { tag: 'fb-quiet', label: 'Facebook · quiet-customers hook', text: 'Remind my quiet customers #fb-quiet' },
   { tag: 'status', label: 'WhatsApp Status', text: 'Make a flyer for me #status' },
+  { tag: 'status-debt', label: 'WhatsApp Status · money-owed hook', text: 'Help me track who owes me #status-debt' },
+  { tag: 'status-sales', label: 'WhatsApp Status · know-your-numbers hook', text: 'Help me see what I really made #status-sales' },
   { tag: 'lcci', label: 'LCCI event (they can also just type LCCI)', text: 'Hi, I am from the LCCI event #lcci' },
   { tag: 'radio', label: 'JDN Radio (they can also just type RADIO)', text: 'Show me how Unbarmore works #radio' },
   { tag: 'friend', label: 'Told personally', text: 'Hi #friend' },

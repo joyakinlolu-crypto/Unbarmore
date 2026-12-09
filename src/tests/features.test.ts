@@ -14,7 +14,7 @@ vi.hoisted(() => {
 });
 
 const m = vi.hoisted(() => ({
-  consumeQuota: vi.fn(), refundQuota: vi.fn(), confirmBatch: vi.fn(), undoBatch: vi.fn(), getBatchRows: vi.fn(), getProduct: vi.fn(),
+  claimOutbound: vi.fn(), consumeQuota: vi.fn(), refundQuota: vi.fn(), confirmBatch: vi.fn(), undoBatch: vi.fn(), getBatchRows: vi.fn(), getProduct: vi.fn(),
   createPendingBatch: vi.fn(), setReceiptUrl: vi.fn(), uploadFile: vi.fn(), signedUrl: vi.fn(), isInServiceWindow: vi.fn(),
   findBankSessionReuse: vi.fn(), updateBusiness: vi.fn(), ledgerSummary: vi.fn(), customerRow: { current: null as unknown },
 }));
@@ -135,6 +135,23 @@ describe('confirmation message: receipt button + low-stock', () => {
     expect(text).toContain('an estimate, not cash');
     expect(text).not.toContain('₦200,000');
     expect(text).not.toMatch(/got back|recovered for you/i);
+  });
+  it('the FIRST recorded debt payment on a trial shows what Starter keeps doing, once; a paid plan never sees it', async () => {
+    const d = row({ tx_type: 'debt_repayment', product_id: null, description: 'Debt repayment', amount_paid_ngn: 20000, total_amount_ngn: 20000 });
+    m.ledgerSummary.mockResolvedValue({ revenue_ngn: 0, cash_in_ngn: 0, expenses_ngn: 0, restock_ngn: 0, debt_collected_ngn: 20000, net_profit_ngn: 0, tx_count: 1 });
+    m.getBatchRows.mockResolvedValueOnce([d]).mockResolvedValueOnce([{ ...d, status: 'confirmed' }]);
+    m.claimOutbound.mockResolvedValueOnce(true);
+    const first = ((await confirmAndRespond(actor({ subscription_tier: 'trial' }), 'batch1')).toPayload() as any).interactive.body.text as string;
+    expect(first).toContain('Starter* (₦10,000/month) keeps reminders going for everyone who owes you');
+    expect(first).toContain('3 biggest debts');
+    expect(m.claimOutbound).toHaveBeenCalledWith('b1', 'upsell_debt_payment', 'once');
+    m.getBatchRows.mockResolvedValueOnce([d]).mockResolvedValueOnce([{ ...d, status: 'confirmed' }]);
+    m.claimOutbound.mockResolvedValueOnce(false);                       // already shown once
+    expect(((await confirmAndRespond(actor({ subscription_tier: 'trial' }), 'batch1')).toPayload() as any).interactive.body.text).not.toContain('keeps reminders going');
+    m.getBatchRows.mockResolvedValueOnce([d]).mockResolvedValueOnce([{ ...d, status: 'confirmed' }]);
+    m.claimOutbound.mockClear();
+    expect(((await confirmAndRespond(actor({ subscription_tier: 'starter_5k' }), 'batch1')).toPayload() as any).interactive.body.text).not.toContain('keeps reminders going');
+    expect(m.claimOutbound).not.toHaveBeenCalled();                    // a paid shop is not even checked
   });
   it('a plain sale shows no money-back line, and a failing lookup never breaks the reply', async () => {
     m.getBatchRows.mockResolvedValueOnce([row()]).mockResolvedValueOnce([row({ status: 'confirmed' })]);

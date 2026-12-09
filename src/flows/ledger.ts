@@ -3,8 +3,10 @@ import { freeWallText, type WallFacts } from '../lib/walls.js';
 import { realBuyerName } from '../lib/placeholderName.js';
 import { chargedViaLedger, namedOpRef } from '../lib/opScope.js';
 import { BOOST_PACKS, PLANS, PRICES_NGN } from '../config/plans.js';
+import { debtPaymentMomentLine } from '../lib/upgradeMoments.js';
+import { recordLimitHit } from '../lib/limitHits.js';
 import {
-  upsertCustomer, debtors,
+  upsertCustomer, debtors, claimOutbound,
   confirmBatch, consumeQuota, createPendingBatch, db, findBankSessionReuse, getBatchRows, getProduct,
   refundOp, refundQuota, refundUnlessLedgered, undoBatch, undoCharge, updateBusiness,
   type Actor, type PayMethod, type SourceChannel, type TxnDraft, type TxnRow,
@@ -237,6 +239,9 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   if (collected > 0 && can(actor, 'view_business_totals')) {      // owner only: the all-time debt payments total is a business total
     const mbLine = await moneyBack(actor.business).then(moneyBackLine).catch(() => null);
     r.text('', `🎉 ${ngn(collected)} debt payment recorded.`, ...(mbLine ? [mbLine] : []));
+    // The first recorded debt payment is a real result: say once what Starter keeps doing (trial and free only). Entries are never blocked.
+    const moment = debtPaymentMomentLine(actor.business.subscription_tier);
+    if (moment && (await claimOutbound(actor.business.id, 'upsell_debt_payment', 'once').catch(() => false))) r.text('', moment);
   }
 
   // Low stock after this sale?
@@ -424,6 +429,7 @@ export async function bankAlertReply(actor: Actor, a: BankAlert, imagePath: stri
 // ───────────── Upsell replies ─────────────
 
 export function quotaReply(actor: Actor, metric: keyof typeof QUOTA_MSG, facts?: WallFacts | null): Reply {
+  void recordLimitHit(actor.business, metric);   // measurement only
   const free = actor.business.subscription_tier === 'free_limited';
   // A free shop is told what the limit costs THEM (their own numbers); everyone else keeps the standard wording.
   const personal = free ? freeWallText(metric, facts) : null;

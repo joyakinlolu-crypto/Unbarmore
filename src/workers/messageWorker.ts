@@ -77,6 +77,8 @@ import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
+import { nameAskDue } from '../lib/nameGate.js';
+import { recordLimitHit } from '../lib/limitHits.js';
 import { shopKind, isServiceShop } from '../lib/shopKind.js';
 import { paidByDefault } from '../lib/paidByDefault.js';
 import { aboutQuestion, firstWinLines, introLines, kindQuestion, parseArrival, type Hook } from '../lib/arrival.js';
@@ -203,12 +205,12 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
       // If the AI is slow (>12s), tell the user we are on it — once. Silence on WhatsApp reads as "broken".
       const r = await withInterimNotice(() => handle(msg, profileName), env.INTERIM_NOTICE_MS, async () => { await sendOnce(`interim:${msg.id}`, () => reply(phone).text('⏳ Processing your entry...').send()); });
       if (r && !r.isEmpty) {
-        // Still no business name? Ask softly on the 2nd and 4th reply, inside the same message (one message per action).
+        // Still no business name? Ask softly on the 3rd and 6th reply AFTER the first win (the first reply is the win itself), inside the same message (one message per action).
         const asked = await redis.get(UNNAMED_KEY(phone));
         if (asked !== null) {
           await redis.sadd(UNNAMED_COUNT_KEY(phone), msg.id);            // a set of message ids: a retry of the same message does not count twice
           const n = await redis.scard(UNNAMED_COUNT_KEY(phone));
-          if (n === 2 || n === 4) r.text('', '📝 What is your business name? Reply like: _my business is Ada Fabrics_. It shows on your flyers and receipts.');
+          if (nameAskDue(n)) r.text('', '📝 One more thing: what is your business name? Reply like: _my business is Ada Fabrics_. It shows on your receipts, invoices and flyers.');
         }
         await sendReplySafely(r, phone, `reply:${msg.id}`);             // at most once, even if this job runs again after a crash
       }
@@ -403,6 +405,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     // The free plan can send voice notes (inside its 60 messages), but each one costs a little to transcribe even if never confirmed, so a daily limit applies.
     if (actor.business.subscription_tier === 'free_limited') {
       const { ok } = await dailyCount(redis, `voice:${phone}:${watDateKey()}`, FREE_VOICE_PER_DAY, currentOpScope() ?? undefined);
+      if (!ok) void recordLimitHit(actor.business, 'voice_per_day');   // measurement only
       if (!ok) return reply(phone).text(`🎙️ You've sent ${FREE_VOICE_PER_DAY} voice notes today, the daily limit on the free plan. You can still *type* it, or try again tomorrow.`, `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo): unlimited voice notes.`).button('PLANS', '⭐ See plans');
     }
     // Waiting for the right product name to fix a video: a voice note cannot be turned into a name safely, so ask for it typed (not sent to the AI, which used to mistake it for a stock entry).
@@ -458,9 +461,9 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
     // They already told us how they heard (a tagged link or a referral code): do not ask again. Otherwise it is question 3.
     const heardKnown = !!arrival.source || !!referrer || !!code;
     if (arrival.source) await updateBusiness(biz.id, { heard_from: arrival.source }).catch(() => undefined);   // migration 030 not run yet: skip quietly
-    await setSession(phone, 'ONBOARDING_NAME', { hook: arrival.hook, skipHeard: heardKnown }, biz.id);
-    await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400);   // still unnamed after the questions (they skipped)? the soft name ask keeps going
-    const intro = introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 3 : 4, arrival.source);
+    // The business NAME is asked after the first result, not before it (the shop stays "My Business" until then; see askNameAfterFirstWin).
+    await setSession(phone, 'ONBOARDING_ABOUT', { hook: arrival.hook, skipHeard: heardKnown }, biz.id);
+    const intro = introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 2 : 3, arrival.source);
     // They opened with a voice note: it cannot be used before the shop is set up, so say so kindly. They can answer the questions by voice too.
     return reply(phone).text(...(msg.type === 'audio' ? ['🎙️ I got your voice note! Answer these quick questions first (you can answer by voice too), then send it again and I will record it.', '', ...intro] : intro));
   }
@@ -489,9 +492,9 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
   return reply(phone).text('Type your business name to start.');
 }
 
-// ───────── The three first questions: name → what you sell → how you heard. Every one can be skipped; none can trap a person. ─────────
+// ───────── The first questions: what you sell → products or services → how you heard (name comes AFTER the first win). Every one can be skipped; none can trap a person. ─────────
 const ONBOARDING_MAX_AGE_MS = 48 * 3_600_000;
-const hookOf = (p: Record<string, unknown>): Hook => (p.hook === 'flyer' || p.hook === 'debt' || p.hook === 'quiet' ? p.hook : 'generic');
+const hookOf = (p: Record<string, unknown>): Hook => (p.hook === 'flyer' || p.hook === 'debt' || p.hook === 'quiet' || p.hook === 'clarity' ? p.hook : 'generic');
 const kindOf = (p: Record<string, unknown>): Kind | null => (p.kind === 'products' || p.kind === 'services' || p.kind === 'both' ? p.kind : null);
 const aboutOf = (p: Record<string, unknown>): string | null => (typeof p.about === 'string' && p.about ? p.about : null);
 
@@ -502,6 +505,7 @@ async function leaveOnboarding(actor: Actor, text: string, session: Session): Pr
   const isAnswer = (session.current_state === 'ONBOARDING_ABOUT' || session.current_state === 'ONBOARDING_KIND') && !/\d/.test(text) && /^\s*(?:i|we)\s+(?:(?:don|just)\s+)*(?:sell|buy)(?![\w-])/i.test(text);
   if (!stale && (isAnswer || !looksLikeLedgerEntry(text))) return false;
   await setSession(actor.phone, 'IDLE', {});
+  await startNameAsk(actor);
   return true;
 }
 
@@ -555,7 +559,7 @@ async function afterKind(actor: Actor, kind: Kind | null, p: Record<string, unkn
   if (p.skipHeard) return finishOnboarding(actor, null, next);
   await setSession(actor.phone, 'ONBOARDING_REFERRAL', { hook: hookOf(p), about: aboutOf(p), kind });
   return reply(actor.phone)
-    .text('*4. How did you hear about Unbarmore?*', 'Tap one, or just type it: _Instagram_, _a friend_, or the *business name or phone number* of the person who told you, so they get thanked.')
+    .text('*3. How did you hear about Unbarmore?*', 'Tap one, or just type it: _Instagram_, _a friend_, or the *business name or phone number* of the person who told you, so they get thanked.')
     .button('ONB_SRC:facebook', '📘 Facebook').button('ONB_SRC:radio', '📻 Radio').button('ONB_SKIP', 'Skip');
 }
 
@@ -594,8 +598,16 @@ async function referralAnswer(actor: Actor, text: string, session: Session): Pro
 
 const dashLine = (link: string | null) => link ? `📲 *Your dashboard:* ${link}` : '📲 Type *DASHBOARD* any time for your charts.';
 
+/** The shop is still "My Business": start counting replies so the name is asked softly AFTER the first win (see the reply loop). */
+async function startNameAsk(actor: Actor): Promise<void> {
+  if (!isUnnamed(actor.business.name)) return;
+  await redis.del(UNNAMED_COUNT_KEY(actor.phone));
+  await redis.set(UNNAMED_KEY(actor.phone), '0', 'EX', 14 * 86_400);
+}
+
 async function finishOnboarding(actor: Actor, referredBy: string | null, p: Record<string, unknown>): Promise<Reply> {
   await setSession(actor.phone, 'IDLE', {});
+  await startNameAsk(actor);
   return welcomeDone(actor.phone, actor.business.name, referredBy, hookOf(p), aboutOf(p), kindOf(p));
 }
 

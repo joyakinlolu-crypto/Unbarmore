@@ -11,6 +11,7 @@ import { reply, type Reply } from '../services/whatsapp.js';
 import { loadLogo, logoPrompt } from './branding.js';
 import { BTN, canTouchBatch, quotaReply } from './ledger.js';
 import { can } from '../lib/permissions.js';
+import { needsBusinessName, nameFirstReply } from '../lib/nameGate.js';
 
 export interface ReceiptLine { description: string; quantity: number; unitPrice: number | null; amount: number }
 
@@ -72,6 +73,7 @@ const lineTitle = (t: ReceiptRow) => `${t.tx_type === 'debt_repayment' ? 'Paymen
  * Several sales in one message with no single named customer are never assumed to belong to one person: we ask.
  */
 export async function customerReceiptReply(actor: Actor, batchId: string | null, forName?: string, mode?: string, send?: BulkSender): Promise<Reply> {
+  if (needsBusinessName(actor.business)) return nameFirstReply(actor, 'receipt');   // the name is asked after the first win: never print "My Business" for a customer
   if (!batchId) {
     return reply(actor.phone).text(forName ? `I can't find a recent sale or payment for "${forName}".` : 'No receipt yet — log a sale first (e.g. "sold 2 lace 50k cash"), then tap 🧾 Customer Receipt.');
   }

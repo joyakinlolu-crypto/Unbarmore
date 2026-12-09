@@ -3,6 +3,7 @@ import { signedUrl, type getBusiness, type getProduct } from '../db/supabase.js'
 import { displayPhone } from './phone.js';
 import { videoWatermark } from './watermark.js';
 import { postText } from './videoPost.js';
+import { lastTrialVideoLine } from './upgradeMoments.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { env } from '../config/env.js';
 
@@ -36,6 +37,7 @@ export function videoFollowup(a: Args): Reply {
     ...(a.bytes !== null ? [`_(${(a.bytes / 1024 / 1024).toFixed(1)}MB, light on data)_`] : []),
     ...(mini ? ['', '🎞️ This is a ~10-second preview. Starter makes full 15–18 second HD ads.'] : []),
     ...(wm !== 'none' ? ['', `🏷️ This video has the Unbarmore watermark. On Starter or with a ₦1,500 test pack your videos come out clean.`] : []),
+    ...(lastTrialVideoLine(business.subscription_tier, Number(business.videos_used_this_month ?? 0), funded) ? ['', lastTrialVideoLine(business.subscription_tier, Number(business.videos_used_this_month ?? 0), funded)!] : []),
     '', 'Something wrong? Pick one (free):',
     '✏️ *Fix words*: the name or what it says',
     '🖼️ *Real photos*: if the picture looks too edited or "AI", I remake it from your own photos',
