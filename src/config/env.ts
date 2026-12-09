@@ -39,6 +39,8 @@ const schema = z.object({
   DISABLE_PHOTO_CLEANUP: z.string().optional(),
   /** The flyer feature. ON by default (the agency-style templates); set to 'false' to switch it off again. */
   FLYERS_ENABLED: z.string().optional(),
+  /** Who gets the line-by-line photo-to-catalogue review: empty = nobody (old behaviour), "all", or comma-separated business ids. */
+  CATALOGUE_REVIEW_FOR: z.string().optional(),
   /** Photos used (and cleaned by the paid image model, ~₦60 each) per video. Photo cleanup is ~90% of the AI bill, so these are the cost dials. */
   VIDEO_MAX_PHOTOS_FULL: z.coerce.number().int().min(1).max(5).default(3),
   VIDEO_MAX_PHOTOS_MINI: z.coerce.number().int().min(1).max(3).default(2),

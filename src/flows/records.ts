@@ -1,5 +1,8 @@
 import { can, ownerOnlyReply } from '../lib/permissions.js';
 import crypto from 'node:crypto';
+import { newToken, pendingKey, undoKey } from '../lib/pendingKeys.js';
+import { applyCatalogue, interruptedSaveReply, undoCatalogue, type CataloguePending } from './catalogueImport.js';
+import { track } from '../lib/catalogueStats.js';
 import { normalisePhone } from '../lib/waLink.js';
 import { db, upsertCustomer, upsertProduct, type Actor } from '../db/supabase.js';
 import { ngn } from '../lib/money.js';
@@ -25,13 +28,12 @@ const MAX_AMOUNT = 1_000_000_000;
 export interface DebtItem { name: string; amount: number; due: string | null; since: string | null }
 export interface ProductItem { name: string; quantity?: number; cost?: number; price?: number }
 export interface ClientItem { name: string; phone: string | null }
-type Pending = { kind: 'debts'; businessId: string; items: DebtItem[] } | { kind: 'products'; businessId: string; items: ProductItem[] } | { kind: 'clients'; businessId: string; items: ClientItem[] };
+type Pending = { kind: 'debts'; businessId: string; items: DebtItem[] } | { kind: 'products'; businessId: string; items: ProductItem[] } | { kind: 'clients'; businessId: string; items: ClientItem[] } | CataloguePending;
 
-const key = (phone: string, token: string) => `pending:${phone}:${token}`;
-const undoKey = (phone: string, token: string) => `undo:${phone}:${token}`;
+const key = pendingKey;
 const normName = (s: string) => s.trim().replace(/\s+/g, ' ');
 const nameKey = (s: string) => normName(s).toLowerCase();
-const token = () => crypto.randomBytes(4).toString('hex');
+const token = newToken;
 const isoDate = (s: unknown): string | null => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? s : null);
 const fmtDate = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
@@ -238,7 +240,8 @@ export async function proposeProductImport(actor: Actor, kv: KV, raw: Parameters
 type Undo =
   | { kind: 'debts'; rows: { id: string; added: number; prevSince: string | null; prevDue: string | null }[] }
   | { kind: 'products'; rows: { id: string; created: boolean; prev: { stock: number; cost: number; price: number } }[] }
-  | { kind: 'clients'; rows: { id: string; created: boolean; prevPhone: string | null }[] };
+  | { kind: 'clients'; rows: { id: string; created: boolean; prevPhone: string | null }[] }
+  | { kind: 'catalogue'; rows: { id: string; created: boolean; prev: { cost: number; price: number; prevCost: number | null; applied?: { price?: number; cost?: number } } }[] };
 
 const CHUNK = 200;
 const chunks = <T,>(a: T[], n = CHUNK): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_v, i) => a.slice(i * n, (i + 1) * n));
@@ -327,7 +330,7 @@ async function applyProducts(businessId: string, items: ProductItem[], undoRows:
 export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<Reply> {
   if (!can(actor, 'confirm_record_action')) return ownerOnlyReply(actor, 'confirm_record_action');   // owner only: checked before anything is read or written
   const raw = await kv.getdel(key(actor.phone, tk)); // atomic: a double-tap can only apply once
-  if (!raw) return reply(actor.phone).text('That one has expired or was already handled. Send it again.');
+  if (!raw) return (await interruptedSaveReply(actor, kv, tk)) ?? reply(actor.phone).text('That one has expired or was already handled. Send it again.');
   const p = JSON.parse(raw) as Pending;
   if (p.businessId !== actor.business.id) return reply(actor.phone).text('That one has expired. Send it again.');
 
@@ -365,6 +368,8 @@ export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<R
       .button(`ACTUNDO:${undoToken}`, '↩️ Undo');
   }
 
+  if (p.kind === 'catalogue') return applyCatalogue(actor, kv, p, undoToken, tk);
+
   const undo: Undo = { kind: 'products', rows: [] };
   const stats = await applyProducts(actor.business.id, p.items, undo.rows);
   await kv.set(undoKey(actor.phone, undoToken), JSON.stringify(undo), 'EX', UNDO_TTL_S);
@@ -376,7 +381,8 @@ export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<R
 
 export async function cancelAction(actor: Actor, kv: KV, tk: string): Promise<Reply> {
   if (!can(actor, 'confirm_record_action')) return ownerOnlyReply(actor, 'confirm_record_action');
-  await kv.getdel(key(actor.phone, tk));
+  const gone = await kv.getdel(key(actor.phone, tk));
+  if (gone && (JSON.parse(gone) as Pending).kind === 'catalogue') await track(kv, 'cancelled', actor.business.id);
   return reply(actor.phone).text('👍 Cancelled. Nothing was changed.');
 }
 
@@ -394,6 +400,7 @@ export async function undoAction(actor: Actor, kv: KV, tk: string): Promise<Repl
     }
     return reply(actor.phone).text('↩️ Done. Those debts are removed.');
   }
+  if (u.kind === 'catalogue') return undoCatalogue(actor, kv, u.rows);
   if (u.kind === 'clients') {
     const made = u.rows.filter((r) => r.created);
     for (const part of chunks(made)) {

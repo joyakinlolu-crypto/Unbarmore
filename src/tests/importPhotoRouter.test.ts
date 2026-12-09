@@ -129,6 +129,7 @@ const CUSTOMERS = [{ id: 'c1', business_id: BID, name: 'Mama Tunde', phone_numbe
 const PRODUCTS = [{ id: 'p1', business_id: BID, name: 'Lace', name_key: 'lace', sku_code: 'UNB-7K2', stock_qty: 10, cost_price_ngn: 15000, selling_price_ngn: 20000, last_sold_at: '2026-01-01T00:00:00Z' }];
 
 beforeEach(() => {
+  delete process.env.CATALOGUE_REVIEW_FOR;
   h.state.tables = {}; h.state.rpcs = {}; h.state.log = []; h.state.fetches = []; h.state.redis.clear(); h.state.brain = null; h.state.routeCalls = []; h.state.pdfs = []; h.state.photo = null; h.state.photoError = false; h.state.photoCalls = 0;
   h.state.rpcs = { consume_quota: true, confirm_batch: 1, undo_batch: true, refund_quota: null, ledger_summary: [{ revenue_ngn: '987654', cash_in_ngn: '500000', expenses_ngn: '100000', restock_ngn: '0', debt_collected_ngn: '40000', net_profit_ngn: '777777', tx_count: '3', cogs_ngn: '10', true_gross_ngn: '1', unpriced_revenue_ngn: '0' }] };
   session();
@@ -187,11 +188,79 @@ describe('a photo of a notebook list', () => {
     expect(pending.kind).toBe('clients');
     expect(JSON.stringify(pending.items)).not.toMatch(/14|28|amount/);
   });
-  it('a product list photo goes to the product preview', async () => {
+  it('a product list photo opens the line-by-line catalogue review (nothing saved), with the buttons in a short second message', async () => {
+    process.env.CATALOGUE_REVIEW_FOR = 'all';
     as('owner'); session('IDLE', {}, OWNER); servePhoto();
-    h.state.photo = { kind: 'products', rows: [{ name: 'Lace', price: '15,000', cost: '9k', quantity: '10' }, { name: 'Ankara', price: '8000' }] };
-    const r = out(await handle(pic(OWNER, 'price list'), null));
-    expect(r).toMatch(/I read 2 products from your photo/); expect(r).toMatch(/Check this against your page/);
+    h.state.photo = { kind: 'products', rows: [{ name: 'Lace', price: '15,000', cost: '9k', quantity: '10' }, { name: 'Ankara', price: '8000' }], supplier: 'Mama Ngozi' };
+    const rep = await handle(pic(OWNER, 'price list'), null);
+    const r = out(rep);
+    expect(r).toMatch(/I read 2 products from your photo/); expect(r).toMatch(/Nothing is saved yet/); expect(r).toMatch(/Supplier on the page: Mama Ngozi/);
+    expect(buttons(r)).toEqual([]);                                            // the long review is plain text (button messages are cut at 1,024 characters)
+    expect(rep!.followUps).toHaveLength(1);
+    expect(buttons(out(rep!.followUps[0]!)).map((b) => b.split(':')[0])).toEqual(['ACTOK', 'ACTNO']);
+    expect(writes('products')).toHaveLength(0);
+  });
+  it('CONTROLLED RELEASE: with the switch off (the default) a product-list photo gets the old preview exactly as before; a business on the test list gets the new review', async () => {
+    as('owner'); session('IDLE', {}, OWNER); servePhoto();
+    h.state.photo = { kind: 'products', rows: [{ name: 'Lace', price: '15,000', cost: '9k', quantity: '10' }] };
+    const old = out(await handle(pic(OWNER, 'price list'), null));
+    expect(old).toMatch(/I read 1 product from your photo/); expect(old).toMatch(/Check this against your page/); expect(old).not.toMatch(/Nothing is saved yet/);
+    process.env.CATALOGUE_REVIEW_FOR = 'someone-else';
+    expect(out(await handle(pic(OWNER, 'price list'), null))).not.toMatch(/Nothing is saved yet/);
+    process.env.CATALOGUE_REVIEW_FOR = `x, ${BID}`;
+    expect(out(await handle(pic(OWNER, 'price list'), null))).toMatch(/Nothing is saved yet/);
+  });
+  it('the IMPORT PHOTO prompt only promises the new behaviour to businesses that have it', async () => {
+    as('owner'); session('IDLE', {}, OWNER);
+    expect(await say(OWNER, 'IMPORT PHOTO')).not.toMatch(/keep their stock/);
+    process.env.CATALOGUE_REVIEW_FOR = 'all';
+    expect(await say(OWNER, 'IMPORT PHOTO')).toMatch(/keep their stock/);
+  });
+  it('typing FIX / REMOVE / OK while the review is open edits it; the same words with no review go to the normal router', async () => {
+    process.env.CATALOGUE_REVIEW_FOR = 'all';
+    as('owner'); session('IDLE', {}, OWNER); servePhoto();
+    h.state.photo = { kind: 'products', rows: [{ name: 'Soap', price: '500' }, { name: 'Rice', price: '900' }] };
+    brain({ intent: 'UNCLEAR', clarification_needed: 'what?' });
+    expect(await say(OWNER, 'REMOVE 1')).not.toMatch(/Line 1/);                // no review open: not taken over
+    expect(h.state.routeCalls.length).toBeGreaterThan(0);
+    const before = h.state.routeCalls.length;
+    await handle(pic(OWNER, 'price list'), null);
+    const r = await say(OWNER, 'FIX 2 price 950');
+    expect(r).toMatch(/Line 2 \(Rice\): price is now ₦950/);
+    expect(await say(OWNER, 'REMOVE 1')).toMatch(/Soap\) removed/);
+    expect(h.state.routeCalls.length).toBe(before);                            // none of that reached the AI router
+    expect(writes('products')).toHaveLength(0);
+  });
+  it('tapping Save adds only the new product and never writes stock to one already on the list', async () => {
+    process.env.CATALOGUE_REVIEW_FOR = 'all';
+    as('owner'); session('IDLE', {}, OWNER); servePhoto();
+    h.state.tables.products = [{ id: 'p1', business_id: BID, name: 'Lace', name_key: 'lace', sku_code: 'UNB-7K2', stock_qty: 10, cost_price_ngn: 15000, selling_price_ngn: 20000 }];
+    h.state.photo = { kind: 'products', rows: [{ name: 'Soap', price: '500', quantity: '30' }, { name: 'Lace', price: '99000', quantity: '500' }] };
+    const rep = await handle(pic(OWNER, 'price list'), null);
+    const tk = /ACTOK:(\w+)/.exec(out(rep!.followUps[0]!))![1]!;
+    expect(out(rep)).toMatch(/₦20,000 → ₦99,000/); expect(out(rep)).toMatch(/big change/);
+    await press(OWNER, `ACTOK:${tk}`);
+    const w = writes('products');
+    expect(w.map((x) => x.op)).toEqual(['insert']);                            // one insert, no update of Lace
+    expect(JSON.stringify(w[0]!.args)).toMatch(/Soap/); expect(JSON.stringify(w[0]!.args)).not.toMatch(/Lace/);
+  });
+  it('staff typing review words cannot touch the owner\'s open review', async () => {
+    process.env.CATALOGUE_REVIEW_FOR = 'all';
+    as('owner'); session('IDLE', {}, OWNER); servePhoto();
+    h.state.photo = { kind: 'products', rows: [{ name: 'Soap', price: '500' }] };
+    await handle(pic(OWNER, 'price list'), null);
+    h.state.tables.business_users = [{ id: 'u-staff', business_id: BID, phone_number: STAFF, full_name: 'Ngozi', role: 'staff', is_active: true, businesses: business() }];
+    await say(STAFF, 'REMOVE 1');
+    expect([...h.state.redis.keys()].some((k) => k.startsWith('catreview:' + STAFF))).toBe(false);
+    expect(String(h.state.redis.get(`catreview:${OWNER}`))).not.toBe('');
+  });
+  it('a product photo with no readable names gives the photo reading back and opens no review', async () => {
+    process.env.CATALOGUE_REVIEW_FOR = 'all';
+    as('owner'); session('IDLE', {}, OWNER); servePhoto();
+    h.state.photo = { kind: 'products', rows: [{ name: '12' }] };
+    expect(out(await handle(pic(OWNER, 'price list'), null))).toMatch(/could not find product names/);
+    expect(rpcCalled('refund_quota')).toBe(true);
+    expect(h.state.redis.get(`catreview:${OWNER}`)).toBeUndefined();
   });
   it('a product photo for a video is NOT swallowed: no command, a price in the caption, or a photo that arrives after other words', async () => {
     as('owner'); session('IDLE', {}, OWNER); servePhoto(); customersPhoto();
