@@ -419,3 +419,9 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - A newer photo replaces an unsaved review and says so; a page over 40 lines tells the owner to save first and photograph only the rest.
 - The Save reply states that the typed word UNDO undoes the last sale, and the Undo button undoes the import.
 - Counters only (no names, prices or phones) per day and business: `CATALOGUE STATS` (admin).
+
+## MY BILLS, part 1 (feat/my-bills-a1)
+- Typed commands MY BILLS, ADD BILL, EDIT BILL, PAUSE/RESUME/STOP BILL. Owner only. A bill is a template (rent, a salary, fuel) with an amount, a frequency (weekly, monthly, quarterly, half-yearly, yearly) and a next due date. It is never an expense and changes no report. Full design and what is not built yet: `docs/MY_BILLS.md`.
+- Needs migration 039 (one new table `recurring_bills`). NOT applied until you say "Run 039". Without it the commands answer "could not save"; nothing else is affected.
+- Parts 2 (reminders, one-tap Paid, partial payments) and 3 (the profit note) wait until after 15 Dec.
+- Rollback: revert the merge commit; `DROP TABLE IF EXISTS recurring_bills;`.
