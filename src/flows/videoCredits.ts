@@ -1,3 +1,4 @@
+import { recordLimitHit } from '../lib/limitHits.js';
 import { PLANS, PRICES_NGN, VIDEOS_PER_DAY, VIDEO_CREDIT_PACKS, type VideoPackId } from '../config/plans.js';
 import type { Actor } from '../db/supabase.js';
 import { alertAdmin } from '../lib/alerts.js';
@@ -15,6 +16,7 @@ export function videoLimitReply(actor: Actor, why: LimitReason | 'ask'): Reply {
   const credits = Number(b.video_credits ?? 0);
   const trial = b.subscription_tier === 'trial' || b.subscription_tier === 'free_limited';
   const lines: string[] = [];
+  if (why !== 'ask') void recordLimitHit(b, why === 'daily' ? 'videos_per_day' : 'videos_used_this_month');   // measurement only
   if (why === 'daily') {
     lines.push(`🎬 You've made ${VIDEOS_PER_DAY} videos today, the daily limit for videos that come with your plan.`, 'Your other videos are safe: come back tomorrow, or get an extra video now:');
   } else if (why === 'allowance') {

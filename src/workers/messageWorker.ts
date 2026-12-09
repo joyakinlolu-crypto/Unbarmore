@@ -78,6 +78,7 @@ import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
 import { nameAskDue } from '../lib/nameGate.js';
+import { recordLimitHit } from '../lib/limitHits.js';
 import { shopKind, isServiceShop } from '../lib/shopKind.js';
 import { paidByDefault } from '../lib/paidByDefault.js';
 import { aboutQuestion, firstWinLines, introLines, kindQuestion, parseArrival, type Hook } from '../lib/arrival.js';
@@ -404,6 +405,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     // The free plan can send voice notes (inside its 60 messages), but each one costs a little to transcribe even if never confirmed, so a daily limit applies.
     if (actor.business.subscription_tier === 'free_limited') {
       const { ok } = await dailyCount(redis, `voice:${phone}:${watDateKey()}`, FREE_VOICE_PER_DAY, currentOpScope() ?? undefined);
+      if (!ok) void recordLimitHit(actor.business, 'voice_per_day');   // measurement only
       if (!ok) return reply(phone).text(`🎙️ You've sent ${FREE_VOICE_PER_DAY} voice notes today, the daily limit on the free plan. You can still *type* it, or try again tomorrow.`, `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo): unlimited voice notes.`).button('PLANS', '⭐ See plans');
     }
     // Waiting for the right product name to fix a video: a voice note cannot be turned into a name safely, so ask for it typed (not sent to the AI, which used to mistake it for a stock entry).

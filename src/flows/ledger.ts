@@ -4,6 +4,7 @@ import { realBuyerName } from '../lib/placeholderName.js';
 import { chargedViaLedger, namedOpRef } from '../lib/opScope.js';
 import { BOOST_PACKS, PLANS, PRICES_NGN } from '../config/plans.js';
 import { debtPaymentMomentLine } from '../lib/upgradeMoments.js';
+import { recordLimitHit } from '../lib/limitHits.js';
 import {
   upsertCustomer, debtors, claimOutbound,
   confirmBatch, consumeQuota, createPendingBatch, db, findBankSessionReuse, getBatchRows, getProduct,
@@ -428,6 +429,7 @@ export async function bankAlertReply(actor: Actor, a: BankAlert, imagePath: stri
 // ───────────── Upsell replies ─────────────
 
 export function quotaReply(actor: Actor, metric: keyof typeof QUOTA_MSG, facts?: WallFacts | null): Reply {
+  void recordLimitHit(actor.business, metric);   // measurement only
   const free = actor.business.subscription_tier === 'free_limited';
   // A free shop is told what the limit costs THEM (their own numbers); everyone else keeps the standard wording.
   const personal = free ? freeWallText(metric, facts) : null;

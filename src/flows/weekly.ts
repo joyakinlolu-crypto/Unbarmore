@@ -45,17 +45,18 @@ export async function fetchData(read: Reader, now: number, weeks: number): Promi
   try { businesses = (await read({ table: 'businesses', cols: BIZ + PROFILE, since })) as unknown as BizRow[]; }
   catch { businesses = (await read({ table: 'businesses', cols: BIZ, since })) as unknown as BizRow[]; }   // the profile columns arrive with migrations 030/031
   const ids = { col: 'business_id', values: businesses.map((b) => b.id) };
-  const [tx, videos, customers, posters, payments] = await Promise.all([
+  const [tx, videos, customers, posters, payments, limitHits] = await Promise.all([
     read({ table: 'transactions', cols: 'business_id, status, tx_type, created_at, confirmed_at', ids }),
     read({ table: 'video_jobs', cols: 'business_id, status, created_at', ids }),
     read({ table: 'customers', cols: 'business_id, created_at, debt_since, outstanding_debt_ngn', ids }),
     read({ table: 'ai_usage', cols: 'business_id, day, calls', ids, eq: ['kind', 'ai_poster'] }),
     read({ table: 'billing_events', cols: 'business_id, amount_ngn, created_at, processed_at, status', since, eq: ['event_type', 'charge.success'] }),
+    read({ table: 'limit_hits', cols: 'business_id, metric, created_at', ids }).catch(() => []),   // migration 037 not applied yet: no limit data, nothing else changes
   ]);
   const have = new Set(businesses.map((b) => b.id));
   const missing = [...new Set((payments as { business_id: string | null }[]).map((p) => p.business_id).filter((x): x is string => !!x && !have.has(x)))];
   const extraBusinesses = missing.length ? ((await read({ table: 'businesses', cols: 'id, owner_phone', ids: { col: 'id', values: missing } })) as unknown as BizRow[]) : [];
-  return { first, data: { businesses, tx, videos, customers, posters, payments, extraBusinesses } as unknown as Data };
+  return { first, data: { businesses, tx, videos, customers, posters, payments, extraBusinesses, limitHits } as unknown as Data };
 }
 
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '–');
@@ -69,6 +70,7 @@ function block(title: string, s: Stats): string[] {
     `  Activated in 7 days: *${s.activated}* (${pct(s.activated, s.signups)})${s.open ? ` · ${s.open} still inside their 7 days` : ''}`,
     `    2+ entries ${s.entry2} · any entry ${s.anyEntry} · sale ${s.sale} · expense ${s.expense} · debt ${s.debt} · video ${s.videoDone} · AI flyer ${s.poster}`,
     `  Told us, never confirmed: ${s.waiting} waiting for Confirm · ${s.undoneOnly} only undone${s.videoTriedNotDone ? ` · ${s.videoTriedNotDone} video tried, none finished` : ''}`,
+    ...(s.limitHit3 > 0 ? [`  Hit a plan limit in days 1-3: ${s.limitHit3} (${s.limitHit3Paid} have paid)`] : []),
     `  Trial: ${s.trialStarts} started · ${s.trialEnded} ended · ${s.paidEver} paid (${pct(s.convertedOfEnded, s.trialEnded)} of ended)`,
   ];
 }
@@ -91,6 +93,7 @@ export function formatReport(r: Report, maxSources = 8): string[] {
     `*Trial conversion: ${t.convertedOfEnded} of ${t.trialEnded} whose trial has ended (${pct(t.convertedOfEnded, t.trialEnded)})* · ${t.trialStarts - t.trialEnded} trials still running`,
     `Subscription revenue collected, by week paid: ${r.weeks.map((w) => `${label(w)} ${ngn(r.collected[w]!.subscription)}`).join(' · ')} = *${ngn(r.collectedTotal)}*`,
     ...(r.otherTotal ? [`Boost and extra-video payments (not subscriptions): ${ngn(r.otherTotal)}`] : []),
+    ...(Object.keys(t.limitByMetric).length ? [`Limits reached in days 1-3, by limit: ${Object.entries(t.limitByMetric).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k.replace(/_used_this_month|_this_month/g, '')} ${n}`).join(' · ')}`] : []),
     '', '*Cannot be measured reliably*', ...LIMITS.map((l) => `• ${l}`),
     '', '_Send *WEEKLY 8* for more weeks. Activation = 2+ confirmed entries, or a finished video, or an AI flyer, within 7 days of signup._');
   const LIMIT = 3900;   // WhatsApp refuses a text over 4,096 characters

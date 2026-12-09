@@ -1,3 +1,4 @@
+import { recordLimitHit } from '../lib/limitHits.js';
 import { PLANS, PRICES_NGN } from '../config/plans.js';
 import { ngn } from '../lib/money.js';
 import { consumeFlyer, consumeVideoCredit, giveBackNow, opRef, refundFlyer, refundUnlessLedgered, refundVideoCredit, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
@@ -82,6 +83,7 @@ export async function flyerReply(actor: Actor, photo: Buffer, caption: string, p
   // Monthly allowance per shop (migration 018). Counted before drawing, given back if drawing fails.
   const cap = PLANS[actor.business.subscription_tier].flyers;
   if (!(await consumeFlyer(actor.business, cap, monthKey()))) {
+    void recordLimitHit(actor.business, 'flyers');   // measurement only
     return reply(actor.phone).text(`🖼️ You have used your ${cap} free flyers.`, `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/month) gives you unlimited flyers, unlimited sales and debt logging, and ${PLANS.starter_5k.videos_used_this_month} sales videos. Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/month) adds staff numbers and ${PLANS.growth_15k.videos_used_this_month} videos with no watermark.`).button('PLANS', '⭐ Upgrade now');
   }
   let path: string;
@@ -109,6 +111,7 @@ export async function aiPosterReply(actor: Actor, photo: { data: Buffer; mimeTyp
   if (!parsed) return reply(actor.phone).text('I need the product name and price, like: _AI flyer Oyin Ado 7k_');
   const creditRef = opRef('vc');
   if (!(await consumeVideoCredit(actor.business.id, creditRef))) {
+    void recordLimitHit(actor.business, 'ai_poster_credit');   // measurement only
     return reply(actor.phone).text('🎨 An AI poster is fully designed for you, and it uses *1 video credit*. A pack of 3 credits is ₦1,500.', 'Send *BUY VIDEOS* to get credits, then send this photo again. Or ask for the free template flyer: _flyer ' + parsed.name + ' ' + parsed.price + '_').button('BUYV3', 'Buy 3 credits');
   }
   // The credit is taken above. A failure after that point (not only "the AI returned nothing") must give it back exactly once, because a failed
