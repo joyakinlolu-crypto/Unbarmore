@@ -78,7 +78,7 @@ import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
 import { nameAskDue } from '../lib/nameGate.js';
-import { forgetPhoto, recallPhoto, rememberPhoto, shouldKeepPhoto } from '../lib/lastPhoto.js';
+import { forgetPhoto, markPhotoUsed, recallPhoto, rememberPhoto, shouldKeepPhoto } from '../lib/lastPhoto.js';
 import { askNameAndPriceForPhoto, flyerFromRememberedPhoto, photoNextStepReply } from '../flows/flyerFromPhoto.js';
 import { parseBrandCommand } from '../lib/brandColour.js';
 import { brandColourReply } from '../flows/brandColour.js';
@@ -285,6 +285,8 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
   // Images are debounced (3–5 product photos arrive as separate webhooks within milliseconds).
   if (msg.type === 'image' && msg.image) {
     await stopWaitingForFix(phone);   // new photos mean a new video: a name typed next is for that one, not a fix
+    // Remember a photo with no words ON ARRIVAL, not after the wait below: "make flyer with this" is often typed within seconds, and that text is handled first.
+    if (!msg.image.caption) await rememberPhoto(redis as never, phone, { mediaId: msg.image.id, mime: msg.image.mime_type }).catch(() => undefined);
     await redis.set(`img_seen:${phone}`, String(Date.now()), 'EX', 90);   // when the last photo arrived (the next batch waits for a quiet moment)
     await redis.multi()
       .rpush(IMG_KEY(phone), JSON.stringify({ mediaId: msg.image.id, caption: msg.image.caption ?? '', mime: msg.image.mime_type, forwarded: isForwarded(msg) }))
@@ -442,6 +444,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
 // ═════════════════════════ ONBOARDING (name → who referred you → what hurts most) ═════════════════════════
 
 const REF_RE = REF_CODE_RE;
+const PHOTO_USED_KEY = (mediaId: string) => `photo_used:${mediaId}`;   // a photo already answered by a typed "make flyer": its own "what should I do with it?" is skipped
 const UNNAMED_KEY = (phone: string) => `unnamed:${phone}`;
 const UNNAMED_COUNT_KEY = (phone: string) => `unnamed_ids:${phone}`;   // a SET of message ids (the old key held a plain counter: a new name avoids a WRONGTYPE clash)
 
@@ -702,6 +705,8 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
       await setSession(actor.phone, 'IDLE', {});
       if (!ok) return reply(actor.phone).text(`You've made ${FLYER_PER_DAY} pictures today. Try again tomorrow.`);
       const photo = await downloadFile('raw-images', String(p.path ?? ''));
+      // "AI flyer Premium oil 4k" typed at this step means the AI poster (1 video credit), not the free template.
+      if (wantsAiPoster(text)) { const ext = String(p.path ?? '').split('.').pop()?.toLowerCase(); return aiPosterReply(actor, { data: photo, mimeType: ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg' }, text); }
       return flyerReply(actor, photo, pick.caption, pick.palette !== 0 ? pick.palette : Number(p.palette ?? 0), pick.tag ?? (typeof p.tag === 'string' ? p.tag : undefined), !colourNamed(text) && Number(p.palette ?? 0) === 0);
     }
     case 'AWAITING_DATE': {
@@ -890,8 +895,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'boost', match: (c) => ['BOOST', 'BOOST ME', 'MY BOOST', 'TOP UP', 'TOPUP', 'PAY AS YOU GO'].includes(c.upper), capability: 'view_subscription', run: (c) => boostMenu(c.actor) }),
   defineRoute({ id: 'calendar', match: (c) => parseCalendarCommand(c.upper), capability: 'use_help', run: (c, m) => calendarReply(c.actor, m) }),
   // "Make flyer with this" typed AFTER the photo was sent as its own message: use that photo (kept a few minutes). No photo kept → the how-to, as before.
-  defineRoute({ id: 'flyer-help', match: (c) => ['FLYER', 'MAKE FLYER', 'FLYERS'].includes(c.upper) || wantsFlyerHelp(c.t), capability: 'make_flyer',
-    run: (c) => flyerFromRememberedPhoto(c.actor, c.t, redis as never, currentOpScope() ?? undefined) }),
+  defineRoute({ id: 'flyer-help', match: (c) => ['FLYER', 'MAKE FLYER', 'FLYERS'].includes(c.upper) || wantsFlyerHelp(c.t) || (c.t.length <= 120 && isFlyerCaption(c.t)), capability: 'make_flyer',
+    // While the bot is already waiting for the name and price of a photo it holds, words with "flyer" in them ("AI flyer Honey 4k") answer THAT question.
+    run: async (c) => (c.session.current_state === 'AWAITING_FLYER_INFO' ? await onState(c.actor, c.t, c.session) : null) ?? flyerFromRememberedPhoto(c.actor, c.t, redis as never, currentOpScope() ?? undefined) }),
   defineRoute({ id: 'make-logo', match: (c) => ['MAKE LOGO', 'MAKE ME A LOGO', 'LOGO MAKER', 'NEW LOGO'].includes(c.upper), capability: 'business_settings', run: (c) => logoColourPicker(c.actor.phone, null) }),
   defineRoute({ id: 'cash-count', match: (c) => { const n = parseCount(c.t); return n === null ? null : { n }; }, capability: 'cash_count', run: (c, m) => cashCountReply(c.actor, m.n) }),
   defineRoute({ id: 'profit-split', match: (c) => parseSplitCommand(c.t) !== null, capability: 'cash_count', run: (c) => splitCommandReply(c.actor, c.t) }),
@@ -1150,6 +1156,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       const photo = a === 'flyer' ? await recallPhoto(redis as never, actor.phone) : null;
       if (!photo) return reply(actor.phone).text('Send the product photo again, with the word *flyer* in the caption, and I will make it.');
       try {
+        await markPhotoUsed(redis as never, photo.mediaId);
         const media = await downloadMedia(photo.mediaId);
         await forgetPhoto(redis as never, actor.phone);
         return await askNameAndPriceForPhoto(actor, media);
@@ -1571,8 +1578,8 @@ async function processImageBatch(phone: string, raw: string[], scope: string): P
     r = await askOrStartVideo(actor, images, quick.name, quick.price, quick.delivery ?? undefined, quick.voice);
   } else if (images.length === 1) {
     // One image is ambiguous: transfer screenshot, supplier receipt, or a single product photo. Let Gemini decide.
-    // With no words on it, keep it for a few minutes: "make flyer with this" often arrives as the NEXT message. (Dropped again if it turns out to be a bank alert or receipt.)
-    if (!caption && items[0]) await rememberPhoto(redis as never, phone, { mediaId: items[0].mediaId, mime: items[0].mime }).catch(() => undefined);
+    // The photo was already kept on arrival (see above). If the owner has since asked for a flyer with it, that is answered: do not also ask "what should I do with it?".
+    if (!caption && items[0] && (await redis.get(PHOTO_USED_KEY(items[0].mediaId)))) return;
     r = await runBrain(actor, { image: { ...images[0]!, caption }, forwarded: !!items[0]?.forwarded }, await getSession(phone));
   } else {
     // Several images at once = product photos for a video.

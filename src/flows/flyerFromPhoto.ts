@@ -1,6 +1,6 @@
 import { downloadMedia, reply, type Reply } from '../services/whatsapp.js';
 import { dailyCount, uncountOnce } from '../lib/rateLimit.js';
-import { forgetPhoto, recallPhoto, type KV, type RememberedPhoto } from '../lib/lastPhoto.js';
+import { forgetPhoto, markPhotoUsed, recallPhoto, type KV, type RememberedPhoto } from '../lib/lastPhoto.js';
 import { setSession, uploadFile, type Actor } from '../db/supabase.js';
 import { watDateKey } from '../lib/money.js';
 import { FLYER_PER_DAY, FLYER_HELP, aiPosterReply, colourNamed, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, parseFlyerOptions, wantsAiPoster } from './flyer.js';
@@ -20,6 +20,7 @@ export async function askNameAndPriceForPhoto(actor: Actor, photo: { data: Buffe
 
 export async function flyerFromRememberedPhoto(actor: Actor, text: string, kv: KV & { incr?: unknown }, scope?: string, remembered?: RememberedPhoto | null): Promise<Reply> {
   const photo = remembered === undefined ? await recallPhoto(kv, actor.phone) : remembered;
+  if (photo) await markPhotoUsed(kv, photo.mediaId);   // the photo's own "what should I do with it?" (sent after the wait) is no longer needed
   if (!flyersOn()) return reply(actor.phone).text(...FLYERS_OFF);
   if (!photo) return reply(actor.phone).text(...FLYER_HELP);
   let media: { data: Buffer; mimeType: string };

@@ -389,3 +389,8 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - A photo sent on its own is kept for 10 minutes (media id only, nothing stored; never a bank alert or receipt). "Make flyer with this" typed next uses it, or asks for the name and price. A lone photo now gets "Got your photo. What should I do with it?" with a Make-a-flyer button.
 - Name and price: "#4500" (naira as hash), "4,500/-", "4k per lit", "4 thousand", "2 million" are read correctly; no stray #, / or unit word stays in the product name. "#5000" is never a campaign tag.
 - No database change. Rollback: revert the merge commit.
+
+## Photo race and AI flyer (fix/photo-race-ai-flyer)
+- A photo with no words is remembered the moment it arrives (not after the 8-second wait for more photos), so words typed right after can use it; the photo's own "what should I do with it?" is skipped once a typed request used it.
+- "AI flyer <name> <price>" typed after a photo, or at the "name and price?" step, goes to the AI-poster flow (1 video credit), never to the video flow or the free template.
+- No database change. Rollback: revert the merge commit.
