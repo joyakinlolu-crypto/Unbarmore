@@ -648,3 +648,25 @@ describe('words with "flyer" in them at the name-and-price step answer that step
     expect(r).not.toContain('Send ONE product photo');
   });
 });
+
+import { sendReplyOutcome } from '../workers/messageWorker.js';
+import { reply as makeReply } from '../services/whatsapp.js';
+describe('a message with follow-ups (the flyer, then what to do next)', () => {
+  const sentBodies = () => h.state.fetches.filter((f) => f.to === OWNER).map((f) => JSON.parse(f.body) as { type: string; image?: { caption?: string }; text?: { body: string } });
+  it('sends the first message, then each follow-up, in order', async () => {
+    const r = makeReply(OWNER).image('https://x/a.png').text('the words to post').followUp(makeReply(OWNER).text('how to post it')).followUp(makeReply(OWNER).text('third'));
+    const out = await sendReplyOutcome(r, OWNER);
+    expect(out.sent).toBe(true);
+    const b = sentBodies();
+    expect(b).toHaveLength(3); expect(b[0]!.type).toBe('image'); expect(b[0]!.image?.caption).toBe('the words to post'); expect(b[1]!.text?.body).toBe('how to post it'); expect(b[2]!.text?.body).toBe('third');
+  });
+  it('a message with no follow-ups is sent exactly as before (one message)', async () => {
+    await sendReplyOutcome(makeReply(OWNER).text('hello'), OWNER);
+    expect(sentBodies()).toHaveLength(1);
+  });
+  it('with a dedupe key each message is sent once even if the job runs again (the follow-up has its own key)', async () => {
+    const make = () => makeReply(OWNER).text('first').followUp(makeReply(OWNER).text('second'));
+    await sendReplyOutcome(make(), OWNER, 'reply:mX'); await sendReplyOutcome(make(), OWNER, 'reply:mX');
+    expect(sentBodies()).toHaveLength(2);
+  });
+});

@@ -121,8 +121,13 @@ export class Reply {
   private media: Media | null = null;
   private footerText: string | null = null;
   private replyTo: string | null = null;
+  private follow: Reply[] = [];
 
   constructor(readonly to: string) {}
+
+  /** Another message to send right AFTER this one (for example the words to post, then the how-to). Sent in order, each at most once. */
+  followUp(r: Reply): this { this.follow.push(r); return this; }
+  get followUps(): readonly Reply[] { return this.follow; }
 
   text(...lines: (string | null | undefined | false)[]): this {
     for (const l of lines) if (l || l === '') this.lines.push(l);

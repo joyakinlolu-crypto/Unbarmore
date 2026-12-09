@@ -39,7 +39,9 @@ export async function flyerFromRememberedPhoto(actor: Actor, text: string, kv: K
   try {
     const r = wantsAiPoster(text) ? await aiPosterReply(actor, media, text) : await flyerReply(actor, media.data, pick.caption, pick.palette, pick.tag, !colourNamed(text));
     // Only when a picture was actually made (not when the reply is "you have used your flyers").
-    return (r.toPayload() as { type?: string }).type === 'image' ? r.text('', USED_NOTE) : r;
+    // The note goes in the follow-up message (the caption stays exactly the words to post).
+    if ((r.toPayload() as { type?: string }).type === 'image') (r.followUps[0] ?? r).text('', USED_NOTE);
+    return r;
   } catch (err) {
     if (scope) await uncountOnce(kv as never, flyerKey, scope).catch(() => undefined);   // a failed drawing must not use up one of today's pictures
     throw err;
