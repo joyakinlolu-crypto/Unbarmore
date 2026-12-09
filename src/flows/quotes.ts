@@ -1,3 +1,4 @@
+import { needsBusinessName, nameFirstReply } from '../lib/nameGate.js';
 import { nextOpRef } from '../lib/opScope.js';
 import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { PLANS } from '../config/plans.js';
@@ -90,6 +91,7 @@ function quoteMessage(actor: Actor, q: QuoteRow, doc: { url: string; filename: s
 }
 
 export async function createQuote(actor: Actor, req: QuoteRequest): Promise<Reply> {
+  if (needsBusinessName(actor.business)) return nameFirstReply(actor, 'invoice');   // the name is asked after the first win: never issue an invoice from "My Business"
   const lines: QuoteLine[] = req.lines.filter((l) => l.item_name?.trim() && l.quantity > 0 && l.unit_price_ngn >= 0).slice(0, MAX_LINES)
     .map((l) => ({ item: l.item_name.trim().slice(0, 60), qty: l.quantity, unit: Math.round(l.unit_price_ngn), ...(cleanDetail(l.item_detail) ? { detail: cleanDetail(l.item_detail) } : {}) }));
   if (!lines.length) return reply(actor.phone).text('I need the items and prices for an invoice, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k, valid 3 days_');

@@ -58,22 +58,21 @@ export function introLines(firstName: string | null, referralSaved: boolean, que
     '🧾🖼️ and make invoices, flyers and sales videos when you need them',
     '',
     `You get *${TRIAL_DAYS} days free*, no card.${referralSaved ? ' 🎁 Your friend\'s referral is saved.' : ''}`,
-    `First, ${questions} quick questions (about a minute) so I set this up for *your* business.`,
+    `First, ${questions} quick questions (under a minute) so I set this up for *your* business. I will ask your business name after your first result.`,
     '',
-    '*1. What is your business name?*',
-    '_e.g. Ada Fabrics_',
+    ...aboutQuestion(null),
   ];
 }
 
 /** Question 3: one tap, so nobody has to type. Tells us whether this business has stock (products), not (services), or both. */
 export const kindQuestion = (): string[] => [
-  '*3. Do you sell products, offer services, or both?*',
+  '*2. Do you sell products, offer services, or both?*',
   'Tap one. _Products_ = things you stock (lace, honey, phones). _Services_ = your work or time (braiding, radio slots, repairs).',
 ];
 
 /** Question 2. Free text, in their own words: nobody is forced into a category list. */
 export const aboutQuestion = (name: string | null): string[] => [
-  `${name ? `Nice, *${name}*! 🙌 ` : ''}*2. What do you sell or do?*`,
+  `${name ? `Nice, *${name}*! 🙌 ` : ''}*1. What do you sell or do?*`,
   'Say it your own way, e.g. _Ankara and lace_, _braiding and makeup_, _cakes and small chops_.',
 ];
 

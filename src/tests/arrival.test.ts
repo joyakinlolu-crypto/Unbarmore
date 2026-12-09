@@ -63,8 +63,9 @@ describe('the first message explains Unbarmore, then asks ONE thing', () => {
     expect(intro).toMatch(/flyers and sales videos/);
     expect(intro).toMatch(/14 days free/);
   });
-  it('asks only the business name, and does not push a flyer, video or debt task yet', () => {
-    expect(intro).toContain('*1. What is your business name?*');
+  it('asks only what they sell (the name comes after the first win), and does not push a flyer, video or debt task yet', () => {
+    expect(intro).toContain('*1. What do you sell or do?*');
+    expect(intro).not.toContain('What is your business name?');
     expect(intro).not.toMatch(/Send ONE product photo|flyer Ankara|owes me 14k/);
     expect(intro.match(/\*\d\. /g)).toHaveLength(1);
   });
@@ -75,7 +76,7 @@ describe('the first message explains Unbarmore, then asks ONE thing', () => {
     expect(introLines(null, false, 3).join('\n')).not.toContain('referral is saved');
   });
   it('question 2 invites any wording, with examples', () => {
-    expect(aboutQuestion('Ada Fabrics').join('\n')).toMatch(/Ada Fabrics.*\n?.*2\. What do you sell or do/s);
+    expect(aboutQuestion('Ada Fabrics').join('\n')).toMatch(/Ada Fabrics.*\n?.*1\. What do you sell or do/s);
     expect(aboutQuestion(null).join('\n')).toContain('your own way');
   });
 });
