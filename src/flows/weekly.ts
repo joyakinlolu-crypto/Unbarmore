@@ -66,7 +66,7 @@ function block(title: string, s: Stats): string[] {
   if (!s.signups) return [`*${title}*: no signups`];
   return [
     `*${title}*: ${s.signups} signed up`,
-    `  Registered (proxy): ${s.named} named (${pct(s.named, s.signups)}) · ${s.answered} answered a profile question`,
+    `  Registered (proxy): ${s.registered} (${pct(s.registered, s.signups)}) · ${s.answered} answered`,
     `  Activated in 7 days: *${s.activated}* (${pct(s.activated, s.signups)})${s.open ? ` · ${s.open} still inside their 7 days` : ''}`,
     `    2+ entries ${s.entry2} · any entry ${s.anyEntry} · sale ${s.sale} · expense ${s.expense} · debt ${s.debt} · video ${s.videoDone} · AI flyer ${s.poster}`,
     `  Told us, never confirmed: ${s.waiting} waiting for Confirm · ${s.undoneOnly} only undone${s.videoTriedNotDone ? ` · ${s.videoTriedNotDone} video tried, none finished` : ''}`,
@@ -84,7 +84,7 @@ export function formatReport(r: Report, maxSources = 8): string[] {
   lines.push('');
   const WEEK_SLOT = lines.length;   // week blocks are inserted here, newest first, while the message still fits in one WhatsApp text
   lines.push('*By source (whole window)*');
-  for (const s of shown) { const x = r.bySource[s]!; lines.push(`${s}: ${x.signups} signed up · ${x.named} named · ${x.activated} activated (${pct(x.activated, x.signups)}) · ${x.paidEver} paid`); }
+  for (const s of shown) { const x = r.bySource[s]!; lines.push(`${s}: ${x.signups} signed up · ${x.registered} registered · ${x.activated} activated (${pct(x.activated, x.signups)}) · ${x.paidEver} paid`); }
   const t = r.total;
   lines.push('', '*Money and plans*',
     `Paying now: ${t.payingNow} (Starter ${t.starter} · Growth ${t.growth})${t.inGrace ? ` · ${t.inGrace} past expiry, in the 3-day grace` : ''}`,

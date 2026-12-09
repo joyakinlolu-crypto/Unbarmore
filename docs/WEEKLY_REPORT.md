@@ -8,7 +8,7 @@ Send **WEEKLY** (4 weeks) or **WEEKLY 8** (up to 26) to the admin number. It onl
 |---|---|
 | Signups | Business rows created in the week (the row is created at the person's first message). |
 | Source | `signup_source`; if empty, `referral` when `referred_by_business_id` is set, else `direct`. Same rule as SOURCES. |
-| Registered (PROXY) | *named* = name is not the placeholder "My Business". *answered* = named AND saved about / heard-from / kind. No "finished" flag exists. |
+| Registered (PROXY) | *registered* = has a name OR answered what they sell / products-or-services. *named* = name is not the placeholder "My Business" (asked AFTER the first win since 9 Dec 2026, so it alone under-counts). *answered* = saved about or kind ("heard from" is not counted: a campaign tag fills it in on arrival). No "finished" flag exists. |
 | Activated | Within 7 days of signup (exact: from signup up to, not including, 7×24h): **2+ confirmed entries** (any type, by confirmation time), **or** a completed video, **or** an AI flyer logged in `ai_usage`. |
 | Components | 2+ entries · any entry · sale · expense · debt · video · AI flyer, each counted on its own. Debt = a customer created in the 7 days that carries a debt (this also includes a sale on credit). |
 | Still inside 7 days | Cohort members younger than 7 days: their activation can still rise. |
