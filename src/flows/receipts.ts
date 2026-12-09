@@ -12,6 +12,7 @@ import { loadLogo, logoPrompt } from './branding.js';
 import { BTN, canTouchBatch, quotaReply } from './ledger.js';
 import { can } from '../lib/permissions.js';
 import { needsBusinessName, nameFirstReply } from '../lib/nameGate.js';
+import { brandFor } from '../lib/brandColour.js';
 
 export interface ReceiptLine { description: string; quantity: number; unitPrice: number | null; amount: number }
 
@@ -199,6 +200,7 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
       customerPhone: ((p) => (can(actor, 'view_customers') ? p : maskPhone(p)))(displayPhone(rows.find((t) => t.customers?.phone_number)?.customers?.phone_number ?? null)), businessContact: businessContact(actor.business),
       lines, amountPaid, paymentMethod: method || '—', remainingBalance: remaining, balanceAsAt: fmtDate(new Date().toISOString()), balanceScope,
       logo: await loadLogo(actor.business),
+      brand: brandFor(actor.business)?.primary ?? null,   // the owner's own colour on Starter and Growth; default green otherwise
       promo: PLANS[actor.business.subscription_tier].watermark === 'none' ? null : { botNumber: env.WHATSAPP_DISPLAY_NUMBER, referralCode: actor.business.referral_code, businessName: actor.business.name },
     });
     const path = await uploadFile('pdf-receipts', `${actor.business.id}/${receiptNumber}.pdf`, pdf, 'application/pdf');

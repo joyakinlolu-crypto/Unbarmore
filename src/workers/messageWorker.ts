@@ -78,6 +78,8 @@ import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
 import { nameAskDue } from '../lib/nameGate.js';
+import { parseBrandCommand } from '../lib/brandColour.js';
+import { brandColourReply } from '../flows/brandColour.js';
 import { recordLimitHit } from '../lib/limitHits.js';
 import { shopKind, isServiceShop } from '../lib/shopKind.js';
 import { paidByDefault } from '../lib/paidByDefault.js';
@@ -830,6 +832,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     capability: 'remake_video', run: (c, m) => remakeLastVideo(c.actor, (m[1] ?? m[2] ?? m[3])!.toLowerCase() as Voice) }),
   defineRoute({ id: 'delete-data', match: (c) => /^delete (?:all )?my (?:data|account)$/i.test(c.t), capability: 'request_data_deletion',
     run: (c) => deleteDataRequest(c.actor.phone, { business: c.actor.business.name, role: c.actor.isStaff ? 'staff' : 'owner' }) }),
+  defineRoute({ id: 'brand-colour', match: (c) => parseBrandCommand(c.t), capability: 'business_settings', run: (c, m) => brandColourReply(c.actor, m) }),
   defineRoute({ id: 'rename-business',
     // staff: only a clear rename command is a command; "my shop is closed" from staff is just a sentence for the AI
     // "my business is X" is only a rename while the shop still has no name (the first-day flow). Once it has one, "my shop is closed today" is just a sentence.
@@ -1023,7 +1026,7 @@ function helpMenu(actor: Actor): Reply {
     '📄 Say "invoice for Mama Tunde, 2 lace 50k each" for a branded invoice · INVOICES · INV-014 PAID · MY ACCOUNT (bank details) · MY ADDRESS (shown on receipts and invoices)',
     '🖼️ FLYER — send a photo with "flyer Ankara gown 15k" for a ready poster · MAKE LOGO — a free logo',
     '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me what is in your drawer and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
-    'Commands: INQUIRIES (people who asked your price) · UNDO · CHASE · BALANCE Mama Tunde · PROMO · STATEMENT · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · REFER · PLANS · RC 1234567',
+    'Commands: INQUIRIES (people who asked your price) · UNDO · CHASE · BALANCE Mama Tunde · PROMO · STATEMENT · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · BRAND COLOUR (Starter and Growth) · REFER · PLANS · RC 1234567',
   );
 }
 
@@ -1065,6 +1068,7 @@ function plansMenu(actor: Actor): Reply {
     `• Unlimited logging, voice notes, debt reminders`,
     `• ${PLANS.starter_5k.videos_used_this_month} HD videos a month, no watermark`,
     `• Branded invoices with payment plans and expiry reminders`,
+    `• Your own brand colour on receipts, invoices and flyers`,
   ];
   const growthBlock = [
     growthMonthly ? `🚀 *Growth*: *${ngn(growthMonthly)}/mo* founding price, locked until ${new Date(b.founding_until!).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : `🚀 *Growth*: ${ngn(PRICES_NGN.growth_15k.monthly)}/mo or ${ngn(PRICES_NGN.growth_15k.annual)}/yr (2 months free)`,

@@ -2,6 +2,7 @@ import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import { ngn } from '../lib/money.js';
 import { profitStatusFor } from '../lib/profit.js';
+import { tint as tintOf } from '../lib/brandColour.js';
 
 // Bundled DejaVu: built-in PDF fonts (Helvetica) have no ₦ glyph.
 const FONT_DIR = path.resolve('assets/fonts');
@@ -38,7 +39,8 @@ export function splitItem(description: string): { name: string; detail: string |
 }
 
 /** Brand block: the owner's logo, or (no logo) a green monogram badge. Always followed by the business name. */
-function header(doc: PDFKit.PDFDocument, title: string, businessName: string, rcNumber: string | null, logo?: Buffer | null, contact?: string | null) {
+function header(doc: PDFKit.PDFDocument, title: string, businessName: string, rcNumber: string | null, logo?: Buffer | null, contact?: string | null, brand?: string | null) {
+  const accent = brand ?? BRAND.green;   // the owner's brand colour (Starter and Growth), else the default green
   const w = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const x = doc.page.margins.left;
   const y0 = doc.page.margins.top;
@@ -48,7 +50,7 @@ function header(doc: PDFKit.PDFDocument, title: string, businessName: string, rc
     try { doc.image(logo, x, y0, { fit: [S, S], valign: 'center' }); drewLogo = true; } catch { /* not a usable image: fall back to the monogram */ }
   }
   if (!drewLogo) {
-    doc.roundedRect(x, y0, S, S, 9).fillColor(BRAND.green).fill();
+    doc.roundedRect(x, y0, S, S, 9).fillColor(accent).fill();
     doc.font('bold').fontSize(16).fillColor('#FFFFFF').text(monogram(businessName), x, y0 + S / 2 - 9, { width: S, align: 'center', lineBreak: false });
   }
   const tx = x + S + 10;
@@ -61,7 +63,7 @@ function header(doc: PDFKit.PDFDocument, title: string, businessName: string, rc
   doc.fontSize(size).fillColor(BRAND.ink).text(shown, tx, y0 + (rcNumber ? 4 : 11), { lineBreak: false });
   if (rcNumber) doc.font('reg').fontSize(8).fillColor(BRAND.muted).text(`RC ${rcNumber}`, tx, y0 + 24, { width: w * 0.5, lineBreak: false });
   if (contact) doc.font('reg').fontSize(7.5).fillColor(BRAND.muted).text(contact.slice(0, 90), tx, y0 + (rcNumber ? 34 : 28), { width: w * 0.66, lineBreak: false });
-  doc.font('bold').fontSize(11).fillColor(BRAND.green).text(title, x, y0, { width: w, align: 'right' });
+  doc.font('bold').fontSize(11).fillColor(accent).text(title, x, y0, { width: w, align: 'right' });
   doc.y = y0 + S + (contact ? 18 : 12);
   doc.moveTo(x, doc.y).lineTo(x + w, doc.y).strokeColor(BRAND.line).stroke();
   doc.x = x;
@@ -111,11 +113,13 @@ export interface ReceiptInput {
   promo?: Promo | null;
   /** Owner's logo (PNG/JPEG bytes). Omitted → the business name is drawn as the logo. */
   logo?: Buffer | null;
+  /** The owner's brand colour as #rrggbb (Starter and Growth). Omitted → the default green. */
+  brand?: string | null;
 }
 
 export function receiptPdf(r: ReceiptInput): Promise<Buffer> {
   return render((doc) => {
-    header(doc, `RECEIPT\n#${r.receiptNumber}`, r.businessName, r.rcNumber, r.logo, r.businessContact);
+    header(doc, `RECEIPT\n#${r.receiptNumber}`, r.businessName, r.rcNumber, r.logo, r.businessContact, r.brand);
     const x = doc.page.margins.left;
     const w = doc.page.width - x - doc.page.margins.right;
 
@@ -197,11 +201,14 @@ export interface QuoteInput {
   note?: string | null;
   /** Set unless the plan has no watermark. */
   promo?: Promo | null;
+  /** The owner's brand colour as #rrggbb (Starter and Growth). Omitted → the default green. */
+  brand?: string | null;
 }
 
 export function quotePdf(q: QuoteInput): Promise<Buffer> {
   return render((doc) => {
-    header(doc, `INVOICE\n${q.quoteLabel}`, q.businessName, q.rcNumber, q.logo, q.businessContact);
+    const accent = q.brand ?? BRAND.green;
+    header(doc, `INVOICE\n${q.quoteLabel}`, q.businessName, q.rcNumber, q.logo, q.businessContact, q.brand);
     const x = doc.page.margins.left;
     const w = doc.page.width - x - doc.page.margins.right;
 
@@ -237,14 +244,14 @@ export function quotePdf(q: QuoteInput): Promise<Buffer> {
     doc.x = x; doc.moveDown(1);
 
     if (q.planLines?.length) {
-      doc.font('bold').fontSize(8).fillColor(BRAND.green).text('PAYMENT PLAN', x, doc.y, { width: w });
+      doc.font('bold').fontSize(8).fillColor(accent).text('PAYMENT PLAN', x, doc.y, { width: w });
       for (const l of q.planLines) doc.font('reg').fontSize(9).fillColor(BRAND.ink).text(`• ${l}`, x + 6, doc.y + 2, { width: w - 6 });
       doc.x = x; doc.moveDown(0.8);
     }
     if (q.payDetails) {
       const boxY = doc.y;
-      doc.roundedRect(x, boxY, w, 40, 6).fillColor('#ECFDF3').fill();
-      doc.font('bold').fontSize(8).fillColor(BRAND.green).text('PAY TO', x + 8, boxY + 6, { width: w - 16 });
+      doc.roundedRect(x, boxY, w, 40, 6).fillColor(q.brand ? tintOf(q.brand) : '#ECFDF3').fill();
+      doc.font('bold').fontSize(8).fillColor(accent).text('PAY TO', x + 8, boxY + 6, { width: w - 16 });
       doc.font('bold').fontSize(10).fillColor(BRAND.ink).text(q.payDetails, x + 8, boxY + 18, { width: w - 16, lineBreak: false });
       doc.y = boxY + 50; doc.x = x;
     }

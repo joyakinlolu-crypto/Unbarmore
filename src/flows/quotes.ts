@@ -1,4 +1,5 @@
 import { needsBusinessName, nameFirstReply } from '../lib/nameGate.js';
+import { brandFor } from '../lib/brandColour.js';
 import { nextOpRef } from '../lib/opScope.js';
 import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { PLANS } from '../config/plans.js';
@@ -57,6 +58,7 @@ async function pdfFor(actor: Actor, q: QuoteRow): Promise<{ url: string; filenam
     planLines: (q.payment_plan ?? []).map((p) => planLine(p, issuedOn(q))), lines,
     deliveryFee: q.delivery_fee_ngn, total: q.total_ngn,
     validUntilLabel: q.valid_until ? dateLabel(q.valid_until) : null, payDetails: actor.business.pay_details ?? null, note: q.note,
+    brand: brandFor(actor.business)?.primary ?? null,   // the owner's own colour on Starter and Growth; default green otherwise
     promo: plan.watermark === 'none' ? null : { botNumber: env.WHATSAPP_DISPLAY_NUMBER, referralCode: actor.business.referral_code, businessName: actor.business.name },
   });
   const path = await uploadFile('pdf-receipts', `${actor.business.id}/quotes/${quoteLabel(q.quote_no)}.pdf`, pdf, 'application/pdf');

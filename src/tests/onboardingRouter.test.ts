@@ -560,3 +560,18 @@ describe('the business NAME is asked AFTER the first win, never before it', () =
     expect(h.state.pdfs.length).toBe(0);
   });
 });
+
+describe('brand colour reaches the receipt the owner asks for', () => {
+  const sale = () => [{ id: 't1', business_id: BID, batch_id: 'b1', tx_type: 'sale', status: 'confirmed', description: '2 × Lace', quantity: 2, unit_price_ngn: 20000, total_amount_ngn: 40000, amount_paid_ngn: 40000, payment_method: 'cash', logged_by_user_id: 'u-owner', confirmed_at: new Date().toISOString(), created_at: new Date().toISOString(), transaction_date: new Date().toISOString(), customers: { name: 'Mama Tunde', phone_number: null }, source_channel: 'whatsapp_text' }];
+  const receiptFor = async (biz: Record<string, unknown>) => {
+    as('owner', { name: 'Bareeju Farms', ...biz });
+    session('IDLE', {}, OWNER);
+    h.state.tables.transactions = sale();
+    await press(OWNER, 'RCPT:b1');
+    return h.state.pdfs[0] as { brand?: string | null } | undefined;
+  };
+  it('Starter with a saved navy: the receipt is drawn in navy', async () => { expect((await receiptFor({ subscription_tier: 'starter_5k', brand_color: 'navy' }))?.brand).toBe('#1E3A8A'); });
+  it('Growth with royal blue: royal blue', async () => { expect((await receiptFor({ subscription_tier: 'growth_15k', brand_color: 'royal_blue' }))?.brand).toBe('#1D4ED8'); });
+  it('trial with a saved colour (for example a shop that downgraded): default green, nothing passed', async () => { expect((await receiptFor({ subscription_tier: 'trial', brand_color: 'navy' }))?.brand ?? null).toBeNull(); });
+  it('Starter that never chose a colour: default green', async () => { expect((await receiptFor({ subscription_tier: 'starter_5k', brand_color: null }))?.brand ?? null).toBeNull(); });
+});

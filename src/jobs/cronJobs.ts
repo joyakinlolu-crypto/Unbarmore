@@ -77,7 +77,7 @@ async function hourly(): Promise<void> {
         .text(
           `⏰ Your ${TRIAL_DAYS}-day trial has ended — but you are *not* locked out.`,
           'You keep: 60 messages a month (voice notes too) · 3 PDF receipts · 3 flyers · 1 video/month.',
-          `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) unlocks unlimited logging, suspicious-screenshot checks, ${PLANS.starter_5k.videos_used_this_month} videos and the Sunday CEO report. Or get a *Boost* for a few days: ${BOOST_PACKS.BOOST1.label}.`,
+          `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) unlocks unlimited logging, suspicious-screenshot checks, ${PLANS.starter_5k.videos_used_this_month} videos, the Sunday CEO report and your own brand colour on receipts, invoices and flyers. Or get a *Boost* for a few days: ${BOOST_PACKS.BOOST1.label}.`,
         )
         .button('PLANS', '⭐ See plans')
         .send()
