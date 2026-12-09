@@ -378,3 +378,9 @@ PDF statement (and its download): "Money received" leads, credit shown as "Sold 
 - C: upgrade moments, each inside a message sent anyway: after the 2nd trial video; after the first recorded debt payment (trial/free only, once); a "your first days" summary in the 7 AM note on trial days 3-6 (once, counted figures only). Entries are never blocked.
 - E: `limit_hits` (migration 037, NOT applied until you say "Run 037"): one row per shop, limit and day. The WEEKLY report shows, per week and source, how many shops hit a limit in days 1-3 and how many of those paid. The bot works without the table.
 Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
+
+## Phase 2 step D: your own brand colour (feat/brand-colour)
+- Starter and Growth: BRAND COLOUR <royal blue | navy | gold | red | green | wine | orange | purple | black> (typed, or by voice) sets the colour of receipts, invoices and template flyers. RESET goes back to green. Trial, free and Boost documents stay green; a saved colour is kept and returns on upgrade. A colour named for one flyer ("navy") still wins for that flyer.
+- Nine pre-checked colours (all WCAG AA, enforced by tests). AI-designed flyers, videos and statements keep their own look.
+- Needs migration 038 (nullable `businesses.brand_color` with a CHECK of the nine keys). NOT applied until you say "Run 038". Without it, BRAND COLOUR says it could not save and documents stay green.
+- Rollback: revert the merge commit; `ALTER TABLE businesses DROP COLUMN IF EXISTS brand_color;`

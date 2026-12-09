@@ -28,6 +28,8 @@ export interface Business {
   rc_number: string | null;
   logo_url: string | null;
   studio_theme: StudioTheme;
+  /** The shop's brand colour key (migration 038); only used on Starter and Growth. null = default green. */
+  brand_color?: string | null;
   subscription_tier: Tier;
   billing_cycle: 'monthly' | 'annual';
   paystack_customer_code: string | null;

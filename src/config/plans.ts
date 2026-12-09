@@ -27,34 +27,36 @@ export interface PlanCaps {
   /** Template flyers a shop can make per calendar month (-1 = unlimited). Free to produce (no AI), so this is a clean upgrade lever. */
   flyers: number;
   sheetsSync: boolean;
+  /** Your own brand colour on receipts, invoices and template flyers (Starter and Growth). Trial, free and Boost documents stay the default green. */
+  brandColour: boolean;
 }
 
 export const PLANS: Record<Tier, PlanCaps> = {
   trial: {
     videos_used_this_month: 2, tx_logged_this_month: -1, ocr_scans_used_this_month: 10, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: 1,
     voiceNotes: true, watermark: 'full', videoLength: 'mini', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
-    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, flyers: 3, sheetsSync: false,
+    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, flyers: 3, sheetsSync: false, brandColour: false,
   },
   free_limited: {
     videos_used_this_month: 1, tx_logged_this_month: 60, ocr_scans_used_this_month: 0, pdf_receipts_used_this_month: 3, ceo_reports_used_this_month: 0,
     voiceNotes: true, watermark: 'full', videoLength: 'mini', themes: false, dailyCheckin: true, inflationShield: false, quoteExpiry: false, marketingCalendar: false,
-    outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: 3, flyers: 3, sheetsSync: false,
+    outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: 3, flyers: 3, sheetsSync: false, brandColour: false,
   },
   /** Free plan + a paid Boost pass: Starter-style everyday features for a few days. No included videos (bought credits still work) and no paid outbound messages. */
   boost: {
     videos_used_this_month: 0, tx_logged_this_month: 250, ocr_scans_used_this_month: 30, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: 0,
     voiceNotes: true, watermark: 'full', videoLength: 'mini', themes: false, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
-    outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: -1, flyers: 8, sheetsSync: false,
+    outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: -1, flyers: 8, sheetsSync: false, brandColour: false,
   },
   starter_5k: {
     videos_used_this_month: 8, tx_logged_this_month: -1, ocr_scans_used_this_month: 150, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: -1,
     voiceNotes: true, watermark: 'subtle', videoLength: 'full', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
-    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, flyers: -1, sheetsSync: false,
+    outboundCeoTemplate: true, maxStaff: 0, chaseDebtors: -1, flyers: -1, sheetsSync: false, brandColour: true,
   },
   growth_15k: {
     videos_used_this_month: 30, tx_logged_this_month: -1, ocr_scans_used_this_month: 500, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: -1,
     voiceNotes: true, watermark: 'none', videoLength: 'full', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
-    outboundCeoTemplate: true, maxStaff: 10, chaseDebtors: -1, flyers: -1, sheetsSync: true,
+    outboundCeoTemplate: true, maxStaff: 10, chaseDebtors: -1, flyers: -1, sheetsSync: true, brandColour: true,
   },
 };
 

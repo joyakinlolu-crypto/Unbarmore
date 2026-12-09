@@ -624,7 +624,7 @@ describe('ownership: TXE and MSA cannot touch another business\'s records', () =
 /** One example message per route. A route with no example fails the test below, which forces its author to classify and exercise it. */
 const ROUTE_EXAMPLES: Record<string, string> = {
   'undo': 'UNDO', 'plans': 'PLANS', 'dashboard': 'DASHBOARD', 'starter': 'STARTER', 'support': 'SUPPORT', 'close': 'CLOSE', 'who-owes': 'WHO DEY OWE ME',
-  'receipt': 'RECEIPT Mama', 'remake-video': 'YORUBA VIDEO', 'delete-data': 'DELETE MY DATA', 'rename-business': 'RENAME BUSINESS Ada Fabrics', 'buy-videos': 'BUY VIDEOS',
+  'receipt': 'RECEIPT Mama', 'remake-video': 'YORUBA VIDEO', 'delete-data': 'DELETE MY DATA', 'rename-business': 'RENAME BUSINESS Ada Fabrics', 'brand-colour': 'BRAND COLOUR navy', 'buy-videos': 'BUY VIDEOS',
   'my-number': 'MY NUMBER 08031234567', 'logo': 'LOGO', 'logo-remove': 'LOGO REMOVE', 'my-clients': 'MY CLIENTS', 'win-back': 'WIN BACK', 'thank': 'THANK',
   'getting-started': 'START', 'reminders-off': 'REMINDERS OFF', 'reminders-on': 'REMINDERS ON', 'invoice-action': 'INV-014 PAID', 'invoices': 'INVOICES',
   'invoice-address': 'MY ADDRESS 12 Bode Street', 'invoice-bank-details': 'MY ACCOUNT GTBank 0123456789 Ada Fabrics', 'boost': 'BOOST', 'calendar': 'CALENDAR',

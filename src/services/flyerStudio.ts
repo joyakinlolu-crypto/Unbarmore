@@ -26,6 +26,8 @@ const renderGate = limiter(2);
 export type Template = 'new' | 'flash' | 'price';
 export const TEMPLATES: Template[] = ['new', 'flash', 'price'];
 
+/** A flyer colour theme (the three built-in ones, or an owner's brand colour). */
+export interface Theme { name: string; bg: string; mid: string; accent: string; ink: string }
 /** Colour themes. `bg` is the deep colour, `accent` the bright one, `ink` text on the accent. */
 export const THEMES = [
   { name: 'Green', bg: '#0B3D2E', mid: '#116149', accent: '#FFD23F', ink: '#0B1F17' },
@@ -105,6 +107,8 @@ export interface PosterInput {
   tag?: string; template?: Template;
   /** Pick the colour theme from the photo (the owner did not name a colour). */
   autoTheme?: boolean;
+  /** The owner's brand colour theme (Starter and Growth). Used instead of the photo-picked theme; a colour NAMED in the caption still wins (palette). */
+  brand?: { bg: string; mid: string; accent: string; ink: string } | null;
 }
 
 /** SALE → flash; NEW ARRIVAL → new; everything else → price tag. */
@@ -219,7 +223,7 @@ export async function preparePhoto(photo: Buffer, fw: number, fh: number, force?
 }
 
 // ───────────── shared pieces ─────────────
-const logoOrBadge = (shop: string, logo: string | null, th: (typeof THEMES)[number], dark: boolean): El | null => {
+const logoOrBadge = (shop: string, logo: string | null, th: Theme, dark: boolean): El | null => {
   if (logo) return h('div', { background: '#fff', borderRadius: 30, padding: 14, boxShadow: '0 10px 30px rgba(0,0,0,0.25)' }, { type: 'img', props: { src: logo, width: 110, height: 110, style: { width: 110, height: 110, objectFit: 'contain' } } } as El);
   if (!shop) return null;
   const initial = shop.charAt(0).toUpperCase();
@@ -238,7 +242,7 @@ const orderBar = (contact: string | null, footer: boolean, dark: boolean): El =>
 const heroFrame = (src: string, w: number, h2: number, radius = 44): El =>
   h('div', { width: w, height: h2, borderRadius: radius, border: '10px solid #fff', boxShadow: '0 30px 60px rgba(0,0,0,0.45)', overflow: 'hidden', backgroundImage: `url(${src})`, backgroundSize: '100% 100%', backgroundPosition: 'center' });
 
-const tagPill = (label: string, th: (typeof THEMES)[number]): El =>
+const tagPill = (label: string, th: Theme): El =>
   h('div', { background: th.accent, borderRadius: 14, padding: '10px 30px' }, t({ fontFamily: 'Montserrat', fontWeight: 800, fontSize: 38, color: th.ink, letterSpacing: 3 }, label));
 
 // ───────────── templates ─────────────
@@ -331,7 +335,7 @@ function tplTall(p: Ctx, template: Template): El {
     h('div', { position: 'absolute', bottom: 44, left: 0, width: POSTER_W, justifyContent: 'center' }, orderBar(p.contact, p.footer, !light)));
 }
 
-interface Ctx { tallLines: string[]; tall: boolean;  fw: number; fh: number; th: (typeof THEMES)[number]; hero: string; blur: string; top: El | null; tag: string; price: number | null; lines: string[]; nameSize: number; contact: string | null; footer: boolean }
+interface Ctx { tallLines: string[]; tall: boolean;  fw: number; fh: number; th: Theme; hero: string; blur: string; top: El | null; tag: string; price: number | null; lines: string[]; nameSize: number; contact: string | null; footer: boolean }
 
 /** Render one poster. Throws if the photo is not an image (the caller tells the owner). */
 export function renderPoster(i: PosterInput): Promise<Buffer> { return renderGate(() => drawPoster(i)); }
@@ -342,7 +346,7 @@ async function drawPoster(i: PosterInput): Promise<Buffer> {
   const tall = chooseFit(pw, ph) === 'blurfill';                 // phone-portrait photos get the side-by-side layout
   const [fw, fh] = tall ? TALL_FRAME : FRAME[template];
   const { hero, blur, rgb } = await preparePhoto(i.photo, fw, fh, 'cover');
-  const th = THEMES[(i.autoTheme ? themeForColour(...rgb) : (i.palette ?? 0)) % THEMES.length]!;
+  const th: Theme = i.brand ? { name: 'Brand', ...i.brand } : THEMES[(i.autoTheme ? themeForColour(...rgb) : (i.palette ?? 0)) % THEMES.length]!;
   const shop = posterShopName(i.businessName);
   const tag = (i.tag ?? (template === 'new' ? 'NEW ARRIVAL' : template === 'flash' ? 'SALE' : 'AVAILABLE NOW')).toUpperCase();
   const lines = nameLines(i.product, template === 'flash' ? 18 : 17, 2);

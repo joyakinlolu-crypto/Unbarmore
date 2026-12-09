@@ -1,4 +1,5 @@
 import { recordLimitHit } from '../lib/limitHits.js';
+import { flyerThemeFor } from '../lib/brandColour.js';
 import { PLANS, PRICES_NGN } from '../config/plans.js';
 import { ngn } from '../lib/money.js';
 import { consumeFlyer, consumeVideoCredit, giveBackNow, opRef, refundFlyer, refundUnlessLedgered, refundVideoCredit, signedUrl, uploadFile, type Actor } from '../db/supabase.js';
@@ -91,7 +92,10 @@ export async function flyerReply(actor: Actor, photo: Buffer, caption: string, p
     const png = await renderFlyer({
       photo, businessName: actor.business.name, product: parsed.name, priceNgn: parsed.price,
       contact: displayPhone(actor.business.sales_phone ?? actor.business.owner_phone), logo: await loadLogo(actor.business),
-      footer: PLANS[actor.business.subscription_tier].watermark !== 'none', palette, tag, autoTheme,
+      footer: PLANS[actor.business.subscription_tier].watermark !== 'none', palette, tag,
+      // A colour the owner NAMED for this flyer ("navy") wins. Otherwise their saved brand colour (Starter and Growth). Otherwise the colour that suits the photo.
+      brand: autoTheme ? flyerThemeFor(actor.business) : null,
+      autoTheme,
     });
     // INTERIM (replaced by the usage ledger): the upload is part of "making the flyer": if it fails the allowance must come back too.
     path = await uploadFile('cleaned-images', `${actor.business.id}/flyers/${Date.now()}.png`, png, 'image/png');

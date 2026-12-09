@@ -204,7 +204,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
             <b className="text-lg">⭐ Starter</b>
             <p className="mt-1 text-3xl font-extrabold">{ngn(P.starter.monthly)}<span className="text-base font-medium text-slate-500">/month</span></p>
             <p className="text-sm text-slate-500">or {ngn(P.starter.annual)}/year (2 months free)</p>
-            <ul className="mt-3 space-y-1 text-sm"><li>✅ Unlimited sales and expense logging</li><li>✅ Voice notes in your language</li><li>✅ {P.starter.videos} sales videos a month, no watermark</li><li>✅ Debt reminders, receipts, flyers, Sunday report</li></ul>
+            <ul className="mt-3 space-y-1 text-sm"><li>✅ Unlimited sales and expense logging</li><li>✅ Voice notes in your language</li><li>✅ {P.starter.videos} sales videos a month, no watermark</li><li>✅ Debt reminders, receipts, flyers, Sunday report</li><li>✅ Your own brand colour on receipts, invoices and flyers</li></ul>
             <a href={goPlan('starter')} className="mt-4 block rounded-xl bg-accent py-3 text-center font-bold text-white">Start free, then choose Starter</a>
           </div>
           <div className="rounded-3xl border border-slate-200 p-5">
