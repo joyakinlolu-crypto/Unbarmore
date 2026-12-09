@@ -419,3 +419,14 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - A newer photo replaces an unsaved review and says so; a page over 40 lines tells the owner to save first and photograph only the rest.
 - The Save reply states that the typed word UNDO undoes the last sale, and the Undo button undoes the import.
 - Counters only (no names, prices or phones) per day and business: `CATALOGUE STATS` (admin).
+
+## MY BILLS, part 1 (feat/my-bills-a1)
+- Typed commands MY BILLS, ADD BILL, EDIT BILL, PAUSE/RESUME/STOP BILL. Owner only. A bill is a template (rent, a salary, fuel) with an amount, a frequency (weekly, monthly, quarterly, half-yearly, yearly) and a next due date. It is never an expense and changes no report. Full design and what is not built yet: `docs/MY_BILLS.md`.
+- Needs migration 039 (one new table `recurring_bills`). NOT applied until you say "Run 039". Without it the commands answer "could not save"; nothing else is affected.
+- Parts 2 (reminders, one-tap Paid, partial payments) and 3 (the profit note) wait until after 15 Dec.
+- Rollback: revert the merge commit; `DROP TABLE IF EXISTS recurring_bills;`.
+
+### MY BILLS, parts 2 and 3 (feat/my-bills-full)
+- Morning reminders after the 7 AM note (each stage once per period; yearly 60/30/7/0 days, half-yearly 30/7/0, quarterly 14/3/0, monthly 3/0, weekly 1/0; late: daily a week then weekly, stop after 28 days) with buttons Paid / Part paid / Not this time. Paid and `BILL PAID` record ONE ordinary expense through the existing ledger path (same allowance, Undo, Sheets sync, staff rules) linked to the bill's period; Part paid records only what was paid and keeps the balance; an expense already recorded can be counted instead ("That was it"), creating no new expense.
+- Profit note ("Profit may look higher than it is: … not recorded as paid") under a period's profit, only when a bill fell due inside that period; never changes a number.
+- Needs migrations 039 and 040 (040 adds one nullable column to `transactions`). NOT applied until you say "Run 039" / "Run 040". Runbook: `docs/MY_BILLS_RELEASE.md`. Design: `docs/MY_BILLS.md`.

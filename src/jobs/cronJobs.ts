@@ -24,6 +24,8 @@ import { reply, sendTemplate } from '../services/whatsapp.js';
 import { buildDailyPush } from '../flows/dailyPush.js';
 import { nudgeLine } from '../flows/onboarding.js';
 import { pendingLines, pendingSummary, type PendingSummary } from '../flows/pendingReminder.js';
+import { sendBillReminders } from '../flows/billPayments.js';
+import { billsProfitNote } from '../flows/billsNote.js';
 import { appNudgeFor, appNudgeText, appUsage, composeMorning, customersAddedBetween, doneLine, gatherMorning, productsUpdatedBetween, tomorrowLine } from '../flows/morning.js';
 import { remindersOff } from '../flows/reminders.js';
 import { runRenewalReminders } from '../flows/renewal.js';
@@ -113,6 +115,8 @@ async function dailyMorning(): Promise<void> {
       const r = reply(biz.owner_phone).text(...msg.lines, ...(monthLine ? ['', monthLine] : []));
       for (const btn of msg.buttons) r.button(btn.id, btn.title);
       const sent = await r.send().then(() => true, () => false);
+      // MY BILLS: bills coming up or late, each reminder stage once, only after the main note went out (same free window, same owner).
+      if (sent) await sendBillReminders(biz).catch((e) => console.error('[cron:bill-reminders]', biz.id, e));
       // The inquiry follow-ups in the note count as "shown" only once the note really went out; otherwise they are shown again tomorrow.
       if (sent && facts.inquiries?.length) await markInquiriesNudged(facts.inquiries.map((i) => i.id));
       // Once per video, 3–10 days after it was made: did it bring a customer? Inside the free window, only after the main note.
@@ -175,6 +179,8 @@ async function dailyCheckin(): Promise<void> {
       }
       if (byStaff.size) r.text('', '👥 *Staff today:*', ...[...byStaff].map(([n, v]) => `• ${n}: ${ngn(v)}`));
     }
+    const billsNote = t.tx_count > 0 ? await billsProfitNote(biz.id, from, to) : [];   // a bill that fell due today and is not recorded as paid
+    if (billsNote.length) r.text('', ...billsNote);
     const tmr = await tomorrowLine(biz.id).catch(() => null); // what is due tomorrow
     if (tmr) r.text('', tmr);
     const appNudge = appNudgeFor(biz.created_at, await appUsage(biz.id).catch(() => 'alerts' as const), 'evening');
@@ -251,6 +257,9 @@ async function sendCeoReport(biz: Business): Promise<void> {
   const inWindow = await isInServiceWindow(biz.owner_phone);
   if (inWindow) {
     const r = reply(biz.owner_phone).text(...reportText(biz, rep));
+    const wk = periodRange('this_week');
+    const billsNote = await billsProfitNote(biz.id, wk.from, wk.to);                    // bills that fell due this week and are not recorded as paid
+    if (billsNote.length) r.text('', ...billsNote);
     if (rep.debtors.length) r.button('BTN_CHASE_DEBT', '💬 Chase debts');
     if (rep.deadStock.length) r.button('BTN_DEADSTOCK_PROMO', '🎬 Clear dead stock');
     // Free-window version carries a 1-tap login link to the full dashboard (templates can't carry a per-user token).
