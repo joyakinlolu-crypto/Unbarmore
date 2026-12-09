@@ -318,7 +318,9 @@ export const ListPhotoSchema = z.object({
     cost: z.string().optional().describe('Buying/cost price as written. Products only.'),
     quantity: z.string().optional().describe('Stock count as written. Products only.'),
     amount: z.string().optional().describe('Any money amount written next to a CUSTOMER name (what they owe or paid). Customers only.'),
+    unclear: z.boolean().optional().describe('true if ANY part of this line (name, price, cost or count) was hard to read, smudged, crossed over or you are not sure of it. When in doubt, true.'),
   })).max(400),
+  supplier: z.string().optional().describe('The shop or supplier named in the page heading or letterhead, if there is one (for example a wholesaler\'s price list). Omit if none is written.'),
 });
 export type ListPhoto = z.infer<typeof ListPhotoSchema>;
 
@@ -328,6 +330,7 @@ export async function readListPhoto(image: { data: Buffer; mimeType: string }): 
     system:
       'You transcribe photos of lists kept by Nigerian small-business owners: a notebook page of customer names and phone numbers, or a price/stock list. '
       + 'Copy ONLY what is written, one row per line, in the order written. Never invent, complete, correct or guess: if a name or a digit is unclear, leave that field out (for a phone number, omit it entirely rather than guess a digit). '
+      + 'Set unclear to true on every line where you were not fully sure of the name, a price, a cost or a count. If the page has a heading or letterhead naming a shop or supplier, put it in supplier. '
       + 'Skip headings, dates, page numbers, totals and crossed-out lines. Do not include the same line twice. If the page is not a list of customers or products, set kind to "other" and return no rows.',
     parts: [{ inlineData: { mimeType: image.mimeType, data: image.data.toString('base64') } }, { text: 'Transcribe this list.' }],
     temperature: 0,

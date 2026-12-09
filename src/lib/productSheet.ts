@@ -32,7 +32,7 @@ export function money(raw: string): number | null {
   const n = Number(m[1]) * (m[2] === 'k' ? 1_000 : m[2] === 'm' ? 1_000_000 : 1);
   return Number.isFinite(n) ? n : null;
 }
-const qty = (raw: string): number | null => { const m = /^\s*(\d+(?:[.,]\d+)?)\s*[A-Za-z]*\.?\s*$/.exec(raw.replace(/,(?=\d{3}\b)/g, '')); return m ? Number(m[1]!.replace(',', '.')) : null; };
+export const qty = (raw: string): number | null => { const m = /^\s*(\d+(?:[.,]\d+)?)\s*[A-Za-z]*\.?\s*$/.exec(raw.replace(/,(?=\d{3}\b)/g, '')); return m ? Number(m[1]!.replace(',', '.')) : null; };
 
 export function readProducts(table: Table): ProductRead {
   const out: ProductRead = { items: [], rows: 0, noName: 0, unreadable: 0, costAbovePrice: 0 };

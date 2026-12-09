@@ -400,3 +400,14 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - "Premium", "Pro", "Designer" inside a product name no longer trigger the AI poster or get stripped from the name; only "AI flyer", "flyer ai", "premium flyer" style requests do.
 - `Reply.followUp()` lets any message be followed by others, sent in order, each at most once.
 - No database change. Rollback: revert the merge commit.
+
+## Safer photo-to-catalogue import (feat/catalogue-photo-import)
+- A photo of a PRODUCT list (`IMPORT PHOTO`, or a photo captioned "price list") now opens a line-by-line review instead of the old replace-everything preview. Nothing is saved until the owner taps Save. A customer-list photo and the Excel/CSV import are unchanged.
+- Every line is New (will be added, with the photo's stock), Already on your list (its STOCK IS NEVER CHANGED; a different price or cost is shown old → new with the percentage, and is only used if the owner types APPLY n), or Held (not saved until checked): hard to read, cost above price, a price under ₦50, a price 20× away from the middle of the page, a name nearly the same as one on the list (SAME n / NEW n), or the same name twice on the page. Changes of 30%+ are flagged "big" and APPLY ALL never accepts them.
+- Typed per-line control while the review is open (30 minutes): `FIX 3 price 18k` (name, cost, stock for new lines), `REMOVE 4`, `OK 5`, `APPLY 3` / `APPLY 3 price` / `APPLY ALL`, `KEEP 3`, `SAME 6`, `NEW 6`, `SHOW`. Owner only; staff words are never taken over; with no review open nothing is intercepted.
+- On Save every product is read again: a product whose price/cost changed since the photo, a name that was added since, or a product deleted since is skipped and reported, never overwritten. Only the fields the owner approved are written; stock is never written for an existing product. Undo (10 minutes) restores price, cost and previous cost and removes the added products.
+- The supplier or heading on the page is shown during review only. It is never written to the database; the temporary review record in Redis (30 minutes) is removed when the owner saves or cancels.
+- Past sales keep the cost they were sold at (proved on a real PostgreSQL). One long-standing rule still applies: sales that never had a cost get the new cost when a cost is first set; the review says so on that line.
+- Messages: the review is one long plain message (WhatsApp cuts button messages at 1,024 characters) plus a short second message with Save / Cancel; each edit answers with one short message.
+- No database change, no new setting. Cost: still one photo-reading from the OCR allowance, given back if nothing usable is found.
+- Rollback: revert the merge commit (the review record is temporary and expires on its own).

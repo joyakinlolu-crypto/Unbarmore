@@ -93,6 +93,7 @@ import { startCreditPurchase, videoLimitReply } from '../flows/videoCredits.js';
 import { closeShopReply } from '../flows/close.js';
 import { AWAIT_LIST_KEY, AWAIT_LIST_TTL_S, importPhotoReply, listPhotoAskReply } from '../flows/importPhoto.js';
 import { isListPhotoCaption } from '../lib/listPhoto.js';
+import { catalogueEditReply } from '../flows/catalogueImport.js';
 import { AWAIT_LOGO_KEY, AWAIT_LOGO_TTL_S, logoAskReply, saveLogo, useNameAsLogo } from '../flows/branding.js';
 import { customerReceiptReply, latestReceiptBatch } from '../flows/receipts.js';
 import {
@@ -287,6 +288,11 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
       try { image = await downloadMedia(photoId); } catch { return reply(phone).text('I couldn\'t open that photo. Please send it again.'); }
       return importPhotoReply(actor, redis, image);
     }
+  }
+  // A product-list photo is open for review: FIX / REMOVE / OK / APPLY / KEEP / SAME / NEW / SHOW act on its numbered lines. Nothing else is taken over (the check is an open review AND a strict command).
+  if (msg.type === 'text' && !actor.isStaff) {
+    const edited = await catalogueEditReply(actor, redis, msg.text?.body ?? '');
+    if (edited) return edited;
   }
   // Anything that is not a photo (a word, a tap) ends "the next photos are lists": product photos for a video must never be swallowed.
   if (!photoId) await redis.del(AWAIT_LIST_KEY(phone));
