@@ -67,3 +67,11 @@ describe('the ready-made campaign links for the Status comparison', () => {
     expect(extractSource(text('status-sales'))).toBe('status-sales'); expect(parseArrival(text('status-sales')).hook).toBe('clarity');
   });
 });
+
+describe('naira written with a hash is money, not a campaign tag', () => {
+  it('"#5000" and "#4,500" never become a channel; real tags still do', () => {
+    for (const s of ['sold 2 bags #5000', 'Honey #4500', 'pay #2,500', 'Hi #5000']) expect(extractSource(s), s).toBeNull();
+    expect(parseArrival('sold 2 bags #5000')).toEqual({ source: null, hook: 'generic' });
+    expect(extractSource('Hi #status-debt')).toBe('status-debt'); expect(extractSource('Hi #p-ada')).toBe('p-ada');
+  });
+});

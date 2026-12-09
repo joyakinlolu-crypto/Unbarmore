@@ -2,7 +2,8 @@
  * Where did this shop come from? The first message arrives from a tagged link, e.g. wa.me/<bot>?text=Hi%20%23fb,
  * so the text is "Hi #fb". The tag is saved on the business and counted per channel. Pure.
  */
-const TAG = /#([a-z0-9][a-z0-9_-]{1,19})\b/i;
+// A tag starts with a LETTER. "#5000" is how many Nigerians write ₦5,000, and must never become a campaign channel.
+const TAG = /#([a-z][a-z0-9_-]{1,19})\b/i;
 
 /** "Hi #FB" → "fb". null = no tag. */
 export function extractSource(text: string): string | null {

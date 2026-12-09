@@ -384,3 +384,8 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - Nine pre-checked colours (all WCAG AA, enforced by tests). AI-designed flyers, videos and statements keep their own look.
 - Needs migration 038 (nullable `businesses.brand_color` with a CHECK of the nine keys). NOT applied until you say "Run 038". Without it, BRAND COLOUR says it could not save and documents stay green.
 - Rollback: revert the merge commit; `ALTER TABLE businesses DROP COLUMN IF EXISTS brand_color;`
+
+## Photo-then-flyer, and Nigerian typing habits (feat/photo-then-flyer)
+- A photo sent on its own is kept for 10 minutes (media id only, nothing stored; never a bank alert or receipt). "Make flyer with this" typed next uses it, or asks for the name and price. A lone photo now gets "Got your photo. What should I do with it?" with a Make-a-flyer button.
+- Name and price: "#4500" (naira as hash), "4,500/-", "4k per lit", "4 thousand", "2 million" are read correctly; no stray #, / or unit word stays in the product name. "#5000" is never a campaign tag.
+- No database change. Rollback: revert the merge commit.
