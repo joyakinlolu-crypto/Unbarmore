@@ -94,6 +94,7 @@ import { closeShopReply } from '../flows/close.js';
 import { AWAIT_LIST_KEY, AWAIT_LIST_TTL_S, importPhotoReply, listPhotoAskReply } from '../flows/importPhoto.js';
 import { isListPhotoCaption } from '../lib/listPhoto.js';
 import { catalogueEditReply, catalogueStatsReply } from '../flows/catalogueImport.js';
+import { askPartAmount, billAmountReply, doneBill, linkExpense, payBill, payBillByName, skipBill, unlinkExpense } from '../flows/billPayments.js';
 import { billsHelpReply, cancelBill, confirmBill, editBill, myBillsReply, proposeBill, proposeStopBill, setBillPaused } from '../flows/bills.js';
 import { AWAIT_LOGO_KEY, AWAIT_LOGO_TTL_S, logoAskReply, saveLogo, useNameAsLogo } from '../flows/branding.js';
 import { customerReceiptReply, latestReceiptBatch } from '../flows/receipts.js';
@@ -290,6 +291,11 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
       try { image = await downloadMedia(photoId); } catch { return reply(phone).text('I couldn\'t open that photo. Please send it again.'); }
       return importPhotoReply(actor, redis, image);
     }
+  }
+  // MY BILLS: after "Part paid" the next message that is nothing but an amount is the payment (anything else is left alone).
+  if (msg.type === 'text') {
+    const paid = await billAmountReply(actor, redis, msg.text?.body ?? '');
+    if (paid) return paid;
   }
   // A product-list photo is open for review: FIX / REMOVE / OK / APPLY / KEEP / SAME / NEW / SHOW act on its numbered lines. Nothing else is taken over (the check is an open review AND a strict command).
   if (msg.type === 'text' && !actor.isStaff) {
@@ -886,6 +892,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'pause-bill', match: (c) => c.t.match(/^pause\s+bill\s+(.+)$/is), capability: 'manage_bills', run: (c, m) => setBillPaused(c.actor, m![1]!, true) }),
   defineRoute({ id: 'resume-bill', match: (c) => c.t.match(/^(?:resume|restart|unpause)\s+bill\s+(.+)$/is), capability: 'manage_bills', run: (c, m) => setBillPaused(c.actor, m![1]!, false) }),
   defineRoute({ id: 'stop-bill', match: (c) => c.t.match(/^(?:stop|cancel|delete|remove)\s+bill\s+(.+)$/is), capability: 'manage_bills', run: (c, m) => proposeStopBill(c.actor, redis, m![1]!) }),
+  defineRoute({ id: 'bill-paid', match: (c) => c.t.match(/^bill\s+paid\s+(.+)$/is), capability: 'record_expense', run: (c, m) => payBillByName(c.actor, m![1]!) }),
+  defineRoute({ id: 'bill-done', match: (c) => c.t.match(/^bill\s+done\s+(.+)$/is), capability: 'manage_bills', run: (c, m) => doneBill(c.actor, m![1]!) }),
+  defineRoute({ id: 'bill-skip', match: (c) => c.t.match(/^bill\s+skip\s+(.+)$/is), capability: 'manage_bills', run: (c, m) => skipBill(c.actor, { name: m![1]! }) }),
   defineRoute({ id: 'logo', match: (c) => c.upper === 'LOGO', capability: 'business_settings', run: async (c) => {
     await redis.set(AWAIT_LOGO_KEY(c.actor.phone), '-', 'EX', AWAIT_LOGO_TTL_S);
     return logoAskReply(c.actor.phone);
@@ -1150,6 +1159,11 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'ACTUNDO': return undoAction(actor, redis, a!);
     case 'BILLOK': return confirmBill(actor, redis, a!);
     case 'BILLNO': return cancelBill(actor, redis, a!);
+    case 'BILLPAY': return payBill(actor, a ?? '', b2 ?? null, null);
+    case 'BILLPART': return askPartAmount(actor, redis, a ?? '', b2 ?? '');
+    case 'BILLSKIP': return skipBill(actor, { id: a ?? '', due: b2 ?? '' });
+    case 'BILLLINK': return linkExpense(actor, a ?? '', b2 ?? '', c2 ?? '');
+    case 'BILLUNLINK': return unlinkExpense(actor, a ?? '');
     case 'RCPT': return customerReceiptReply(actor, a!, undefined, b2, (r, key) => sendReplySafely(r, actor.phone, `bulk:${currentOpScope() ?? randomUUID()}:${a}:${key}`));
     case 'LOGO': {
       if (actor.isStaff) return reply(actor.phone).text('Only the owner can change the logo.');

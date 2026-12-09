@@ -22,7 +22,33 @@ weekly · monthly · quarterly · **half-yearly (every 6 months)** · yearly. Re
 ## Data
 Migration `039_my_bills.sql`: one table, `recurring_bills` (no change to any existing table). Rollback: `DROP TABLE IF EXISTS recurring_bills;`. NOT applied until the owner says "Run 039".
 
-## Status
-- **Part 1 (A1), built on branch `feat/my-bills-a1`**: table, typed setup, list, edit, pause, resume, stop, owner-only, tests. Invisible to everyone until merged AND 039 applied; touches no profit, report or morning-note code.
-- **Part 2 (A2), NOT built (waits until after 15 Dec)**: morning-note reminders on the frequency's days, one-tap Paid (a normal expense, linked), Part paid (records only what was paid, keeps the balance), "link an expense I already recorded" (no double count), `recurring_occurrences` + `transactions.recurring_occurrence_id` (migration 040), lease-end prompt.
-- **Part 3 (A3), NOT built**: a note (never a change to the profit number) such as "Profit may look higher: Shop rent (₦600,000, due 1 Mar) is not recorded as paid", shown only for a period that contains the due date.
+## What an owner can do (all parts)
+| Say | What happens |
+|---|---|
+| `ADD BILL Shop rent 600k yearly 1 March` | Card with Confirm / Cancel. Saved only on Confirm. |
+| `MY BILLS` | Each bill with its next due date, balance if part-paid, "overdue" only after its own date, and a "put aside about ₦50,000 a month" hint for yearly / half-yearly / quarterly bills. |
+| (a morning reminder) | Buttons: **✅ Paid ₦600,000**, **Part paid** (or *Other amount* for an "about" bill), **Not this time**. |
+| `BILL PAID rent` / `BILL PAID rent 300k` | Records ONE normal expense (all of the balance, or that amount). |
+| `BILL DONE rent` | "That is all I will pay this time": closes a part-paid period. |
+| `BILL SKIP rent` | Passes over this period (waived, or not paying). Nothing recorded. |
+| (reminder: "I found a payment you recorded… Was that it?") **✅ That was it** | Counts the expense ALREADY in the ledger for the bill. No new expense. **↩️ Wrong one** undoes the link. |
+| `EDIT BILL …`, `PAUSE/RESUME/STOP BILL …` | As in part 1. A new rent amount applies from the next period only. |
+
+## How reminders work
+Morning job (the existing 7 AM job: owner only, free 24-hour window, not if the owner said stop). After the main note, at most three bill messages. Each *stage* of each period is sent once, on the first morning the owner is reachable inside it, so a quiet day never loses a reminder: yearly 60 / 30 / 7 / 0 days before, half-yearly 30 / 7 / 0, quarterly 14 / 3 / 0, monthly 3 / 0, weekly 1 / 0; then daily for a week once late, weekly after that, and never after 28 days late. A lease with an end date asks "renew, new rent, or leaving?" 30 days before the end. Nothing is sent for paused or stopped bills, or outside the window (no paid template is ever used).
+
+## The profit note (part 3)
+One line under a profit figure: "⚠️ Profit may look higher than it is: Shop rent (₦600,000, due 1 Mar) is not recorded as paid." Shown where a period's profit is shown in WhatsApp text (a profit question, the 9 PM check-in, the Sunday report), only to the owner, only when a bill fell due INSIDE that period, had already come due, and has no recorded payment. It never changes a figure, never mentions a bill outside its due period (a yearly rent is silent for the other eleven months), says "not recorded" (not "unpaid"), and says "only partly recorded" for a part payment. Not added to the PDF statement or the web dashboard (separate surfaces, not changed).
+
+## Data
+- `039_my_bills.sql`: table `recurring_bills`.
+- `040_my_bills_payments.sql`: table `recurring_occurrences`; ONE new nullable column on the existing `transactions` table (`recurring_occurrence_id`, NULL for every existing and ordinary row) with a small partial index; `recurring_bills.tracking_from`. Run 039 first, then 040.
+- A payment IS an ordinary expense; the link only says which bill period it pays. What is owed is computed from CONFIRMED linked payments, so the ledger's own Undo reopens a bill by itself. The stored due date only moves past a period once it is paid AND past the 10-minute mark (after the 5-minute Undo window), or skipped.
+
+## Rollback
+1. Behaviour: revert the merge commit (the bot goes back to not knowing bills; nothing else changes).
+2. Data (only if wanted, in this order): `ALTER TABLE transactions DROP COLUMN IF EXISTS recurring_occurrence_id; DROP TABLE IF EXISTS recurring_occurrences; ALTER TABLE recurring_bills DROP COLUMN IF EXISTS tracking_from; DROP TABLE IF EXISTS recurring_bills;`. Payments recorded through bills stay in the ledger as ordinary expenses.
+
+## Not included (by design)
+- Spreading a yearly bill across months (Slice C): off, deferred.
+- Voice notes for bills (typed only), bills in the PDF statement and web dashboard, a typed way to pick a payment method (payments are recorded as transfers), editing an old period's expected amount.

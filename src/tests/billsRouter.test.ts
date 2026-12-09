@@ -184,4 +184,48 @@ describe('MY BILLS through the real router', () => {
     expect(await press(STAFF, 'BILLOK:abcd1234')).toMatch(/for the business owner/);
     expect(dataTouches().filter((e) => e.name === 'recurring_bills')).toHaveLength(0);
   });
+  it('the new typed commands are routed, not sent to the AI, and answer for an owner with no bills yet', async () => {
+    as('owner'); session('IDLE', {}, OWNER);
+    expect(await say(OWNER, 'BILL PAID rent 50k')).toMatch(/no bills yet/);
+    expect(await say(OWNER, 'BILL DONE rent')).toMatch(/no bills yet/);
+    expect(await say(OWNER, 'BILL SKIP rent')).toMatch(/no bills yet/);
+    expect(h.state.routeCalls).toHaveLength(0);
+  });
+  it('a plain amount typed when no payment is awaited is left to the normal router (an amount is never hijacked)', async () => {
+    as('owner'); session('IDLE', {}, OWNER); brain({ intent: 'UNCLEAR', clarification_needed: 'what?' });
+    await say(OWNER, '300k'); await say(OWNER, 'cancel');
+    expect(h.state.routeCalls.length).toBe(2);
+  });
+  it('staff pressing a bill button the owner receives is refused: skip, link and unlink are owner only; paying follows the expense switch', async () => {
+    as('staff', { staff_can_record_expenses_and_restock: false }); session('IDLE', {}, STAFF);
+    expect(await press(STAFF, 'BILLSKIP:bill1:2027-03-01')).toMatch(/for the business owner/);
+    expect(await press(STAFF, 'BILLLINK:tx1:bill1:2027-03-01')).toMatch(/for the business owner/);
+    expect(await press(STAFF, 'BILLUNLINK:tx1')).toMatch(/for the business owner/);
+    expect(await press(STAFF, 'BILLPAY:bill1:2027-03-01')).toMatch(/owner's permission|STAFF EXPENSES ON/);
+    expect(await press(STAFF, 'BILLPART:bill1:2027-03-01')).toMatch(/owner's permission|STAFF EXPENSES ON/);
+    expect(writes('recurring_occurrences')).toHaveLength(0); expect(writes('transactions')).toHaveLength(0);
+  });
+  it('staff with the switch off cannot type BILL PAID either', async () => {
+    as('staff', { staff_can_record_expenses_and_restock: false }); session('IDLE', {}, STAFF);
+    expect(await say(STAFF, 'BILL PAID rent 50k')).toMatch(/owner's permission|STAFF EXPENSES ON/);
+    expect(writes('transactions')).toHaveLength(0);
+  });
+  it('"my profit this month" gets the bills note only when a bill fell due in that period and is not recorded as paid; the profit figures are unchanged', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      as('owner'); session('IDLE', {}, OWNER);
+      brain({ intent: 'QUERY_BUSINESS', query: { kind: 'profit', period: 'this_month' } });
+      const bill = { id: 'bill1', business_id: BID, name: 'Shop rent', name_key: 'shop rent', category: 'Rent/Utilities', expected_amount_ngn: 600000, amount_is_estimate: false, frequency: 'yearly', next_due_date: '2027-03-01', anchor_day: 1, ends_on: null, status: 'active', tracking_from: '2026-12-09' };
+      h.state.tables.recurring_bills = [bill];
+      vi.setSystemTime(new Date('2027-03-20T10:00:00+01:00'));
+      const withBill = await say(OWNER, 'what is my profit this month');
+      expect(withBill).toMatch(/Profit may look higher than it is: Shop rent \(₦600,000, due 1 Mar\) is not recorded as paid/);
+      h.state.tables.recurring_bills = [];
+      const without = await say(OWNER, 'what is my profit this month');
+      expect(without).not.toMatch(/Profit may look higher/);
+      expect(withBill.replace(/\\n\\n⚠️.*$/, '')).toContain(without.slice(0, 200));          // the same figures above the note
+      h.state.tables.recurring_bills = [bill]; vi.setSystemTime(new Date('2027-04-10T10:00:00+01:00'));
+      expect(await say(OWNER, 'what is my profit this month')).not.toMatch(/Profit may look higher/);   // April: March's rent is not April's note
+    } finally { vi.useRealTimers(); }
+  });
 });

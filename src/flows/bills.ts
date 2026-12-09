@@ -5,6 +5,10 @@ import { ngn, watDateKey } from '../lib/money.js';
 import { newToken } from '../lib/pendingKeys.js';
 import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { reply, type Reply } from '../services/whatsapp.js';
+import { currentPeriod, liveBills, loadStates, MAX_BILLS, settleBills, type BillRow, type BillStates } from './billData.js';
+import { owed } from '../lib/billState.js';
+import { setAsidePerMonth } from '../lib/billState.js';
+export { MAX_BILLS } from './billData.js';
 import type { KV } from './records.js';
 
 /**
@@ -14,9 +18,8 @@ import type { KV } from './records.js';
  * so profit, cash and every statement are exactly what they were. Paying a bill (a normal expense, linked to the bill) is part 2.
  * Everything here is owner only. Nothing is saved before the owner taps Confirm.
  */
-export const MAX_BILLS = 30;
-/** Part 2 switches this on when reminders and one-tap Paid exist; until then the card does not promise them. */
-export const REMINDERS_LIVE = false;
+/** Reminders and one-tap Paid exist (part 2): the card says when the reminders come. */
+export const REMINDERS_LIVE = true;
 const PENDING_TTL_S = 30 * 60;
 const CAP = 'manage_bills';
 const pendingKey = (phone: string, tk: string) => `billpending:${phone}:${tk}`;
@@ -25,16 +28,9 @@ type Pending =
   | { kind: 'add'; businessId: string; bill: BillDraft }
   | { kind: 'stop'; businessId: string; id: string; name: string };
 
-interface BillRow { id: string; name: string; name_key: string; category: string; expected_amount_ngn: number; amount_is_estimate: boolean; frequency: Frequency; next_due_date: string; anchor_day: number; ends_on: string | null; status: 'active' | 'paused' | 'cancelled' }
-const COLS = 'id, name, name_key, category, expected_amount_ngn, amount_is_estimate, frequency, next_due_date, anchor_day, ends_on, status';
 const key = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
-async function liveBills(businessId: string): Promise<BillRow[]> {
-  const { data } = await db.from('recurring_bills').select(COLS).eq('business_id', businessId).neq('status', 'cancelled').order('next_due_date', { ascending: true }).limit(MAX_BILLS + 5);
-  return ((data ?? []) as BillRow[]).map((b) => ({ ...b, expected_amount_ngn: Number(b.expected_amount_ngn), next_due_date: String(b.next_due_date).slice(0, 10), ends_on: b.ends_on ? String(b.ends_on).slice(0, 10) : null }));
-}
-
-const amountText = (b: { expected_amount_ngn: number; amount_is_estimate: boolean }) => `${b.amount_is_estimate ? 'about ' : ''}${ngn(b.expected_amount_ngn)}`;
+export const amountText = (b: { expected_amount_ngn: number; amount_is_estimate: boolean }) => `${b.amount_is_estimate ? 'about ' : ''}${ngn(b.expected_amount_ngn)}`;
 
 const failText = (reason: string, detail?: string): string => {
   switch (reason) {
@@ -58,8 +54,9 @@ export const billsHelpReply = (phone: string): Reply => reply(phone).text(
   'See them: *MY BILLS*',
   'Change: _EDIT BILL rent 700k_ · _EDIT BILL rent DUE 1 April_ · _EDIT BILL rent ENDS 28 Feb 2028_',
   'Pause or stop: _PAUSE BILL rent_ · _RESUME BILL rent_ · _STOP BILL rent_',
+  'When you pay: _BILL PAID rent_ (all of it) or _BILL PAID rent 300k_ (part of it)',
   '',
-  'A bill is a reminder of what you expect to pay. It is not counted as an expense until you actually pay it.',
+  'A bill is a reminder of what you expect to pay. It is not counted as an expense until you actually pay it, and I remind you before it is due.',
 );
 
 /** ADD BILL …: show what I understood. Nothing is saved until Confirm. */
@@ -122,35 +119,42 @@ export async function cancelBill(actor: Actor, kv: KV, tk: string): Promise<Repl
   return reply(actor.phone).text('👍 Cancelled. Nothing was saved.');
 }
 
-function line(b: BillRow, today: string, n: number): string {
+function line(b: BillRow, today: string, n: number, states: BillStates): string {
   const head = `${n}. *${b.name}* · ${amountText(b)} · ${FREQ_LABEL[b.frequency]}`;
   if (b.status === 'paused') return `${head}\n   ⏸ paused (no reminders)`;
-  const s = dueState(b.next_due_date, b.frequency, today);
+  const cur = currentPeriod(b, states);
+  if (!cur) return `${head}\n   ✅ ended${b.ends_on ? ` ${fmtShort(b.ends_on)}` : ''}. Nothing more to pay.`;
+  const o = cur.occ, paid = o?.paid ?? 0;
+  const s = dueState(cur.due, b.frequency, today);
   const when = s.state === 'past'
-    ? `⚠️ the date ${fmtShort(b.next_due_date)} has passed. To move it: _EDIT BILL ${b.name.toLowerCase()} DUE <new date>_`
-    : `next due ${fmtShort(b.next_due_date)} (${inWords(b.next_due_date, today)})`;
+    ? `⚠️ overdue: was due ${fmtShort(cur.due)} (${inWords(cur.due, today)}). Tap Paid on the reminder, or send _BILL PAID ${b.name.toLowerCase()}_`
+    : `next due ${fmtShort(cur.due)} (${inWords(cur.due, today)})`;
+  const part = paid > 0 ? `\n   ${ngn(paid)} of ${ngn(o?.expected ?? b.expected_amount_ngn)} recorded · balance ${ngn(owed(b, o))}` : '';
+  const save = s.state === 'later' || s.state === 'soon' ? setAsidePerMonth(o?.expected ?? b.expected_amount_ngn, b.frequency) : null;
   const ends = b.ends_on ? ` · ends ${fmtShort(b.ends_on)}` : '';
-  return `${head}\n   ${when}${ends}`;
+  return `${head}\n   ${when}${ends}${part}${save && paid === 0 ? `\n   💡 put aside about ${ngn(save)} a month to be ready` : ''}`;
 }
 
-/** MY BILLS: everything the owner has set up, soonest first, each judged by its own date. */
+/** MY BILLS: everything the owner has set up, soonest first, each judged by its own date and what was paid. */
 export async function myBillsReply(actor: Actor): Promise<Reply> {
   if (!can(actor, CAP)) return ownerOnlyReply(actor, CAP);
   const bills = await liveBills(actor.business.id);
   if (!bills.length) return billsHelpReply(actor.phone);
+  const states = await loadStates(actor.business.id, bills);
+  await settleBills(actor.business.id, bills, states).catch(() => undefined);
   const today = watDateKey();
-  const act = bills.filter((b) => b.status === 'active'), paused = bills.filter((b) => b.status === 'paused');
+  const act = bills.filter((b) => b.status === 'active').sort((x, y) => (currentPeriod(x, states)?.due ?? '9999').localeCompare(currentPeriod(y, states)?.due ?? '9999')), paused = bills.filter((b) => b.status === 'paused');
   return reply(actor.phone).text(
     `🧾 *My bills* (${bills.length})`, '',
-    ...[...act, ...paused].map((b, i) => line(b, today, i + 1)),
+    ...[...act, ...paused].map((b, i) => line(b, today, i + 1, states)),
     '',
-    '_Add: ADD BILL … · Change: EDIT BILL rent 700k · PAUSE BILL rent · STOP BILL rent_',
-    '_Bills are reminders of what you expect to pay. They are not counted as expenses._',
+    '_Pay: BILL PAID rent 300k · Add: ADD BILL … · Change: EDIT BILL rent 700k · PAUSE / STOP BILL rent_',
+    '_Bills are reminders of what you expect to pay. They are not counted as expenses until you pay._',
   );
 }
 
-type Found = { bill: BillRow } | { reply: Reply };
-async function findBill(actor: Actor, nameRaw: string): Promise<Found> {
+export type Found = { bill: BillRow } | { reply: Reply };
+export async function findBill(actor: Actor, nameRaw: string): Promise<Found> {
   const q = key(nameRaw);
   const bills = await liveBills(actor.business.id);
   if (!q || !bills.length) return { reply: reply(actor.phone).text(bills.length ? 'Which bill? Say *MY BILLS* to see them.' : 'You have no bills yet. Add one: _' + BILL_EXAMPLE + '_') };
@@ -161,7 +165,7 @@ async function findBill(actor: Actor, nameRaw: string): Promise<Found> {
   return { reply: reply(actor.phone).text('Which one do you mean? ' + hit.map((b) => `*${b.name}*`).join(', ') + '. Send the full name.') };
 }
 
-const touch = (businessId: string, id: string, patch: Record<string, unknown>) => db.from('recurring_bills').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id).eq('business_id', businessId);
+export const touch = (businessId: string, id: string, patch: Record<string, unknown>) => db.from('recurring_bills').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id).eq('business_id', businessId);
 
 /** EDIT BILL rent 700k · EDIT BILL rent DUE 1 April · EDIT BILL rent ENDS 28 Feb 2028 · EDIT BILL rent ENDS NONE. Changes the bill itself; payments already recorded are never touched. */
 export async function editBill(actor: Actor, text: string): Promise<Reply> {

@@ -32,7 +32,8 @@ vi.mock('../db/supabase.js', () => {
     };
     return q;
   };
-  return { db: { from: (t: string) => { store.touched.push(t); if (t !== 'recurring_bills') throw new Error(`MY BILLS touched the ${t} table`); return chain(); } } };
+  const empty: any = new Proxy({}, { get: (_t, p) => (p === 'then' ? (res: any) => Promise.resolve({ data: [], error: null }).then(res) : () => empty) });   // the (still empty) payments tables: reading them is allowed
+  return { db: { from: (t: string) => { store.touched.push(t); if (t === 'recurring_occurrences') return empty; if (t !== 'recurring_bills') throw new Error(`MY BILLS touched the ${t} table`); return chain(); } } };
 });
 
 import fs from 'node:fs';
@@ -61,7 +62,10 @@ describe('adding a bill', () => {
     expect(JSON.stringify(r.toPayload())).toMatch(/BILLOK:/); expect(JSON.stringify(r.toPayload())).toMatch(/BILLNO:/);
     expect(store.bills).toHaveLength(0);
   });
-  it('does not promise reminders until reminders exist (part 2)', async () => { expect(txt(await proposeBill(owner, mk().kv, RENT))).not.toMatch(/remind you/); });
+  it('tells the owner when the reminders will come, by the bill\'s own frequency', async () => {
+    expect(txt(await proposeBill(owner, mk().kv, RENT))).toMatch(/I will remind you 60, 30, 7 days before, and on the day/);
+    expect(txt(await proposeBill(owner, mk().kv, 'Ngozi salary 80k monthly 28th'))).toMatch(/remind you 3 days before/);
+  });
   it('Confirm saves it once: right fields, owner recorded, anchor day kept', async () => {
     const k = mk();
     const c = await proposeBill(owner, k.kv, 'Shop rent 600k yearly 1 March until 28 Feb 2028');
@@ -121,9 +125,9 @@ describe('MY BILLS list: each bill is judged by its own date and frequency', () 
     const t = txt(await myBillsReply(owner));
     expect(t).toMatch(/1\. \*Shop rent\* · ₦600,000 · every year/); expect(t).toMatch(/next due 1 Mar \(in about 3 months\)/); expect(t).not.toMatch(/⚠️/);
   });
-  it('a date that has passed is flagged with how to move it (no payments exist yet to say it was paid)', async () => {
+  it('a date that has passed with no payment recorded is flagged overdue, with how to pay it', async () => {
     const k = mk(); await add(k, 'Ngozi salary 80k monthly 28th'); store.bills[0].next_due_date = '2026-12-01';
-    expect(txt(await myBillsReply(owner))).toMatch(/⚠️ the date 1 Dec has passed.*EDIT BILL ngozi salary DUE/);
+    expect(txt(await myBillsReply(owner))).toMatch(/⚠️ overdue: was due 1 Dec \(8 days ago\).*BILL PAID ngozi salary/);
   });
   it('soonest first, paused ones last and marked', async () => {
     const k = mk(); await add(k); await add(k, 'Ngozi salary 80k monthly 28th'); await add(k, 'Generator fuel 20k weekly tomorrow');
@@ -195,9 +199,9 @@ describe('owner only, and no second ledger', () => {
     expect(txt(await confirmBill(staff, k.kv, tokenOf(c)))).toMatch(/for the business owner/); expect(store.bills).toHaveLength(0);
   });
   it('the buttons are classified owner-only', () => { expect(buttonCapability('BILLOK:abc')).toBe('manage_bills'); expect(buttonCapability('BILLNO:abc')).toBe('manage_bills'); });
-  it('across every action here only the recurring_bills table was touched: never transactions, never a profit view', async () => {
+  it('across every setup action here only the bills tables were touched (payments are only read): never transactions, never a profit view', async () => {
     const k = mk(); await add(k); await myBillsReply(owner); await editBill(owner, 'rent 700k'); await setBillPaused(owner, 'rent', true);
-    expect(new Set(store.touched)).toEqual(new Set(['recurring_bills']));
+    expect(new Set(store.touched)).toEqual(new Set(['recurring_bills', 'recurring_occurrences']));
   });
   it('the source never mentions the ledger: no transactions, no expense creation, no profit', () => {
     const src = fs.readFileSync(new URL('../flows/bills.ts', import.meta.url), 'utf8') + fs.readFileSync(new URL('../lib/billSchedule.ts', import.meta.url), 'utf8') + fs.readFileSync(new URL('../lib/billParse.ts', import.meta.url), 'utf8');
