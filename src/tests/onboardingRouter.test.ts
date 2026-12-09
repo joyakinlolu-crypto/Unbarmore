@@ -575,3 +575,27 @@ describe('brand colour reaches the receipt the owner asks for', () => {
   it('trial with a saved colour (for example a shop that downgraded): default green, nothing passed', async () => { expect((await receiptFor({ subscription_tier: 'trial', brand_color: 'navy' }))?.brand ?? null).toBeNull(); });
   it('Starter that never chose a colour: default green', async () => { expect((await receiptFor({ subscription_tier: 'starter_5k', brand_color: null }))?.brand ?? null).toBeNull(); });
 });
+
+describe('a photo sent on its own, then "make flyer" typed (real router)', () => {
+  const asStarterOwner = () => { as('owner', { name: 'Bareeju Farms', subscription_tier: 'starter_5k' }); session('IDLE', {}, OWNER); };
+  it('with no photo kept, "Make flyer with this." gets the how-to exactly as before', async () => {
+    asStarterOwner();
+    const r = await say(OWNER, 'Make flyer with this.');
+    expect(r).toContain('Make a free'); expect(r).toContain('Send ONE product photo');
+  });
+  it('with a photo kept, it uses it (no how-to), instead of asking for a photo again', async () => {
+    asStarterOwner();
+    h.state.redis.set(`lastphoto:${OWNER}`, JSON.stringify({ mediaId: 'MID9', mime: 'image/jpeg', at: Date.now() }));
+    const r = await say(OWNER, 'Make flyer. Premium Non smelly palm oil 4k per lit');
+    expect(r).not.toContain('Send ONE product photo');
+  });
+  it('the "Make a flyer" button under a lone photo: with no photo kept it says to send it again with the word flyer', async () => {
+    asStarterOwner();
+    expect(await press(OWNER, 'PHOTO:flyer')).toContain('Send the product photo again, with the word *flyer*');
+  });
+  it('staff are treated like any other flyer command (the same rule as typing it)', async () => {
+    as('staff', { subscription_tier: 'growth_15k' });
+    const r = await press(STAFF, 'PHOTO:flyer');
+    expect(typeof r).toBe('string');
+  });
+});

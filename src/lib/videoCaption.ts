@@ -35,12 +35,14 @@ export function parseVideoCaption(raw: string): VideoDetails | null {
   if (d) { delivery = d[1]!.trim().replace(/[.,;]+$/, '') || null; rest = rest.slice(0, d.index); }
 
   // Price: first amount that is not a quantity and is at least ₦100 once k/m is applied.
-  const re = /(?:₦|ngn\s*|n(?=\d))?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|m)?\b(?:\s*(?:naira|ngn))?/gi;
+  // "#4,500" is how many Nigerians write naira, so # counts like ₦ here. "4 thousand" and "2 million" are read like 4k and 2m.
+  const re = /(?:₦|#|ngn\s*|n(?=\d))?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|m|thousand|million)?\b(?:\s*(?:naira|ngn))?/gi;
   let m: RegExpExecArray | null; let price = 0; let at: RegExpExecArray | null = null;
   while ((m = re.exec(rest))) {
     const after = rest.slice(m.index + m[0].length);
     if (QUANTITY.test(after) && !m[2]) continue;
-    const n = Number(m[1]!.replace(/,/g, '')) * (m[2]?.toLowerCase() === 'k' ? 1000 : m[2]?.toLowerCase() === 'm' ? 1_000_000 : 1);
+    const unit = m[2]?.toLowerCase();
+    const n = Number(m[1]!.replace(/,/g, '')) * (unit === 'k' || unit === 'thousand' ? 1000 : unit === 'm' || unit === 'million' ? 1_000_000 : 1);
     if (n >= 100 && n <= 100_000_000) { price = Math.round(n); at = m; break; }
   }
   if (!at) return null;
@@ -48,9 +50,10 @@ export function parseVideoCaption(raw: string): VideoDetails | null {
   // Name: the text around the price, minus quantity phrases ("for 5 yards") and filler words.
   let name = (rest.slice(0, at.index) + ' ' + rest.slice(at.index + at[0].length))
     .replace(/\b(?:per|a|each|one)\s+(?:yards?|yds?|pieces?|pcs?|sets?|metres?|meters?|kg|units?|bundles?|packs?|pairs?)\b/gi, ' ')
+    .replace(/\bper\s+\p{L}+/giu, ' ')                        // "4k per lit", "per bottle": the unit is not part of the product's name
     .replace(/\b(?:for|at|each|per|only|price|na|is|@)\b/gi, ' ')
     .replace(/\b\d+\s*(?:yards?|yds?|pieces?|pcs?|sets?|metres?|meters?|kg|units?|bundles?|packs?|pairs?)\b/gi, ' ')
-    .replace(/[₦=@:\-–,.;!]+/g, ' ')
+    .replace(/[₦#=@:\-–,.;!/\\*]+/g, ' ')                       // # is naira for many people ("#4500"); "4,500/-" ends in a slash
     .replace(/\b\d[\d,.]*\s?(?:k|m|naira|ngn)\b/gi, ' ')      // a second price ("7k and 11k"): only the first is THE price, the rest is not part of the name
     .replace(/\b\d+\b/g, ' ')
     .replace(/\s+/g, ' ').trim()

@@ -78,6 +78,8 @@ import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
 import { nameAskDue } from '../lib/nameGate.js';
+import { forgetPhoto, recallPhoto, rememberPhoto, shouldKeepPhoto } from '../lib/lastPhoto.js';
+import { askNameAndPriceForPhoto, flyerFromRememberedPhoto, photoNextStepReply } from '../flows/flyerFromPhoto.js';
 import { parseBrandCommand } from '../lib/brandColour.js';
 import { brandColourReply } from '../flows/brandColour.js';
 import { recordLimitHit } from '../lib/limitHits.js';
@@ -887,8 +889,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'invoice-bank-details', match: (c) => parsePayDetailsCommand(c.t), capability: 'business_settings', run: (c, m) => payDetailsReply(c.actor, m) }),
   defineRoute({ id: 'boost', match: (c) => ['BOOST', 'BOOST ME', 'MY BOOST', 'TOP UP', 'TOPUP', 'PAY AS YOU GO'].includes(c.upper), capability: 'view_subscription', run: (c) => boostMenu(c.actor) }),
   defineRoute({ id: 'calendar', match: (c) => parseCalendarCommand(c.upper), capability: 'use_help', run: (c, m) => calendarReply(c.actor, m) }),
+  // "Make flyer with this" typed AFTER the photo was sent as its own message: use that photo (kept a few minutes). No photo kept → the how-to, as before.
   defineRoute({ id: 'flyer-help', match: (c) => ['FLYER', 'MAKE FLYER', 'FLYERS'].includes(c.upper) || wantsFlyerHelp(c.t), capability: 'make_flyer',
-    run: (c) => reply(c.actor.phone).text(...(flyersOn() ? FLYER_HELP : FLYERS_OFF)) }),
+    run: (c) => flyerFromRememberedPhoto(c.actor, c.t, redis as never, currentOpScope() ?? undefined) }),
   defineRoute({ id: 'make-logo', match: (c) => ['MAKE LOGO', 'MAKE ME A LOGO', 'LOGO MAKER', 'NEW LOGO'].includes(c.upper), capability: 'business_settings', run: (c) => logoColourPicker(c.actor.phone, null) }),
   defineRoute({ id: 'cash-count', match: (c) => { const n = parseCount(c.t); return n === null ? null : { n }; }, capability: 'cash_count', run: (c, m) => cashCountReply(c.actor, m.n) }),
   defineRoute({ id: 'profit-split', match: (c) => parseSplitCommand(c.t) !== null, capability: 'cash_count', run: (c) => splitCommandReply(c.actor, c.t) }),
@@ -1143,6 +1146,15 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       return helpTopicReply(actor, a);
     case 'VRES': return recordVideoResult(actor, a, b2);
     case 'STF': return answerStaffQuestion(actor, a);
+    case 'PHOTO': {   // "Make a flyer" under a photo that was sent on its own: ask for the name and price, using that photo
+      const photo = a === 'flyer' ? await recallPhoto(redis as never, actor.phone) : null;
+      if (!photo) return reply(actor.phone).text('Send the product photo again, with the word *flyer* in the caption, and I will make it.');
+      try {
+        const media = await downloadMedia(photo.mediaId);
+        await forgetPhoto(redis as never, actor.phone);
+        return await askNameAndPriceForPhoto(actor, media);
+      } catch { return reply(actor.phone).text('😓 I could not open that photo again. Please send it once more, with the word *flyer* in the caption.'); }
+    }
     case 'INQX': return removeInquiry(actor, a);
     case 'FWD': return forwardButton(actor, a, b2);
     case 'FBK': return feedbackButton(actor, a, b2);
@@ -1244,6 +1256,8 @@ async function runBrain(
     const spoken = voiceCommand(brain.transcript);
     if (spoken) { const ran = await onCommand(actor, spoken, session); if (ran) return ran; }
   }
+  // A photo that turned out to be a bank alert or a supplier receipt is never kept for "make a flyer with this".
+  if (input.image && !shouldKeepPhoto(brain)) await forgetPhoto(redis as never, actor.phone).catch(() => undefined);
   const source = input.audio ? 'whatsapp_voice' : input.image ? 'whatsapp_image'
     : /\b(credit|cr|acct|amt|ngn)\b.*\d/i.test(text ?? '') ? 'sms_forward' : 'whatsapp_text';
   void session;
@@ -1303,7 +1317,7 @@ async function runBrain(
     case 'UNDO_LAST': return undoAndRespond(actor, await latestUndoableBatch(actor.business.id, actor.user.id));
     case 'CORRECT_LAST': return reply(actor.phone).text(CORRECT_LAST_REPLY);
     case 'NOT_SUPPORTED': return notSupportedReply(actor.phone, brain.not_supported);
-    case 'ACKNOWLEDGE': return reply(actor.phone).text(ACKNOWLEDGE_REPLY);
+    case 'ACKNOWLEDGE': return input.image && !input.image.caption ? photoNextStepReply(actor.phone) : reply(actor.phone).text(ACKNOWLEDGE_REPLY);
     case 'VERIFY_BANK_ALERT': {
       if (!input.image) return reply(actor.phone).text('Send the transfer screenshot and I\'ll check it.');
       if (!(await consumeQuota(actor.business, 'ocr_scans_used_this_month'))) return quotaReply(actor, 'ocr_scans_used_this_month');
@@ -1356,6 +1370,7 @@ async function runBrain(
       return welcomeReply(actor);          // what Unbarmore does: a fixed answer, no model-written text (it used to invent places and promises)
     case 'OFF_TOPIC':
     default:
+      if (input.image && !input.image.caption) return photoNextStepReply(actor.phone);   // a photo with no words that is not a sale, alert or receipt: say what can be done with it
       return reply(actor.phone).text(
         brain.reply_text ?? 'I only help with your business: getting customers, getting paid and closing sales. 🙏',
       );
@@ -1556,6 +1571,8 @@ async function processImageBatch(phone: string, raw: string[], scope: string): P
     r = await askOrStartVideo(actor, images, quick.name, quick.price, quick.delivery ?? undefined, quick.voice);
   } else if (images.length === 1) {
     // One image is ambiguous: transfer screenshot, supplier receipt, or a single product photo. Let Gemini decide.
+    // With no words on it, keep it for a few minutes: "make flyer with this" often arrives as the NEXT message. (Dropped again if it turns out to be a bank alert or receipt.)
+    if (!caption && items[0]) await rememberPhoto(redis as never, phone, { mediaId: items[0].mediaId, mime: items[0].mime }).catch(() => undefined);
     r = await runBrain(actor, { image: { ...images[0]!, caption }, forwarded: !!items[0]?.forwarded }, await getSession(phone));
   } else {
     // Several images at once = product photos for a video.
