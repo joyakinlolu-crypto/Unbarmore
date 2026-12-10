@@ -20,10 +20,13 @@ export function amountsIn(line: string): Amount[] {
     const unit = (m[3] ?? '').toLowerCase();
     const grouped = /,/.test(m[2]!);
     const after = line.slice(m.index + m[0].length);
-    if (!unit && !m[1] && !grouped && raw.replace(/\.\d+$/, '').length < 3) continue;           // "3", "12": a count or a size, not money
+    const whole = raw.replace(/\.\d+$/, '');
+    if (!unit && !m[1] && !grouped && whole.length < 3) continue;                                  // "3", "12": a count or a size, not money
+    if (!unit && !m[1] && !grouped && whole.length >= 9) continue;                                 // a phone or account number, not money
     if (!unit && UNIT_AFTER.test(after)) continue;                                                // "500ml", "100 pieces"
     if (unit === 'k' || unit === 'thousand' || unit === 'grand') v *= 1_000; else if (unit === 'm' || unit === 'million') v *= 1_000_000;
     const before = line.slice(Math.max(0, m.index - 22), m.index);
+    if (!unit && !m[1] && !grouped && /^(?:19|20)\d\d$/.test(whole) && /(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*,?\s*$|[/.-]$/i.test(before)) continue;   // "12 March 2026"
     out.push({ value: Math.round(v), labelledCost: /\b(?:cost(?:s|ing)?|cp|bought(?:\s+at)?|buying(?:\s+price)?)\s*(?:price\s*)?(?:is|of|at|:|=|-|–)?\s*$/i.test(before) });
   }
   return out;
@@ -60,4 +63,40 @@ export function unreadLines(text: string, items: ListItem[]): UnreadLine[] {
     if (missing.length) out.push({ line, missing });
   }
   return out;
+}
+
+/**
+ * The same net for ANY list an AI turns into entries (sales and expenses, old debts, products): every amount the owner wrote is either in the entries or is named.
+ * Only for messages with two or more different amounts (a list); a one-amount message cannot lose a line without the owner seeing it is missing.
+ */
+export function unaccountedAmounts(text: string, accounted: Iterable<number | undefined | null>, minAmounts = 2): UnreadLine[] {
+  const all = new Set<number>();
+  for (const line of linesOf(text)) for (const a of amountsIn(line)) all.add(a.value);
+  if (all.size < minAmounts) return [];
+  const have = new Set<number>(); for (const v of accounted) if (v) have.add(Math.round(v));
+  const out: UnreadLine[] = [];
+  const seen = new Set<number>();
+  for (const line of linesOf(text)) {
+    const missing = [...new Set(amountsIn(line).map((x) => x.value))].filter((v) => !have.has(v) && !seen.has(v));
+    missing.forEach((v) => seen.add(v));
+    if (missing.length) out.push({ line, missing });
+  }
+  return out;
+}
+
+const PHONE = /(?:\+?234|0)[\s-]?[789][01]\d[\s-]?\d{3}[\s-]?\d{4}\b/g;
+const normPhone = (s: string) => { const d = s.replace(/\D/g, ''); return d.startsWith('234') ? d : d.startsWith('0') ? `234${d.slice(1)}` : d; };
+/** Phone numbers written in the message that none of the saved entries carries. */
+export function unaccountedPhones(text: string, phones: (string | null | undefined)[]): string[] {
+  const have = new Set(phones.filter(Boolean).map((p) => normPhone(p!)));
+  return [...new Set((text.match(PHONE) ?? []).map(normPhone))].filter((p) => !have.has(p));
+}
+
+const fmt = (n: number) => '₦' + n.toLocaleString('en-NG');
+/** The warning the owner sees on the card: which amounts (or numbers) were in the message but are not in the entries. Empty when nothing is missing. */
+export function coverageWarning(unread: UnreadLine[], what: string): string[] {
+  if (!unread.length) return [];
+  const amounts = [...new Set(unread.flatMap((u) => u.missing))];
+  const shown = amounts.slice(0, 4).map(fmt).join(', ') + (amounts.length > 4 ? ` and ${amounts.length - 4} more` : '');
+  return [`⚠️ *Check this:* ${shown} ${amounts.length === 1 ? 'was' : 'were'} in your message but ${amounts.length === 1 ? 'is' : 'are'} NOT in the ${what} below. If ${amounts.length === 1 ? 'it was' : 'they were'} meant to be saved, tap Cancel and send ${amounts.length === 1 ? 'it' : 'them'} again.`];
 }

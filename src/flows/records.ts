@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import { newToken, pendingKey, undoKey } from '../lib/pendingKeys.js';
 import { applyCatalogue, interruptedSaveReply, undoCatalogue, type CataloguePending } from './catalogueImport.js';
 import { track } from '../lib/catalogueStats.js';
-import { repairCosts, unreadLines } from '../lib/priceListCoverage.js';
+import { coverageWarning, repairCosts, unaccountedAmounts, unaccountedPhones, unreadLines } from '../lib/priceListCoverage.js';
+import { trackGuard } from '../lib/aiGuardStats.js';
 import { normalisePhone } from '../lib/waLink.js';
 import { db, upsertCustomer, upsertProduct, type Actor } from '../db/supabase.js';
 import { ngn } from '../lib/money.js';
@@ -55,7 +56,7 @@ export function cleanDebts(raw: { customer_name: string; amount_ngn: number; due
   return [...by.values()];
 }
 
-export async function proposeDebts(actor: Actor, kv: KV, raw: Parameters<typeof cleanDebts>[0]): Promise<Reply> {
+export async function proposeDebts(actor: Actor, kv: KV, raw: Parameters<typeof cleanDebts>[0], opts: { sourceText?: string } = {}): Promise<Reply> {
   if (!can(actor, 'record_debts')) return ownerOnlyReply(actor, 'record_debts');   // owner only: checked before anything is read or written
   const items = cleanDebts(raw);
   if (!items.length) return reply(actor.phone).text('I couldn\'t read the names and amounts. Send them like: _Femi owes me 14k, Kalu 28k_');
@@ -66,10 +67,13 @@ export async function proposeDebts(actor: Actor, kv: KV, raw: Parameters<typeof 
   const total = items.reduce((a, i) => a + i.amount, 0);
   const tk = token();
   await kv.set(key(actor.phone, tk), JSON.stringify({ kind: 'debts', businessId: actor.business.id, items } satisfies Pending), 'EX', PENDING_TTL_S);
+  const missing = opts.sourceText ? unaccountedAmounts(opts.sourceText, items.map((i) => i.amount)) : [];
+  if (opts.sourceText) await trackGuard(kv, 'RECORD_DEBTS', missing.length > 0, actor.business.id);
 
   return reply(actor.phone)
     .text(
       `📒 *Add these to who owes you?*`,
+      ...(missing.length ? [...coverageWarning(missing, 'list'), ''] : []),
       ...items.map((i, n) => {
         const had = existing.get(nameKey(i.name)) ?? 0;
         return `${n + 1}. ${i.name} — ${ngn(i.amount)}${i.due ? ` (to pay ${fmtDate(i.due)})` : ''}${had > 0 ? ` _(already owes ${ngn(had)})_` : ''}`;
@@ -104,6 +108,7 @@ export async function proposeProducts(actor: Actor, kv: KV, raw: Parameters<type
   // A list typed or spoken in one message: attach a cost the AI left out when the owner's own line makes it plain, and NAME every line with money that the card does not show.
   const matched = opts.sourceText ? repairCosts(opts.sourceText, items) : [];
   const unread = opts.sourceText ? unreadLines(opts.sourceText, items) : [];
+  if (opts.sourceText) await trackGuard(kv, 'SET_PRODUCTS', unread.length > 0, actor.business.id);
   if (!items.length) return reply(actor.phone).text('Tell me the item with a stock count or a price, e.g. _I have 50 lace, cost 15k, I sell 20k_.', 'No stock? If you sell a service, just say what you charge, e.g. _Braiding 15k_.');
   if (items.length > MAX_RECORD_LINES) return reply(actor.phone).text(`That's ${items.length} items. Please send ${MAX_RECORD_LINES} or fewer at a time.`);
 
@@ -160,7 +165,7 @@ export function cleanClients(raw: { name: string; phone?: string }[] | undefined
   return [...by.values()];
 }
 
-export async function proposeClients(actor: Actor, kv: KV, raw: Parameters<typeof cleanClients>[0]): Promise<Reply> {
+export async function proposeClients(actor: Actor, kv: KV, raw: Parameters<typeof cleanClients>[0], opts: { sourceText?: string } = {}): Promise<Reply> {
   if (!can(actor, 'record_clients')) return ownerOnlyReply(actor, 'record_clients');   // owner only: checked before anything is read or written
   const items = cleanClients(raw);
   if (!items.length) return reply(actor.phone).text('Send me the names, with phone numbers if you have them, like: _add my customers: Femi 08031234567, Kalu 08051234567_');
@@ -170,9 +175,12 @@ export async function proposeClients(actor: Actor, kv: KV, raw: Parameters<typeo
   const tk = token();
   await kv.set(key(actor.phone, tk), JSON.stringify({ kind: 'clients', businessId: actor.business.id, items } satisfies Pending), 'EX', PENDING_TTL_S);
   const fresh = items.filter((i) => !have.has(nameKey(i.name))).length;
+  const lostPhones = opts.sourceText ? unaccountedPhones(opts.sourceText, items.map((i) => i.phone)) : [];
+  if (opts.sourceText) await trackGuard(kv, 'RECORD_CLIENTS', lostPhones.length > 0, actor.business.id);
   return reply(actor.phone)
     .text(
       '👥 *Add to your customer list?*',
+      ...(lostPhones.length ? [`⚠️ *Check this:* ${lostPhones.length} phone number${lostPhones.length === 1 ? ' was' : 's were'} in your message but ${lostPhones.length === 1 ? 'is' : 'are'} NOT saved below (${lostPhones.slice(0, 3).map((p) => `0${p.slice(3)}`).join(', ')}${lostPhones.length > 3 ? '…' : ''}). Tap Cancel and send ${lostPhones.length === 1 ? 'it' : 'them'} again with a name.`, ''] : []),
       ...items.map((i, n) => `${n + 1}. ${i.name}${i.phone ? ` — ${i.phone}` : ''}${have.has(nameKey(i.name)) ? ' _(already on your list)_' : ''}`),
       '',
       `${fresh} new · ${items.length - fresh} already saved. This doesn't change any money figures.`,
