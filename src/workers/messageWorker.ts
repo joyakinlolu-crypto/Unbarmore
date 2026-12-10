@@ -1356,7 +1356,7 @@ async function runBrain(
     case 'CREATE_QUOTE': return brain.quote ? createQuote(actor, brain.quote) : reply(actor.phone).text('Tell me the customer, the items and prices, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k, valid 3 days_');
     case 'RECORD_INQUIRY': return recordInquiry(actor, brain.inquiry ?? {}, input.audio ? 'voice' : 'text', { snippet: brain.inquiry?.customer_message ?? null });
     case 'RECORD_DEBTS': return proposeDebts(actor, redis, brain.debts);
-    case 'SET_PRODUCTS': return proposeProducts(actor, redis, brain.products);
+    case 'SET_PRODUCTS': return proposeProducts(actor, redis, brain.products, { sourceText: text ?? brain.transcript ?? '' });
     case 'UPDATE_CUSTOMER': return saveCustomerPhone(actor, brain.customer_update?.name ?? '', brain.customer_update?.phone ?? '');
     case 'RECORD_CLIENTS': return proposeClients(actor, redis, brain.clients);
     case 'CUSTOMER_OUTREACH': return customerMessagesReply(actor, brain.outreach ?? 'winback');
