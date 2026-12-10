@@ -94,6 +94,7 @@ import { closeShopReply } from '../flows/close.js';
 import { AWAIT_LIST_KEY, AWAIT_LIST_TTL_S, importPhotoReply, listPhotoAskReply } from '../flows/importPhoto.js';
 import { isListPhotoCaption } from '../lib/listPhoto.js';
 import { catalogueEditReply, catalogueStatsReply } from '../flows/catalogueImport.js';
+import { formatGuardStats, readGuardStats, trackGuard } from '../lib/aiGuardStats.js';
 import { askPartAmount, billAmountReply, doneBill, linkExpense, payBill, payBillByName, skipBill, unlinkExpense } from '../flows/billPayments.js';
 import { billsHelpReply, cancelBill, confirmBill, editBill, myBillsReply, proposeBill, proposeStopBill, setBillPaused } from '../flows/bills.js';
 import { AWAIT_LOGO_KEY, AWAIT_LOGO_TTL_S, logoAskReply, saveLogo, useNameAsLogo } from '../flows/branding.js';
@@ -248,6 +249,7 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     if (missed) await sendReplySafely(missed, phone);
   }
   if (msg.type === 'text' && isAdmin(phone) && /^catalogue\s+stats$/i.test(msg.text?.body?.trim() ?? '')) return catalogueStatsReply(phone, redis);
+  if (msg.type === 'text' && isAdmin(phone) && /^(?:guard|safety)\s+stats$/i.test(msg.text?.body?.trim() ?? '')) return reply(phone).text(formatGuardStats(await readGuardStats(redis)));
   if (msg.type === 'text' && isAdmin(phone)) {
     const alertCmd = await adminAlertCommand(phone, msg.text?.body ?? ''); // ALERTS · TEST ALERT
     if (alertCmd) return alertCmd;
@@ -1345,6 +1347,8 @@ async function runBrain(
         dateDoubt: !said && !input.carried && !actor.isStaff ? dateHint(`${text ?? ''} ${brain.transcript ?? ''}`) ?? undefined : undefined,
         clarification: brain.clarification_needed,
         prefix: brain.transcript ? `🎙️ _"${brain.transcript.slice(0, 200)}"_\n` : undefined,
+        sourceText: `${text ?? ''}\n${brain.transcript ?? ''}`,                 // every amount the owner said must be in an entry or named on the card
+        onCoverage: (warned) => { void trackGuard(redis, 'LOG_TRANSACTION', warned, actor.business.id); },
       });
     }
     case 'SAVE_LOGO': {
@@ -1355,10 +1359,10 @@ async function runBrain(
     }
     case 'CREATE_QUOTE': return brain.quote ? createQuote(actor, brain.quote) : reply(actor.phone).text('Tell me the customer, the items and prices, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k, valid 3 days_');
     case 'RECORD_INQUIRY': return recordInquiry(actor, brain.inquiry ?? {}, input.audio ? 'voice' : 'text', { snippet: brain.inquiry?.customer_message ?? null });
-    case 'RECORD_DEBTS': return proposeDebts(actor, redis, brain.debts);
+    case 'RECORD_DEBTS': return proposeDebts(actor, redis, brain.debts, { sourceText: `${text ?? ''}\n${brain.transcript ?? ''}` });
     case 'SET_PRODUCTS': return proposeProducts(actor, redis, brain.products, { sourceText: text ?? brain.transcript ?? '' });
     case 'UPDATE_CUSTOMER': return saveCustomerPhone(actor, brain.customer_update?.name ?? '', brain.customer_update?.phone ?? '');
-    case 'RECORD_CLIENTS': return proposeClients(actor, redis, brain.clients);
+    case 'RECORD_CLIENTS': return proposeClients(actor, redis, brain.clients, { sourceText: text ?? brain.transcript ?? '' });
     case 'CUSTOMER_OUTREACH': return customerMessagesReply(actor, brain.outreach ?? 'winback');
     case 'CHASE_DEBTS': return chaseDebtsReply(actor);
     case 'UNDO_LAST': return undoAndRespond(actor, await latestUndoableBatch(actor.business.id, actor.user.id));

@@ -436,3 +436,9 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - Now, for a list typed or spoken in one message: a cost the AI left out is attached when the owner's own line makes it unambiguous (exactly one item sells at that price and has no cost); every line with money in it that the card does not show is named under "I did NOT read N of your lines. Nothing from them is saved", with a one-line example of how to send them. The AI's instructions also now say to return every line with price AND cost and to make a carton its own product.
 - No database change. Photo and Excel imports are unchanged. Rollback: revert the merge commit.
 - Not fixed here: the typed path still has no side-by-side old/new price review like the photo import, and cartons are not a unit (a carton is its own product).
+
+## One rule for every AI-read message: nothing dropped silently (feat/no-silent-drops)
+- The typed-price-list safety net now covers sales and expenses (text and voice), old debts and customer lists: every amount or phone number the owner wrote must be in the entries, or the card names it ("⚠️ Check this: ₦200,000 was in your message but is NOT in the entries below. … tap Cancel and send it again"). Phone numbers, years beside a month, dates and counts/sizes are never mistaken for money.
+- `src/lib/aiGuards.ts` + a test make every AI intent declare how it avoids silent loss; a new intent with no entry fails the test. Each guarded intent has a drill test. Design and rule: `docs/AI_GUARDS.md`.
+- Admin: send `GUARD STATS` for counts (per kind: lists checked, lists warned; no message content).
+- No database change. Rollback: revert the merge commit.

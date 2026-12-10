@@ -1,3 +1,4 @@
+import { coverageWarning, unaccountedAmounts } from '../lib/priceListCoverage.js';
 import { winInquiriesFor } from './inquiry.js';
 import { freeWallText, type WallFacts } from '../lib/walls.js';
 import { realBuyerName } from '../lib/placeholderName.js';
@@ -101,7 +102,7 @@ export function canTouchBatch(actor: Pick<Actor, 'business' | 'user' | 'isStaff'
 }
 
 export async function proposeBatch(
-  actor: Actor, source: SourceChannel, drafts: TxnDraft[], opts: { clarification?: string; prefix?: string; occurredAt?: string; datedBy?: 'sent' | 'said' | 'kept'; dateDoubt?: string } = {},
+  actor: Actor, source: SourceChannel, drafts: TxnDraft[], opts: { clarification?: string; prefix?: string; occurredAt?: string; datedBy?: 'sent' | 'said' | 'kept'; dateDoubt?: string; /** what the owner wrote or said, so any amount that did not become an entry is named */ sourceText?: string; onCoverage?: (warned: boolean) => void } = {},
 ): Promise<Reply> {
   const r = reply(actor.phone);
   // Pre-check only (no charge yet): don't walk a user through Confirm just to block them at the end.
@@ -113,7 +114,10 @@ export async function proposeBatch(
   if (countsTowardTxQuota(source) && cap >= 0 && actor.business.tx_logged_this_month >= cap) return quotaReply(actor, 'tx_logged_this_month', await wallFacts(actor));
 
   const { batchId, rows: pendingRows } = await createPendingBatch(actor, source, drafts, opts.occurredAt);
-  r.text(opts.prefix, drafts.length > 1 ? `I got ${drafts.length} entries:` : 'I got:', ...drafts.map(draftLine));
+  // Safety net: every amount in the owner's message must be in an entry or named here (never dropped silently).
+  const missing = opts.sourceText ? unaccountedAmounts(opts.sourceText, drafts.flatMap((d) => [d.total_amount_ngn, d.amount_paid_ngn, d.unit_price_ngn, d.total_amount_ngn - d.amount_paid_ngn])) : [];
+  if (opts.sourceText) opts.onCoverage?.(missing.length > 0);
+  r.text(opts.prefix, drafts.length > 1 ? `I got ${drafts.length} entries:` : 'I got:', ...drafts.map(draftLine), ...(missing.length ? ['', ...coverageWarning(missing, 'entries')] : []));
   if (opts.occurredAt) r.text(opts.datedBy === 'said' ? `📅 Dated *${dayLabel(opts.occurredAt)}*, as you said.` : opts.datedBy === 'kept' ? `📅 Dated *${dayLabel(opts.occurredAt)}*, same as before.` : `🕒 Dated *${watDayLabel(opts.occurredAt)}*, when you sent it.`);
   const price = await priceWarning(actor.business.id, drafts).catch(() => null);   // a sale priced far from what the item usually sells for
   if (price) r.text('', price);
