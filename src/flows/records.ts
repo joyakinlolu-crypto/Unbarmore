@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { newToken, pendingKey, undoKey } from '../lib/pendingKeys.js';
 import { applyCatalogue, interruptedSaveReply, undoCatalogue, type CataloguePending } from './catalogueImport.js';
 import { track } from '../lib/catalogueStats.js';
+import { repairCosts, unreadLines } from '../lib/priceListCoverage.js';
 import { normalisePhone } from '../lib/waLink.js';
 import { db, upsertCustomer, upsertProduct, type Actor } from '../db/supabase.js';
 import { ngn } from '../lib/money.js';
@@ -97,9 +98,12 @@ export function cleanProducts(raw: { name: string; quantity?: number; cost_price
   return [...by.values()];
 }
 
-export async function proposeProducts(actor: Actor, kv: KV, raw: Parameters<typeof cleanProducts>[0]): Promise<Reply> {
+export async function proposeProducts(actor: Actor, kv: KV, raw: Parameters<typeof cleanProducts>[0], opts: { sourceText?: string } = {}): Promise<Reply> {
   if (!can(actor, 'set_products')) return ownerOnlyReply(actor, 'set_products');   // owner only: checked before anything is read or written
   const items = cleanProducts(raw);
+  // A list typed or spoken in one message: attach a cost the AI left out when the owner's own line makes it plain, and NAME every line with money that the card does not show.
+  const matched = opts.sourceText ? repairCosts(opts.sourceText, items) : [];
+  const unread = opts.sourceText ? unreadLines(opts.sourceText, items) : [];
   if (!items.length) return reply(actor.phone).text('Tell me the item with a stock count or a price, e.g. _I have 50 lace, cost 15k, I sell 20k_.', 'No stock? If you sell a service, just say what you charge, e.g. _Braiding 15k_.');
   if (items.length > MAX_RECORD_LINES) return reply(actor.phone).text(`That's ${items.length} items. Please send ${MAX_RECORD_LINES} or fewer at a time.`);
 
@@ -113,9 +117,15 @@ export async function proposeProducts(actor: Actor, kv: KV, raw: Parameters<type
     const f = (v: number) => (money ? ngn(v) : String(v));
     return was !== undefined && was !== now && (was > 0 || money === false) ? `${label} ${f(was)} → ${f(now)}` : `${label} ${f(now)}`;
   };
+  const cut = (t: string) => (t.length > 58 ? t.slice(0, 57) + '…' : t);
+  const coverage = [
+    ...(matched.length ? [`✅ I matched ${matched.length} cost${matched.length === 1 ? '' : 's'} from your lines.`] : []),
+    ...(unread.length ? [`⚠️ *I did NOT read ${unread.length} of your lines.* Nothing from them is saved:`, ...unread.slice(0, 3).map((u) => `• ${cut(u.line)}`), ...(unread.length > 3 ? [`• …and ${unread.length - 3} more`] : []), 'Send them again, one product per line, like _Palm oil 3 litre carton: sell 40k, cost 29k_.'] : []),
+  ];
   return reply(actor.phone)
     .text(
       '📦 *Update your products?*',
+      ...(coverage.length ? [...coverage, ''] : []),
       ...items.map((i, n) => {
         const o = old.get(nameKey(i.name));
         const parts = [change('stock', o ? Math.max(0, Number(o.stock_qty)) : undefined, i.quantity, false), change('cost', o ? Number(o.cost_price_ngn) : undefined, i.cost, true), change('price', o ? Number(o.selling_price_ngn) : undefined, i.price, true)].filter(Boolean);

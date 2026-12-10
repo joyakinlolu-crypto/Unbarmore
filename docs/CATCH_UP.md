@@ -430,3 +430,9 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - Morning reminders after the 7 AM note (each stage once per period; yearly 60/30/7/0 days, half-yearly 30/7/0, quarterly 14/3/0, monthly 3/0, weekly 1/0; late: daily a week then weekly, stop after 28 days) with buttons Paid / Part paid / Not this time. Paid and `BILL PAID` record ONE ordinary expense through the existing ledger path (same allowance, Undo, Sheets sync, staff rules) linked to the bill's period; Part paid records only what was paid and keeps the balance; an expense already recorded can be counted instead ("That was it"), creating no new expense.
 - Profit note ("Profit may look higher than it is: … not recorded as paid") under a period's profit, only when a bill fell due inside that period; never changes a number.
 - Needs migrations 039 and 040 (040 adds one nullable column to `transactions`). NOT applied until you say "Run 039" / "Run 040". Runbook: `docs/MY_BILLS_RELEASE.md`. Design: `docs/MY_BILLS.md`.
+
+## Typed price lists: nothing dropped silently (fix/typed-price-list-coverage)
+- Seen on a real phone: a typed list with costs and carton prices came back as three prices only, no costs, no carton lines, and no warning.
+- Now, for a list typed or spoken in one message: a cost the AI left out is attached when the owner's own line makes it unambiguous (exactly one item sells at that price and has no cost); every line with money in it that the card does not show is named under "I did NOT read N of your lines. Nothing from them is saved", with a one-line example of how to send them. The AI's instructions also now say to return every line with price AND cost and to make a carton its own product.
+- No database change. Photo and Excel imports are unchanged. Rollback: revert the merge commit.
+- Not fixed here: the typed path still has no side-by-side old/new price review like the photo import, and cartons are not a unit (a carton is its own product).
