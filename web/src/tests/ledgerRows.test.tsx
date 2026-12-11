@@ -23,6 +23,7 @@ describe('Money rows', () => {
     expect(html).toContain('/api/receipt/t1');
     expect(html).toContain('Get payment reminders');
     expect(html).toContain('Something wrong? Tell me');
+    expect(html.match(/Remove this entry/g)).toHaveLength(2);                              // every record can be removed (two taps, with a question first)
     // the expense row has no debt and no receipt, so those actions are absent for it
     expect(html.match(/Get payment reminders/g)).toHaveLength(1);
     expect(html.match(/\/api\/receipt\//g)).toHaveLength(1);

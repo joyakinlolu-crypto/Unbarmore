@@ -1,3 +1,5 @@
+import PaidFeaturesCard from '@/components/PaidFeaturesCard';
+import PaidLock from '@/components/PaidLock';
 import { Gift, Share2 } from 'lucide-react';
 import DevicesCard from '@/components/DevicesCard';
 import InstallCard from '@/components/InstallCard';
@@ -36,7 +38,7 @@ export default async function Settings() {
   return (
     <main className="space-y-4 p-3">
       <section className={card}><h2 className="mb-4 font-semibold">Business profile</h2>
-        <ProfileForm name={b.name} rc={b.rc_number ?? ''} theme={b.studio_theme} themesLocked={b.subscription_tier === 'free_limited'} />
+        <ProfileForm name={b.name} rc={b.rc_number ?? ''} theme={b.studio_theme} themesLocked={b.subscription_tier === 'free_limited'} bot={bot} />
         <p className="mt-3 text-xs text-slate-500">{b.logo_url && b.logo_url !== 'none' ? '✅ Your logo is on your receipts and statements.' : 'Receipts show your business name as your logo.'} To add or change your logo, type <b>LOGO</b> on WhatsApp and send the picture.</p>
       </section>
 
@@ -78,6 +80,8 @@ export default async function Settings() {
         )}
       </section>
 
+      {!paid && <PaidFeaturesCard bot={bot} onTrial={b.subscription_tier === 'trial'} />}
+
       <section className={card}>
         <h2 className="mb-1 font-semibold">Subscription</h2>
         <p className="text-sm text-slate-500"><b className="text-ink">{PLAN_NAME[b.subscription_tier]}</b>{paid ? ` · ${b.billing_cycle === 'annual' ? 'yearly' : 'monthly'} · renews/ends ${expires}` : b.subscription_tier === 'trial' ? ` · ends ${expires}` : ''}</p>
@@ -89,11 +93,11 @@ export default async function Settings() {
       </section>
 
       <section className={card}>
-        <h2 className="mb-1 font-semibold">Google Sheets live sync</h2>
+        <h2 className="mb-2 font-semibold">Google Sheets live sync</h2>
         {b.subscription_tier === 'growth_15k'
           ? b.google_sheet_id ? <p className="text-sm text-profit">Connected ✅ Every confirmed record is added to your sheet.</p>
             : <p className="text-sm text-slate-500">Not connected. Send <b>SHEET</b> on WhatsApp and follow the 3 steps.</p>
-          : <p className="text-sm text-slate-500">Available on the Growth plan.</p>}
+          : <PaidLock title="Your own live spreadsheet" plan="Growth" bot={bot}>Every confirmed entry is added to your Google Sheet as it happens, so your accountant always has the latest.</PaidLock>}
       </section>
 
       <section className={card}>

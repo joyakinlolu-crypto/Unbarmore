@@ -4,6 +4,7 @@ import { requireSession } from '@/lib/auth';
 import { ngn, waLink, waNumber, watDate } from '@/lib/format';
 import { db } from '@/lib/supabase';
 import { botNumber } from '@/lib/whatsapp';
+import RemoveEntry from '@/components/RemoveEntry';
 import { asFilter, countOf, customerRows, pick, type CustomerFilter } from '@/lib/customers';
 import { marginPct, sortStock, stockState, stockSummary, type StockRow } from '@/lib/stock';
 
@@ -114,6 +115,7 @@ async function Transactions(bid: string, o: { q: string; type: string | null; pa
                         <a href={waLink(botNumber(), 'CHASE')} target="_blank" rel="noopener" className="inline-flex items-center rounded-full bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white">Get payment reminders</a>
                       )}
                       <a href={waLink(botNumber(), `Fix this record: ${r.description} on ${watDate(r.transaction_date)}`)} target="_blank" rel="noopener" className="inline-flex items-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">Something wrong? Tell me</a>
+                      <RemoveEntry id={r.id} amount={ngn(Number(r.total_amount_ngn))} />
                     </div>
                   </div>
                 </details>

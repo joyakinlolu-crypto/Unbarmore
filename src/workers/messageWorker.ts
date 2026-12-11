@@ -95,6 +95,7 @@ import { AWAIT_LIST_KEY, AWAIT_LIST_TTL_S, importPhotoReply, listPhotoAskReply }
 import { isListPhotoCaption } from '../lib/listPhoto.js';
 import { catalogueEditReply, catalogueStatsReply } from '../flows/catalogueImport.js';
 import { formatGuardStats, readGuardStats, trackGuard } from '../lib/aiGuardStats.js';
+import { confirmVoid, fixRecordReply, keepEntryReply, proposeVoid, removeEntryReply } from '../flows/voidEntry.js';
 import { askPartAmount, billAmountReply, doneBill, linkExpense, payBill, payBillByName, skipBill, unlinkExpense } from '../flows/billPayments.js';
 import { billsHelpReply, cancelBill, confirmBill, editBill, myBillsReply, proposeBill, proposeStopBill, setBillPaused } from '../flows/bills.js';
 import { AWAIT_LOGO_KEY, AWAIT_LOGO_TTL_S, logoAskReply, saveLogo, useNameAsLogo } from '../flows/branding.js';
@@ -897,6 +898,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'bill-paid', match: (c) => c.t.match(/^bill\s+paid\s+(.+)$/is), capability: 'record_expense', run: (c, m) => payBillByName(c.actor, m![1]!) }),
   defineRoute({ id: 'bill-done', match: (c) => c.t.match(/^bill\s+done\s+(.+)$/is), capability: 'manage_bills', run: (c, m) => doneBill(c.actor, m![1]!) }),
   defineRoute({ id: 'bill-skip', match: (c) => c.t.match(/^bill\s+skip\s+(.+)$/is), capability: 'manage_bills', run: (c, m) => skipBill(c.actor, { name: m![1]! }) }),
+  // REMOVE ENTRY: take an OLDER saved entry out of the books (UNDO only works for 5 minutes). Owner only; shows what will change first.
+  defineRoute({ id: 'remove-entry', match: (c) => c.t.match(/^(?:remove|delete|void)\s+(?:an?\s+|the\s+|that\s+|my\s+)?(?:old\s+|wrong\s+|duplicate\s+|earlier\s+|double\s+)?(?:entry|entries|record|records|sale|sales|transaction|transactions)(?:\s+(.+))?$/is), capability: 'void_entries', run: (c, m) => removeEntryReply(c.actor, m?.[1] ?? '') }),
+  defineRoute({ id: 'fix-record', match: (c) => c.t.match(/^fix this record:\s*(.+)$/is), capability: 'void_entries', run: (c, m) => fixRecordReply(c.actor, m![1]!) }),
   defineRoute({ id: 'logo', match: (c) => c.upper === 'LOGO', capability: 'business_settings', run: async (c) => {
     await redis.set(AWAIT_LOGO_KEY(c.actor.phone), '-', 'EX', AWAIT_LOGO_TTL_S);
     return logoAskReply(c.actor.phone);
@@ -1159,6 +1163,9 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'ACTOK': return confirmAction(actor, redis, a!);
     case 'ACTNO': return cancelAction(actor, redis, a!);
     case 'ACTUNDO': return undoAction(actor, redis, a!);
+    case 'VOIDPICK': return proposeVoid(actor, a ?? '');
+    case 'VOIDYES': return confirmVoid(actor, a ?? '');
+    case 'VOIDNO': return keepEntryReply(actor);
     case 'BILLOK': return confirmBill(actor, redis, a!);
     case 'BILLNO': return cancelBill(actor, redis, a!);
     case 'BILLPAY': return payBill(actor, a ?? '', b2 ?? null, null);
