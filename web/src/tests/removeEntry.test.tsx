@@ -45,9 +45,10 @@ describe('removing an older entry from the app', () => {
 });
 
 describe('the video theme setting on the free plan', () => {
-  it('shows a clear lock note instead of dead radio buttons, keeps the current theme, and says how to unlock', () => {
-    const html = renderToStaticMarkup(<ProfileForm name="Acenook" rc="" theme="clean_minimalist" themesLocked />);
-    expect(html).toContain('🔒'); expect(html).toContain('Clean minimalist'); expect(html).toMatch(/Starter and Growth/); expect(html).toContain('PLANS');
+  it('shows a clear lock instead of dead radio buttons: the current theme, which plans unlock the rest, and a button that opens the plans', () => {
+    const html = renderToStaticMarkup(<ProfileForm name="Acenook" rc="" theme="clean_minimalist" themesLocked bot="2348000000000" />);
+    expect(html).toContain('lucide-lock'); expect(html).toContain('Clean minimalist'); expect(html).toContain('Starter and Growth'); expect(html).toMatch(/Luxury boutique.*Outdoor lifestyle/);
+    expect(html).toContain('href="https://wa.me/2348000000000?text=PLANS"'); expect(html).toContain('Unlock on WhatsApp');
     expect(html).not.toContain('type="radio"'); expect(html).toMatch(/<input type="hidden" name="theme" value="clean_minimalist"/);
   });
   it('on a paid plan the three themes are real, selectable options', () => {

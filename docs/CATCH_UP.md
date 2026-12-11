@@ -447,3 +447,7 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - `REMOVE ENTRY` in WhatsApp and **Remove this entry** in the app take a saved entry (a duplicate, a wrong amount) out of the books for up to 90 days, after showing exactly what will change. Owner only. Needs migration 041 (`void_batch` and three columns on `transactions`); NOT applied until you say "Run 041". Without it the buttons answer "could not remove it just now, nothing was changed". Full design: `docs/REMOVE_ENTRIES.md`.
 - Settings: on the free plan the video theme is now a clear lock note ("Choosing a different look is on Starter and Growth. Send PLANS on WhatsApp") instead of greyed radio buttons that look broken.
 - Rollback: revert the merge commit.
+
+## Locked features say so and sell (feat/paid-feature-locks, on top of feat/remove-old-entries)
+- Free-plan shops see locks instead of dead controls: the video theme and Google Sheets each show a lock card naming the plan and a button to the plans in WhatsApp; Settings also shows "What a paid plan unlocks" (hidden once paid). A bot-side test checks every line against the real plan limits so the list cannot overpromise. Details: `docs/PAID_LOCKS.md`.
+- No database change, no plan or price change. Rollback: revert the merge commit.

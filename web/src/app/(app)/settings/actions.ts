@@ -17,7 +17,7 @@ export async function saveProfile(_prev: SaveResult | null, form: FormData): Pro
   if (name.length < 2 || name.length > 80) return { ok: false, message: 'Business name must be 2–80 characters.' };
   if (rc && !/^\d{4,8}$/.test(rc)) return { ok: false, message: 'RC number should be 4–8 digits.' };
   if (!THEMES.includes(theme)) return { ok: false, message: 'Pick a valid studio theme.' };
-  if (theme !== b.studio_theme && b.subscription_tier === 'free_limited') return { ok: false, message: 'Studio themes are on paid plans.' };
+  if (theme !== b.studio_theme && b.subscription_tier === 'free_limited') return { ok: false, message: 'Choosing a video theme is on Starter and Growth. Send PLANS on WhatsApp to unlock it.' };
 
   const { error } = await db.from('businesses').update({ name, rc_number: rc || null, studio_theme: theme, updated_at: new Date().toISOString() }).eq('id', b.id);
   if (error) return { ok: false, message: 'Could not save. Try again.' };
