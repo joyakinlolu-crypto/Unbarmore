@@ -41,6 +41,7 @@ export const ALL_CAPABILITIES = [
   // allowed to staff only while the owner switch is on
   'record_expense', 'record_restock',
   // owner only: absent from STAFF_ALLOWED, so refused to staff
+  'void_entries',  // taking an OLDER saved entry out of the books (REMOVE ENTRY): the owner's decision, never staff
   'manage_bills',  // MY BILLS: setting up, changing, pausing and stopping recurring bills is the owner's decision (the template only; recording a payment follows the expense permission)
   'record_inquiry',  // price inquiries are the owner's own pipeline (names and phone numbers of prospects)
   'export_records',  // the owner's whole record as a file: customer phone numbers, costs and profit, so the owner only
@@ -99,7 +100,7 @@ export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { tra
 const BUTTON_CAPABILITY: Record<string, Capability> = {
   TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXP: 'record_sale', TXB: 'record_sale', TXA: 'record_sale', TXD: 'backdate_entries', TXU: 'undo_own_entry', RCPT: 'make_receipt',
   QRY: 'view_business_totals', HELP: 'use_help', MSK: 'use_help', LOGHOW: 'use_help', VRES: 'make_video', VFIX: 'make_video', VREAL: 'make_video', STF: 'view_subscription', PHOTO: 'make_flyer', INQX: 'record_inquiry', FWD: 'record_inquiry', FBK: 'view_subscription', BTN_DEADSTOCK_PROMO: 'make_video',
-  ACTOK: 'confirm_record_action', ACTNO: 'confirm_record_action', ACTUNDO: 'confirm_record_action', BILLOK: 'manage_bills', BILLNO: 'manage_bills', BILLSKIP: 'manage_bills', BILLLINK: 'manage_bills', BILLUNLINK: 'manage_bills', BILLPAY: 'record_expense', BILLPART: 'record_expense',
+  ACTOK: 'confirm_record_action', ACTNO: 'confirm_record_action', ACTUNDO: 'confirm_record_action', VOIDPICK: 'void_entries', VOIDYES: 'void_entries', VOIDNO: 'void_entries', BILLOK: 'manage_bills', BILLNO: 'manage_bills', BILLSKIP: 'manage_bills', BILLLINK: 'manage_bills', BILLUNLINK: 'manage_bills', BILLPAY: 'record_expense', BILLPART: 'record_expense',
   LOGO: 'business_settings', LOGOC: 'business_settings', THEME: 'business_settings', ONB_SKIP: 'business_settings', ONB_NSKIP: 'business_settings', ONB_ASKIP: 'business_settings', ONB_KIND: 'business_settings', ONB_SRC: 'business_settings', REFY: 'business_settings',
   PAIN_OWE: 'business_settings', PAIN_STOCK: 'business_settings', PAIN_FOLLOW: 'business_settings', PAIN_PROFIT: 'business_settings', PAIN_START: 'business_settings',
   QPAID: 'invoice_mark_paid', QPM: 'invoice_mark_paid', QEXT: 'invoice_extend', QCAN: 'invoice_cancel',

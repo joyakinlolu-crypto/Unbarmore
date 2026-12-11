@@ -349,7 +349,7 @@ export async function acceptMarginShield(actor: Actor, productId: string, newPri
 
 export async function undoAndRespond(actor: Actor, batchId: string | null): Promise<Reply> {
   const r = reply(actor.phone);
-  const none = r.text('Nothing to undo — UNDO works within 5 minutes of saving.');
+  const none = r.text('Nothing to undo — UNDO works within 5 minutes of saving.', 'An older entry? Send *REMOVE ENTRY* and pick it.');
   if (!batchId) return none;
   const rows = await getBatchRows(batchId);
   if (!canTouchBatch(actor, rows)) return none;        // another shop's entry, or (for staff) an entry somebody else logged
