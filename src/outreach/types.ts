@@ -11,6 +11,7 @@ export interface Lead {
   source_platform: 'google_maps' | 'instagram';
   source_ref: string | null;
   last_active_signal: string | null;
+  search_query?: string | null;
   is_whatsapp_valid: boolean | null;
   sequence_step: number;
   status: LeadStatus;
@@ -38,4 +39,4 @@ export interface RawLead {
   source_ref: string | null;
   last_active_signal: string | null;
 }
-export type NewLead = Omit<RawLead, 'raw_phone'> & { phone_e164: string; code: string };
+export type NewLead = Omit<RawLead, 'raw_phone'> & { phone_e164: string; code: string; search_query?: string | null };

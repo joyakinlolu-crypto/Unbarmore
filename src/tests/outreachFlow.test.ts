@@ -13,7 +13,7 @@ import { buildDrop } from '../outreach/queue.js';
 import { dueMorning, parseOperatorCommand, runOperatorCommand } from '../outreach/commands.js';
 import { supabaseRepo } from '../outreach/repo.js';
 import { registerOutreachRoutes } from '../outreach/routes.js';
-import { maybeOperatorCommand, outreachDropJob } from '../outreach/jobs.js';
+import { describeSearch, maybeOperatorCommand, outreachDropJob } from '../outreach/jobs.js';
 import { markLeadConverted } from '../outreach/convert.js';
 import { renderMessage } from '../outreach/scripts.js';
 import type { Lead, RawLead } from '../outreach/types.js';
@@ -76,10 +76,27 @@ describe('the scheduled search and the $5 monthly cap', () => {
     expect(run.mock.calls[0]![0].input).toMatchObject({ searchStringsArray: ['pharmacies in Ibadan'], maxCrawledPlacesPerSearch: 40, countryCode: 'ng' });
     expect(mem.tables.outreach_runs![0]).toMatchObject({ query: 'pharmacies in Ibadan', usd: 0.123, leads_added: 5, status: 'SUCCEEDED' });
   });
-  it('the searches take turns, one a morning', async () => {
-    const seen: string[] = [];
-    for (const day of ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13']) { const r = await runIngest({ cfg: CFG(), repo, now: new Date(`${day}T04:30:00Z`), run: okRun(0.05, 0) }); seen.push(r.query!); }
-    expect(seen).toEqual(['pharmacies in Ibadan', 'boutiques in Lekki', 'salons in Ikeja', 'pharmacies in Ibadan']);
+  it('the searches take turns, one a morning, and once all have run NOTHING more is bought until they have rested 60 days', async () => {
+    const run = okRun(0.05, 0); const seen: string[] = [];
+    for (const day of ['2026-12-10', '2026-12-11', '2026-12-12']) { const r = await runIngest({ cfg: CFG(), repo, now: new Date(`${day}T04:30:00Z`), run }); seen.push(r.query!); }
+    expect(seen).toEqual(['pharmacies in Ibadan', 'boutiques in Lekki', 'salons in Ikeja']);
+    const again = await runIngest({ cfg: CFG(), repo, now: new Date('2026-12-13T04:30:00Z'), run });
+    expect(again).toMatchObject({ ran: false }); expect(again.reason).toMatch(/every search was run in the last 60 days.*Add new searches/); expect(run).toHaveBeenCalledTimes(3);
+    expect((await runIngest({ cfg: CFG(), repo, now: new Date('2027-02-20T04:30:00Z'), run })).query).toBe('pharmacies in Ibadan');
+  });
+  it('every lead remembers the search that found it', async () => {
+    await runIngest({ cfg: CFG(), repo, now: NOW, run: okRun(0.1, 3) });
+    expect(leads().map((l) => (l as Lead & { search_query: string }).search_query)).toEqual(['pharmacies in Ibadan', 'pharmacies in Ibadan', 'pharmacies in Ibadan']);
+  });
+  it('a search that failed is tried again the next time (it did not use up its turn)', async () => {
+    await runIngest({ cfg: CFG({ targets: ['one search'] }), repo, now: NOW, run: vi.fn(async () => { throw new Error('apify start failed: 401'); }) });
+    const r = await runIngest({ cfg: CFG({ targets: ['one search'] }), repo, now: new Date(NOW.getTime() + 3_600_000), run: okRun(0.1, 2) });
+    expect(r).toMatchObject({ ran: true, query: 'one search', added: 2 });
+  });
+  it('two searches are never started at once (a manual one while the morning one is running)', async () => {
+    mem.tables.outreach_runs = [{ id: 'busy', query: 'x', status: 'started', usd: 0, started_at: new Date(NOW.getTime() - 3 * 60_000).toISOString() }];
+    const run = okRun(0.1); const r = await runIngest({ cfg: CFG(), repo, now: NOW, run });
+    expect(r).toMatchObject({ ran: false, reason: 'a search is already running' }); expect(run).not.toHaveBeenCalled();
   });
   it('when Apify does not report a cost the run is booked at its ceiling (the safe direction)', async () => {
     const r = await runIngest({ cfg: CFG(), repo, now: NOW, run: okRun(null) });
@@ -226,6 +243,17 @@ describe('the founder\'s commands', () => {
     await seed(4); await buildDrop(repo, CFG({ batchSize: 2 }), new Date('2026-12-11T07:30:00Z')); await buildDrop(repo, CFG({ batchSize: 2 }), NOW);
     await run('REPLIED 1'); expect(leads().filter((l) => l.status === 'replied').map((l) => l.dropped_on)).toEqual([TODAY]);
   });
+  it('OUTREACH RUN is understood; OUTREACH STATS also shows which searches work best and how many searches have run', async () => {
+    expect(parseOperatorCommand('OUTREACH RUN')).toEqual({ t: 'run' }); expect(parseOperatorCommand('outreach run now')).toBeNull();
+    await seed(3);
+    leads().forEach((l, i) => { (l as Lead & { search_query: string }).search_query = i < 2 ? 'fabric shops in Ibadan' : 'hair salons in Ibadan'; });
+    Object.assign(leads()[0]!, { status: 'converted', sequence_step: 2 }); Object.assign(leads()[1]!, { status: 'replied', sequence_step: 1 }); Object.assign(leads()[2]!, { status: 'active', sequence_step: 1 });
+    mem.tables.outreach_runs = [{ id: 'a', query: 'fabric shops in Ibadan', status: 'SUCCEEDED', usd: 0.1, started_at: '2026-12-10T05:30:00Z' }, { id: 'b', query: 'hair salons in Ibadan', status: 'SUCCEEDED', usd: 0.1, started_at: '2026-12-11T05:30:00Z' }];
+    const t = await runOperatorCommand({ t: 'stats' }, repo, CFG({ targets: ['fabric shops in Ibadan', 'hair salons in Ibadan', 'caterers in Ibadan'] }), NOW);
+    expect(t).toContain('Searches run: 2 of 3'); expect(t).toContain('*By search*');
+    expect(t.indexOf('fabric shops in Ibadan: 2 · 2 · 1 (50%) · 1')).toBeGreaterThan(-1); expect(t).toContain('hair salons in Ibadan: 1 · 1 · 0 (0%) · 0');
+    expect(t.indexOf('fabric shops')).toBeLessThan(t.indexOf('hair salons'));                          // the one that signed someone up is listed first
+  });
   it('OUTREACH STATS shows the Road to 1,000 and the funnel with rates', async () => {
     await seed(4); mem.tables.businesses = Array.from({ length: 12 }, (_v, i) => ({ id: `b${i}`, owner_phone: `2347000000${i}` }));
     Object.assign(leads()[0]!, { status: 'active', sequence_step: 1, opened_at: 'x' }); Object.assign(leads()[1]!, { status: 'replied', sequence_step: 1, opened_at: 'x' }); Object.assign(leads()[2]!, { status: 'converted', sequence_step: 2, opened_at: 'x' });
@@ -287,6 +315,34 @@ describe('a prospect signs up', () => {
   it('if the outreach tables are not there at all (migration not run) signup still works', async () => {
     mem.failTables.add('outreach_leads'); const biz = await signup('2348031112222'); expect(biz.name).toBe('Ade Pharmacy');
     expect(await markLeadConverted('2348031112222', biz.id)).toBe(0);
+  });
+});
+
+describe('OUTREACH RUN: a search on demand', () => {
+  const OP = '2348090000001';
+  const env = (over: Record<string, string> = {}) => ({ OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: OP, OUTREACH_LINK_BASE: 'https://bot.example.com', WHATSAPP_DISPLAY_NUMBER: '2348000000000', ...over });
+  it('answers at once, then messages the result when the search ends (here: it explains it could not run because there is no Apify token)', async () => {
+    const sent: { to: string; text: string }[] = [];
+    const reply = await maybeOperatorCommand(OP, 'OUTREACH RUN', env({ OUTREACH_TARGETS: 'caterers in Ibadan' }), async (to, text) => { sent.push({ to, text }); });
+    expect(reply).toMatch(/Searching now/);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.to).toBe(OP); expect(sent[0]!.text).toBe('⚠️ The search did not run: no Apify token set.');
+  });
+  it('refuses to start a second search while one is running', async () => {
+    mem.tables.outreach_runs = [{ id: 'busy', query: 'x', status: 'started', usd: 0, started_at: new Date().toISOString() }];
+    expect(await maybeOperatorCommand(OP, 'OUTREACH RUN', env(), async () => undefined)).toMatch(/already running/);
+  });
+  it('only the operator can start one', async () => { expect(await maybeOperatorCommand('2348031234567', 'OUTREACH RUN', env(), async () => undefined)).toBeNull(); });
+});
+
+describe('what the founder reads after a search', () => {
+  it('places found, new leads, what was thrown away and why, the cost, and the month so far', () => {
+    const t = describeSearch({ ran: true, query: 'fashion designers in Bodija', found: 40, added: 17, noPhone: 14, known: 6, duplicates: 3, usd: 0.16, spentThisMonth: 0.41 }, 5);
+    expect(t).toBe(['✅ Searched "fashion designers in Bodija".', 'Google Maps gave 40 places: 17 are NEW leads, 14 had no usable mobile number, 6 were already known, 3 repeated.', 'Cost: $0.16. This month: $0.41 of $5.00.', 'Send DROP to get your list.'].join('\n'));
+  });
+  it('nothing new, and a search that did not run, are both said plainly', () => {
+    expect(describeSearch({ ran: true, query: 'q', found: 10, added: 0, noPhone: 10, usd: 0.05, spentThisMonth: 0.05 }, 5)).toMatch(/Nothing new from this search\. Add more specific searches/);
+    expect(describeSearch({ ran: false, reason: 'monthly cap reached (spent $4.90 of $5.00)' }, 5)).toBe('⚠️ The search did not run: monthly cap reached (spent $4.90 of $5.00).');
   });
 });
 

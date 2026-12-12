@@ -60,6 +60,25 @@ describe('spend and searches', () => {
     expect(await repo.monthSpendUsd('2026-12-01T00:00:00Z')).toBeCloseTo(0.75, 4);
     expect([...(await repo.lastRunByQuery())]).toEqual([['a', '2026-12-09T05:30:00Z'], ['b', '2026-12-05T05:30:00Z']]);
   });
+  it('a search that failed to start can be tried again; one that finished (even with 0 results) rests', async () => {
+    mem.tables.outreach_runs = [{ id: 'r1', query: 'failed one', usd: 0, status: 'ERROR: apify start failed: 401', started_at: '2026-12-09T05:30:00Z' }, { id: 'r2', query: 'unfinished', usd: 0, status: 'started', started_at: '2026-12-09T05:30:00Z' }, { id: 'r3', query: 'done one', usd: 0.1, status: 'SUCCEEDED', started_at: '2026-12-09T05:30:00Z' }, { id: 'r4', query: 'timed out', usd: 0.1, status: 'ABORTED', started_at: '2026-12-09T05:30:00Z' }];
+    expect([...(await repo.lastRunByQuery()).keys()].sort()).toEqual(['done one', 'timed out']);
+  });
+  it('knows whether a search is running right now (started recently and not finished)', async () => {
+    mem.tables.outreach_runs = [{ id: 'r1', query: 'a', status: 'started', started_at: '2026-12-12T05:25:00Z' }, { id: 'r2', query: 'b', status: 'SUCCEEDED', started_at: '2026-12-12T05:26:00Z' }];
+    expect(await repo.searchRunning('2026-12-12T05:15:00Z')).toBe(true); expect(await repo.searchRunning('2026-12-12T05:30:00Z')).toBe(false);
+  });
+  it('per-search results: leads found, sent, replied, signed up', async () => {
+    await repo.insertLeads([nl({ code: 'aaaaaaaa', phone_e164: '2348031000001', search_query: 'fabric shops in Ibadan' }), nl({ code: 'bbbbbbbb', phone_e164: '2348031000002', search_query: 'fabric shops in Ibadan' }), nl({ code: 'cccccccc', phone_e164: '2348031000003', search_query: 'hair salons in Ibadan' }), nl({ code: 'dddddddd', phone_e164: '2348031000004' })]);
+    Object.assign(get('aaaaaaaa'), { sequence_step: 1, status: 'replied' }); Object.assign(get('bbbbbbbb'), { sequence_step: 2, status: 'converted' }); Object.assign(get('cccccccc'), { sequence_step: 1, status: 'active' });
+    expect(await repo.searchStats(['fabric shops in Ibadan', 'hair salons in Ibadan', 'nothing yet'])).toEqual([
+      { query: 'fabric shops in Ibadan', leads: 2, sent: 2, replied: 1, converted: 1 }, { query: 'hair salons in Ibadan', leads: 1, sent: 1, replied: 0, converted: 0 }, { query: 'nothing yet', leads: 0, sent: 0, replied: 0, converted: 0 }]);
+  });
+  it('before migration 043 is run, leads are still saved (without the search name) instead of being lost', async () => {
+    mem.missingColumns.outreach_leads = ['search_query'];
+    expect(await repo.insertLeads([nl({ code: 'aaaaaaaa', phone_e164: '2348031000001', search_query: 'x' }), nl({ code: 'bbbbbbbb', phone_e164: '2348031000002', search_query: 'x' })])).toBe(2);
+    expect(leads().every((l) => !('search_query' in l))).toBe(true);
+  });
   it('a run is started and finished with its cost', async () => {
     const id = (await repo.startRun('salons in Ikeja'))!; await repo.finishRun(id, { status: 'SUCCEEDED', items_found: 40, leads_added: 12, usd: 0.16, apify_run_id: 'ap1' });
     expect(mem.tables.outreach_runs![0]).toMatchObject({ query: 'salons in Ikeja', status: 'SUCCEEDED', items_found: 40, leads_added: 12, usd: 0.16, apify_run_id: 'ap1' });

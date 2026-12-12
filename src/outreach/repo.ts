@@ -8,11 +8,15 @@ import type { Lead, LeadStatus, NewLead } from './types.js';
  */
 export interface Funnel { queued: number; active: number; sent: number; opened: number; replied: number; converted: number; optedOut: number; noWhatsapp: number; completed: number; total: number }
 
+export interface SearchStat { query: string; leads: number; sent: number; replied: number; converted: number }
+
 export interface OutreachRepo {
   knownPhones(phones: string[]): Promise<Set<string>>;
   insertLeads(rows: NewLead[]): Promise<number>;
   monthSpendUsd(sinceIso: string): Promise<number>;
   lastRunByQuery(): Promise<Map<string, string>>;
+  searchRunning(sinceIso: string): Promise<boolean>;
+  searchStats(queries: string[]): Promise<SearchStat[]>;
   startRun(query: string): Promise<string | null>;
   finishRun(id: string, patch: { status: string; items_found: number; leads_added: number; usd: number; apify_run_id: string | null }): Promise<void>;
   releaseOldDrops(today: string): Promise<void>;
@@ -59,8 +63,12 @@ export function supabaseRepo(): OutreachRepo {
     },
     async insertLeads(rows) {
       let added = 0;
-      for (const part of chunk(rows, 100)) {
-        const bulk = await leads().upsert(part, { onConflict: 'phone_e164', ignoreDuplicates: true }).select('id');
+      for (let part of chunk(rows, 100)) {
+        let bulk = await leads().upsert(part, { onConflict: 'phone_e164', ignoreDuplicates: true }).select('id');
+        if (bulk.error && /search_query/i.test(String((bulk.error as { message?: string }).message))) {      // migration 043 not run yet: save the leads without the search name rather than lose them
+          part = part.map(({ search_query: _q, ...rest }) => rest);
+          bulk = await leads().upsert(part, { onConflict: 'phone_e164', ignoreDuplicates: true }).select('id');
+        }
         if (!bulk.error) { added += bulk.data?.length ?? 0; continue; }
         for (const r of part) {                                                        // a code or a place id clashed: one at a time, a fresh code each retry
           for (let t = 0; t < 3; t++) {
@@ -75,7 +83,21 @@ export function supabaseRepo(): OutreachRepo {
       return added;
     },
     async monthSpendUsd(since) { const { data } = await db.from('outreach_runs').select('usd').gte('started_at', since).limit(1000); return ((data ?? []) as { usd: number }[]).reduce((a, r) => a + Number(r.usd ?? 0), 0); },
-    async lastRunByQuery() { const { data } = await db.from('outreach_runs').select('query, started_at').order('started_at', { ascending: false }).limit(500); const m = new Map<string, string>(); for (const r of (data ?? []) as { query: string; started_at: string }[]) if (!m.has(r.query)) m.set(r.query, r.started_at); return m; },
+    async lastRunByQuery() {
+      const { data } = await db.from('outreach_runs').select('query, started_at, status').order('started_at', { ascending: false }).limit(500);
+      const m = new Map<string, string>();
+      for (const r of (data ?? []) as { query: string; started_at: string; status: string }[]) if (!/^ERROR|^started$/.test(r.status) && !m.has(r.query)) m.set(r.query, r.started_at);     // a search that failed to start can be tried again
+      return m;
+    },
+    async searchRunning(sinceIso) { const { data } = await db.from('outreach_runs').select('id').eq('status', 'started').gte('started_at', sinceIso).limit(1); return (data ?? []).length > 0; },
+    async searchStats(queries) {
+      const out: SearchStat[] = [];
+      for (const query of queries) {
+        const [l, s, r, c] = await Promise.all([count((q) => q.eq('search_query', query)), count((q) => q.eq('search_query', query).gte('sequence_step', 1)), count((q) => q.eq('search_query', query).eq('status', 'replied')), count((q) => q.eq('search_query', query).eq('status', 'converted'))]);
+        out.push({ query, leads: l, sent: s, replied: r, converted: c });
+      }
+      return out;
+    },
     async startRun(query) { const r = await db.from('outreach_runs').insert({ query }).select('id'); return ((r.data ?? [])[0] as { id: string } | undefined)?.id ?? null; },
     async finishRun(id, p) { await db.from('outreach_runs').update({ ...p, finished_at: new Date().toISOString() }).eq('id', id); },
     async releaseOldDrops(today) { await leads().update({ dropped_on: null, dropped_step: null, drop_no: null }).lt('dropped_on', today); },

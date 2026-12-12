@@ -17,6 +17,7 @@ export interface OutreachConfig {
   verifiedWinClaim: string;
   batchDeadlineClaim: string;
   retentionDays: number;
+  searchCooldownDays: number;
   extraInput: Record<string, unknown>;
 }
 type Env = Record<string, string | undefined>;
@@ -43,6 +44,7 @@ export function loadOutreachConfig(e: Env = process.env): OutreachConfig {
     verifiedWinClaim: (e.VERIFIED_WIN_CLAIM ?? '').trim(),
     batchDeadlineClaim: (e.BATCH_DEADLINE_CLAIM ?? '').trim(),
     retentionDays: Math.round(num(e.OUTREACH_RETENTION_DAYS, 90, 7, 3650)),
+    searchCooldownDays: Math.round(num(e.OUTREACH_SEARCH_COOLDOWN_DAYS, 60, 1, 365)),
     extraInput: extra,
   };
 }

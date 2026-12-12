@@ -1,7 +1,7 @@
 import { sourceLink } from '../lib/source.js';
 import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
-import type { Funnel, OutreachRepo } from './repo.js';
+import type { Funnel, OutreachRepo, SearchStat } from './repo.js';
 import { displayName, waMeUrl } from './scripts.js';
 import type { Lead, Step } from './types.js';
 
@@ -59,12 +59,15 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
   return { text: body, leads, fresh: fresh.length, followups: follow.length };
 }
 
-export function statsText(f: Funnel, shops: number): string {
+export function statsText(f: Funnel, shops: number, bySearch: SearchStat[] = [], searches?: { done: number; total: number; cooldownDays: number }): string {
   const sentPct = (n: number) => `${n} (${pct(n, f.sent)} of sent)`;
+  const best = [...bySearch].filter((s) => s.leads > 0).sort((a, b) => b.converted - a.converted || b.replied - a.replied || b.leads - a.leads).slice(0, 10);
   return [
     '📊 *Outreach stats*', ...funnelLines(f, shops), '',
     `Leads in the system: ${nice(f.total)}`,
     `Sent (step 1 or later): ${nice(f.sent)} · Opened: ${nice(f.opened)} · Sequence finished: ${nice(f.completed)}`,
     `Replied: ${sentPct(f.replied)} · Converted: ${sentPct(f.converted)} · Opted out: ${sentPct(f.optedOut)}`,
+    ...(searches ? ['', `Searches run: ${searches.done} of ${searches.total} (each runs once, then rests ${searches.cooldownDays} days: the same search finds the same places)`] : []),
+    ...(best.length ? ['', '*By search* (leads · sent · replied · signed up)', ...best.map((s) => `• ${s.query}: ${s.leads} · ${s.sent} · ${s.replied}${s.sent ? ` (${pct(s.replied, s.sent)})` : ''} · ${s.converted}`)] : []),
   ].join('\n');
 }

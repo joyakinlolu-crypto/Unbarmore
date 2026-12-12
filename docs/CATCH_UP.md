@@ -457,3 +457,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - Core files touched (one line or one small block each): `server.ts` (the /o/<code> redirect), `jobs/cronJobs.ts` (5:30 and 8:30 jobs), `workers/messageWorker.ts` (operator commands, operator number only), `db/supabase.ts` (`createBusiness` marks a matching lead converted), `config/env.ts`.
 - Two claims from the draft messages are OFF until real: the "recovered ₦65,000" testimonial and the "closing this week" deadline.
 - Rollback: empty `OUTREACH_ENABLED`; revert the merge commit.
+
+### Outreach: learn what works, and stop paying twice (feat/outreach-learning)
+- A search now runs ONCE then rests 60 days (the same search returns the same places). Every lead remembers its search; `OUTREACH STATS` has a By-search table; `OUTREACH RUN` runs one search on demand. Needs migration 043 (one column); until it is run, leads are still saved (without the search name). Details and suggested first searches: `docs/OUTREACH_ENGINE.md`.
