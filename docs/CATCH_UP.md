@@ -463,3 +463,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Outreach: clean names and areas, and a guard for the link address (fix/outreach-clean-names)
 - Seen on the first real drop: the links were dead because OUTREACH_LINK_BASE was still the example address from the instructions, and one lead's "area" was a shop number ("Shop L 7"). Now: an example/placeholder link address is refused and the drop says so at the top and uses full working links; an area is only ever a place name (never "Shop L 7", "12 Awolowo Road", "Block 3 Plaza"); a listing's slogan in brackets or after a dash is dropped from the name and long names are cut at a whole word. Already-saved leads are fixed too (cleaned when the message is made). No database change.
+
+### Outreach: messages laid out in short paragraphs, easier opener (fix/outreach-message-format)
+- All three messages are now short paragraphs (not one block). Step 1 asks one easy question with two numbered options ("Just reply 1 or 2") and says where the number came from (Google Maps). Wording of steps 2 and 3 is unchanged apart from the line breaks. Reply scripts and send times: `docs/OUTREACH_REPLIES.md`. No database change.

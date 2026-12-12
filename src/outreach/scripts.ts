@@ -47,30 +47,36 @@ const fill = (t: string, l: Lead) => t.replace(/\{business_name\}/g, displayName
 export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 'verifiedWinClaim' | 'batchDeadlineClaim'>): string {
   const name = displayName(lead.business_name);
   const area = cleanArea(lead.city_area);
+  const paragraphs = (...p: string[]) => p.filter(Boolean).join('\n\n');
   if (step === 1) {
     const hello = pick(lead.code, 0, ['Good morning', 'Hello', 'Hi'] as const);
-    const found = area ? `I came across your business listing in ${area}` : 'I came across your business listing';
-    const love = pick(lead.code, 1, ["love what you're building", 'it looks like you are building something good'] as const);
-    return `${hello} ${name}! 👋 ${found}—${love}. Quick question from one business builder to another: in this current economy, what's giving you a bigger headache right now—getting new customers to message you, or getting the ones who ask 'How much?' to actually pay?`;
+    const ask = pick(lead.code, 1, ['Just reply 1 or 2 🙏', 'Reply with 1 or 2 😊'] as const);
+    return paragraphs(
+      `${hello} ${name}! 👋`,
+      `I found your business on Google Maps${area ? ` in ${area}` : ''}. Quick question, from one business builder to another:`,
+      'In this economy, what is the bigger headache right now?',
+      ['1️⃣ Getting new customers to message you', '2️⃣ Getting the ones who ask "How much?" to actually pay'].join('\n'),
+      ask,
+    );
   }
   const claim = cfg.verifiedWinClaim ? stripUrls(fill(cfg.verifiedWinClaim, lead)) : '';
   const deadline = cfg.batchDeadlineClaim ? stripUrls(fill(cfg.batchDeadlineClaim, lead)) : '';
   if (step === 2) {
-    return [
-      `Hey ${name}, quick follow-up—no pressure at all.`,
-      "Reason I reached out is we're currently onboarding 1,000 Nigerian business owners onto a simple WhatsApp assistant (Unbarmore) that helps track daily sales, chase unpaid 'I'll get back to you' chats, and stop silent cash leaks—all via normal WhatsApp chat or voice notes.",
+    return paragraphs(
+      `Hey ${name}, quick follow-up. No pressure at all.`,
+      "We're currently onboarding 1,000 Nigerian business owners onto Unbarmore, a simple WhatsApp assistant. It helps you track daily sales, chase unpaid 'I'll get back to you' chats, and stop silent cash leaks, all through normal WhatsApp chat or voice notes.",
       claim,
-      `Want me to drop the 2-minute setup link so you can test it free for ${TRIAL_DAYS} days?`,
+      `Want me to send the 2-minute setup link? You can test it free for ${TRIAL_DAYS} days.`,
       OPT_OUT_LINE,
-    ].filter(Boolean).join(' ');
+    );
   }
   const hello = pick(lead.code, 2, ['Good morning', 'Hello'] as const);
-  return [
-    `${hello} ${name}! I know how busy running a business gets, so I won’t clog your DM.`.replace('’', "'"),
+  return paragraphs(
+    `${hello} ${name}! I know how busy running a business gets, so I won't clog your DM.`,
     deadline,
-    `Should I cross ${name} off the list, or do you want me to send the quick WhatsApp test link?`,
+    `Should I cross ${name} off the list, or send you the quick WhatsApp test link?`,
     OPT_OUT_LINE,
-  ].filter(Boolean).join(' ');
+  );
 }
 
 /** The tap-to-send link for a lead's message. The message is NOT stored: it is built here each time, so editing the wording changes every link at once. */

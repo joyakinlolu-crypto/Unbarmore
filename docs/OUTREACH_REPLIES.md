@@ -1,0 +1,39 @@
+# Outreach: when and how to message, and what to say when they answer
+
+## When to send (first messages)
+- **Best:** 9:00 to 11:30 AM and 4:00 to 6:00 PM, Monday to Saturday. Shop owners are awake, not yet (or no longer) with customers.
+- **Not after 8 PM or before 8 AM.** A cold message with a late-night notification feels intrusive and gets reported more.
+- **Spread the day's 20 over an hour or two.** Do not send them all in five minutes from a number that is new to WhatsApp: a burst of first messages is the pattern WhatsApp reads as spam.
+- If you only open the drop late, send nothing and do it in the morning: nothing is lost, unsent leads go back in the queue (use `SENT BATCH` only for what you really sent).
+
+## The first message asks ONE easy question
+It ends with "Just reply 1 or 2": an owner can answer with one digit. Do not argue with the answer; use it.
+
+## Replies you can copy (change what is in {braces})
+**They send 1 (getting customers):**
+> Thank you! Getting customers talking is step one. Unbarmore helps: send it a photo of a product and it makes a flyer and a short sales video you can post on your WhatsApp Status. Want the 2-minute setup link? You can try it free for 14 days.
+
+**They send 2 (getting paid):**
+> Thank you! That one is very common. Unbarmore helps: you tell it who owes you (a voice note works), it keeps the list, and it gives you ready-to-send reminder messages for the ones who have not paid. Want the 2-minute setup link? You can try it free for 14 days.
+
+**They say yes / send the link (paste the setup link from the bottom of the drop):**
+> Here it is: {setup link}. Just send that message and I will guide you from there.
+
+**"Who is this?"**
+> Sorry for the surprise! I am {your name} from Unbarmore. We make a WhatsApp assistant that helps small businesses track sales, chase payments and make flyers. I found your business on Google Maps. If you would rather not hear from me, just say STOP.
+
+**"How did you get my number?"**
+> I found your business listing on Google Maps. I am sorry if this was unwelcome. Reply STOP and I will not message you again.
+
+**"How much?"**
+> It is free for 14 days. After that Starter is ₦10,000 a month, or ₦100,000 a year (two months free).
+
+**"Not interested" or STOP:**
+> No problem, thank you for your time. I will not message you again. 🙏
+Then send `STOP <number>` to the outreach bot so they are never contacted again.
+
+## After each reply, tell the bot
+`REPLIED <number>` for anyone who answered (follow-ups stop), `STOP <number>` for anyone who asked not to be messaged, `NOWA <number>` for a number not on WhatsApp.
+
+## Rules for these replies
+Say only what is true. Do not promise results, do not invent a customer story, and do not claim a deadline that is not real. If they ask something you do not know, say you will check.

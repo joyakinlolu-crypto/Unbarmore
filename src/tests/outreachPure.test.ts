@@ -56,7 +56,7 @@ const none = { verifiedWinClaim: '', batchDeadlineClaim: '' };
 describe('the three messages', () => {
   it('step 1: the opener, with the business name and area, no link', () => {
     const m = renderMessage(lead(), 1, none);
-    expect(m).toMatch(/Ade Pharmacy!/); expect(m).toMatch(/Bodija/); expect(m).toMatch(/getting new customers to message you, or getting the ones who ask 'How much\?' to actually pay\?/);
+    expect(m).toMatch(/Ade Pharmacy! 👋/); expect(m).toMatch(/I found your business on Google Maps in Bodija\./); expect(m).toContain('1️⃣ Getting new customers to message you'); expect(m).toContain('2️⃣ Getting the ones who ask "How much?" to actually pay'); expect(m).toMatch(/(?:Just reply|Reply with) 1 or 2/);
     expect(m).not.toMatch(/STOP/);                                                       // the opener asks a question; the opt-out line starts at step 2
   });
   it('NO message ever contains a web address, and every message stays a short chat message', () => {
@@ -90,7 +90,20 @@ describe('the three messages', () => {
     const set = new Set(['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee', 'ffffffff', 'gggggggg', 'hhhhhhhh'].map((code) => renderMessage(lead({ code }), 1, none)));
     expect(set.size).toBeGreaterThan(1);
   });
-  it('no area: the opener still reads naturally', () => { expect(renderMessage(lead({ city_area: null }), 1, none)).toMatch(/I came across your business listing—/); });
+  it('no area: the opener still reads naturally', () => { expect(renderMessage(lead({ city_area: null }), 1, none)).toMatch(/I found your business on Google Maps\. Quick question/); });
+  it('every message is laid out in short paragraphs (not one block), the options are on their own lines, and no paragraph is long', () => {
+    for (const step of [1, 2, 3] as const) {
+      const m = renderMessage(lead(), step, none); const parts = m.split('\n\n');
+      expect(parts.length, `${step}`).toBeGreaterThanOrEqual(3); for (const p of parts) expect(p.length, `${step}: ${p}`).toBeLessThan(330);
+    }
+    const one = renderMessage(lead(), 1, none).split('\n\n'); expect(one[3]!.split('\n')).toHaveLength(2);
+  });
+  it('step 1 is easy to answer: the owner can reply with a single digit, and it says where the number came from (Google Maps)', () => {
+    const m = renderMessage(lead(), 1, none); expect(m).toMatch(/reply 1 or 2|Reply with 1 or 2/i); expect(m).toContain('Google Maps'); expect(m.length).toBeLessThan(420);
+  });
+  it('line breaks survive in the tap-to-send link (WhatsApp shows them as separate lines)', () => {
+    const u = waMeUrl(lead(), 1, none); expect(u).toContain('%0A%0A'); expect(new URL(u).searchParams.get('text')).toBe(renderMessage(lead(), 1, none));
+  });
   it('names are tidied: ALL CAPS become readable and long names are cut', () => {
     expect(displayName('ADE PHARMACY & STORES')).toBe('Ade Pharmacy & Stores'); expect(displayName('  Mama   Tunde  Fabrics ')).toBe('Mama Tunde Fabrics'); expect(displayName('A'.repeat(60)).length).toBeLessThanOrEqual(40);
     expect(displayName('GTBank')).toBe('GTBank');
@@ -107,9 +120,9 @@ describe('the three messages', () => {
     for (const bad of ['Shop L 7', 'Block 3 Adeoyo Plaza', '12 Awolowo Road', 'Plaza 2', 'Suite 4', 'No. 5 Market Road', 'Opposite Total filling station', 'Beside the church', 'Ab', '', null, undefined, 'A very long description of where this shop is located exactly']) expect(cleanArea(bad as string | null | undefined), String(bad)).toBeNull();
     expect(cleanArea(' Bodija, ')).toBe('Bodija');
   });
-  it('a junk area makes the message say "your business listing" with no place, never "in Shop L 7"', () => {
+  it('a junk area makes the message name no place at all, never "in Shop L 7"', () => {
     const m = renderMessage(lead({ city_area: 'Shop L 7' }), 1, none);
-    expect(m).toMatch(/I came across your business listing—/); expect(m).not.toMatch(/Shop L 7/);
+    expect(m).toMatch(/I found your business on Google Maps\. Quick question/); expect(m).not.toMatch(/Shop L 7/);
   });
   it('the tap-to-send link opens WhatsApp on the lead with the message already typed (and encoded)', () => {
     const u = new URL(waMeUrl(lead(), 2, none));
