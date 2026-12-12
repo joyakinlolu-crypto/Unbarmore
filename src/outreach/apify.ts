@@ -1,3 +1,4 @@
+import { cleanArea } from './scripts.js';
 import type { RawLead } from './types.js';
 
 /**
@@ -59,7 +60,7 @@ export function normaliseGoogleMapsItem(i: Record<string, unknown>): RawLead | n
   return {
     business_name: name.slice(0, 120),
     category: str(i.categoryName) ?? cats[0] ?? null,
-    city_area: str(i.neighborhood) ?? str(i.street)?.split(',')[0]?.trim() ?? str(i.city) ?? null,
+    city_area: [str(i.neighborhood), str(i.street)?.split(',')[0]?.trim(), str(i.city)].map(cleanArea).find((a): a is string => !!a) ?? null,
     raw_phone: phone,
     source_platform: 'google_maps',
     source_ref: str(i.placeId),

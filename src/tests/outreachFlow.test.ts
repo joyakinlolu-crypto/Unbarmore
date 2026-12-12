@@ -19,7 +19,7 @@ import { renderMessage } from '../outreach/scripts.js';
 import type { Lead, RawLead } from '../outreach/types.js';
 
 const repo = supabaseRepo();
-const CFG = (over: Partial<OutreachConfig> = {}): OutreachConfig => ({ ...loadOutreachConfig({ OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: '2348090000001', OUTREACH_LINK_BASE: 'https://bot.example.com', APIFY_API_TOKEN: 'tok', OUTREACH_TARGETS: 'pharmacies in Ibadan; boutiques in Lekki; salons in Ikeja', WHATSAPP_DISPLAY_NUMBER: '2348000000000' }), ...over });
+const CFG = (over: Partial<OutreachConfig> = {}): OutreachConfig => ({ ...loadOutreachConfig({ OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: '2348090000001', OUTREACH_LINK_BASE: 'https://bot.mybiz.ng', APIFY_API_TOKEN: 'tok', OUTREACH_TARGETS: 'pharmacies in Ibadan; boutiques in Lekki; salons in Ikeja', WHATSAPP_DISPLAY_NUMBER: '2348000000000' }), ...over });
 const NOW = new Date('2026-12-12T07:30:00Z');                     // 8:30 AM in Nigeria
 const TODAY = '2026-12-12';
 let n = 0;
@@ -134,7 +134,7 @@ describe('the daily drop', () => {
     expect(d.fresh).toBe(20); expect(d.leads.map((l) => l.drop_no)).toEqual(Array.from({ length: 20 }, (_v, i) => i + 1));
     expect(d.text).toMatch(/Outreach drop · Sat 12 Dec/); expect(d.text).toContain('Road to 1,000:* 214 shops on Unbarmore · 1 came from outreach (#outreach)');
     expect(d.text).toMatch(/Queued 29 · Sent 0 · Opened 0 · Replied 0 · Converted 1 · Opted out 0 · No WhatsApp 0/);
-    expect(d.text).toMatch(/\n1\. Shop 2 · Bodija https:\/\/bot\.example\.com\/o\/[a-z2-9]{8}\n/);
+    expect(d.text).toMatch(/\n1\. Shop 2 · Bodija https:\/\/bot\.mybiz\.ng\/o\/[a-z2-9]{8}\n/);
     expect(d.text).toContain('https://wa.me/2348000000000?text=Hi%20%23outreach'); expect(d.text).toContain('SENT BATCH');
     expect(d.text).not.toContain('wa.me/2348031');                                          // no lead's number is ever in the drop
   });
@@ -173,6 +173,12 @@ describe('the daily drop', () => {
     const d = await buildDrop(repo, CFG({ batchSize: 50 }), NOW);
     expect(d.text.length).toBeLessThanOrEqual(4096); expect(d.fresh).toBeGreaterThanOrEqual(35);
     expect(leads().filter((l) => l.dropped_on === TODAY)).toHaveLength(d.fresh);                    // anyone who did not fit was NOT marked as dropped
+  });
+  it('a placeholder link address gives WORKING full links and a plain warning at the top, never dead short links', async () => {
+    await seed(3); const d = await buildDrop(repo, CFG({ ...loadOutreachConfig({ OUTREACH_ENABLED: 'true', OUTREACH_LINK_BASE: 'https://something.up.railway.app', WHATSAPP_DISPLAY_NUMBER: '2348000000000' }) }), NOW);
+    expect(d.text).toMatch(/⚠️ OUTREACH_LINK_BASE \(https:\/\/something\.up\.railway\.app\) is not a real address, so these links are long/);
+    expect(d.text).not.toContain('something.up.railway.app/o/'); expect(d.text).toMatch(/https:\/\/wa\.me\/234803\d+\?text=/);
+    const ok = await buildDrop(repo, CFG(), new Date(NOW.getTime() + 60_000)); expect(ok.text).not.toMatch(/OUTREACH_LINK_BASE/);
   });
   it('an empty queue says so', async () => { expect((await buildDrop(repo, CFG(), NOW)).text).toMatch(/Nothing to send today/); });
   it('with no link address configured it falls back to full links and fewer leads (and warns nothing is lost)', async () => {
@@ -320,7 +326,7 @@ describe('a prospect signs up', () => {
 
 describe('OUTREACH RUN: a search on demand', () => {
   const OP = '2348090000001';
-  const env = (over: Record<string, string> = {}) => ({ OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: OP, OUTREACH_LINK_BASE: 'https://bot.example.com', WHATSAPP_DISPLAY_NUMBER: '2348000000000', ...over });
+  const env = (over: Record<string, string> = {}) => ({ OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: OP, OUTREACH_LINK_BASE: 'https://bot.mybiz.ng', WHATSAPP_DISPLAY_NUMBER: '2348000000000', ...over });
   it('answers at once, then messages the result when the search ends (here: it explains it could not run because there is no Apify token)', async () => {
     const sent: { to: string; text: string }[] = [];
     const reply = await maybeOperatorCommand(OP, 'OUTREACH RUN', env({ OUTREACH_TARGETS: 'caterers in Ibadan' }), async (to, text) => { sent.push({ to, text }); });
@@ -348,7 +354,7 @@ describe('what the founder reads after a search', () => {
 
 describe('who may command it, and when the drop goes out', () => {
   const OP = '2348090000001';
-  const env = (over: Record<string, string> = {}) => ({ OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: OP, OUTREACH_LINK_BASE: 'https://bot.example.com', WHATSAPP_DISPLAY_NUMBER: '2348000000000', ...over });
+  const env = (over: Record<string, string> = {}) => ({ OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: OP, OUTREACH_LINK_BASE: 'https://bot.mybiz.ng', WHATSAPP_DISPLAY_NUMBER: '2348000000000', ...over });
   it('only the operator number is listened to; everyone else gets null and no database work at all', async () => {
     mem.failTables.add('outreach_leads');
     for (const phone of ['2348031234567', '2348090000002']) expect(await maybeOperatorCommand(phone, 'DROP', env())).toBeNull();

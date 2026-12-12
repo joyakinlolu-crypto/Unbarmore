@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { firstNgMobile, normaliseNgMobile } from '../outreach/phone.js';
-import { loadOutreachConfig } from '../outreach/config.js';
-import { displayName, OPT_OUT_LINE, renderMessage, stripUrls, waMeUrl } from '../outreach/scripts.js';
+import { linkBaseFrom, loadOutreachConfig } from '../outreach/config.js';
+import { cleanArea, displayName, OPT_OUT_LINE, renderMessage, stripUrls, waMeUrl } from '../outreach/scripts.js';
 import type { Lead } from '../outreach/types.js';
 
 describe('Nigerian mobile numbers', () => {
@@ -32,8 +32,16 @@ describe('settings', () => {
     expect(loadOutreachConfig({ OUTREACH_SEARCH_COOLDOWN_DAYS: '30' }).searchCooldownDays).toBe(30); expect(loadOutreachConfig({ OUTREACH_SEARCH_COOLDOWN_DAYS: '0' }).searchCooldownDays).toBe(1);
   });
   it('reads the values, cleans the operator number, and keeps every number inside safe limits', () => {
-    const c = loadOutreachConfig({ OUTREACH_ENABLED: 'TRUE', OUTREACH_OPERATOR_PHONE: '0803 123 4567', OUTREACH_LINK_BASE: 'https://api.example.com//', OUTREACH_TARGETS: 'pharmacies in Ibadan; boutiques in Lekki\nsalons in Ikeja;', OUTREACH_DAILY_BATCH: '500', OUTREACH_APIFY_MONTHLY_CAP_USD: '-3', OUTREACH_MAX_PLACES_PER_RUN: 'lots', APIFY_API_TOKEN: ' tok ', WHATSAPP_DISPLAY_NUMBER: '234700000001' });
-    expect(c).toMatchObject({ enabled: true, operatorPhone: '2348031234567', linkBase: 'https://api.example.com', targets: ['pharmacies in Ibadan', 'boutiques in Lekki', 'salons in Ikeja'], batchSize: 50, monthlyCapUsd: 0, maxPlacesPerRun: 40, apifyToken: 'tok', botNumber: '234700000001' });
+    const c = loadOutreachConfig({ OUTREACH_ENABLED: 'TRUE', OUTREACH_OPERATOR_PHONE: '0803 123 4567', OUTREACH_LINK_BASE: 'https://api.mybiz.ng//', OUTREACH_TARGETS: 'pharmacies in Ibadan; boutiques in Lekki\nsalons in Ikeja;', OUTREACH_DAILY_BATCH: '500', OUTREACH_APIFY_MONTHLY_CAP_USD: '-3', OUTREACH_MAX_PLACES_PER_RUN: 'lots', APIFY_API_TOKEN: ' tok ', WHATSAPP_DISPLAY_NUMBER: '234700000001' });
+    expect(c).toMatchObject({ enabled: true, operatorPhone: '2348031234567', linkBase: 'https://api.mybiz.ng', targets: ['pharmacies in Ibadan', 'boutiques in Lekki', 'salons in Ikeja'], batchSize: 50, monthlyCapUsd: 0, maxPlacesPerRun: 40, apifyToken: 'tok', botNumber: '234700000001' });
+  });
+  it('the link address must be a real one: an example copied from instructions is refused, and says so', () => {
+    expect(linkBaseFrom('https://unbarmore-production.up.railway.app/')).toEqual({ linkBase: 'https://unbarmore-production.up.railway.app', linkBaseProblem: null });
+    expect(linkBaseFrom('https://api.unbarmore.com')).toMatchObject({ linkBase: 'https://api.unbarmore.com' });
+    for (const bad of ['https://something.up.railway.app', 'https://YOUR-RAILWAY-ADDRESS', 'http://bot.mybiz.ng', 'bot.up.railway.app', 'https://localhost:3000', 'https://xxxx.up.railway.app', 'not a url']) {
+      const r = linkBaseFrom(bad); expect(r.linkBase, bad).toBeNull(); expect(r.linkBaseProblem, bad).toMatch(/is not a real address/);
+    }
+    expect(linkBaseFrom('')).toEqual({ linkBase: null, linkBaseProblem: 'OUTREACH_LINK_BASE is not set' }); expect(linkBaseFrom(undefined).linkBase).toBeNull();
   });
   it('a bad operator number or a broken extra-input setting never throws', () => {
     expect(loadOutreachConfig({ OUTREACH_OPERATOR_PHONE: 'abc' }).operatorPhone).toBeNull();
@@ -86,6 +94,22 @@ describe('the three messages', () => {
   it('names are tidied: ALL CAPS become readable and long names are cut', () => {
     expect(displayName('ADE PHARMACY & STORES')).toBe('Ade Pharmacy & Stores'); expect(displayName('  Mama   Tunde  Fabrics ')).toBe('Mama Tunde Fabrics'); expect(displayName('A'.repeat(60)).length).toBeLessThanOrEqual(40);
     expect(displayName('GTBank')).toBe('GTBank');
+  });
+  it('slogans and branches after a bracket, dash or bar are dropped, and long names are cut at a whole word', () => {
+    expect(displayName('Moyinsignifash Ibadan(Best fashion designer in Ibadan)')).toBe('Moyinsignifash Ibadan'); expect(displayName('Ade Pharmacy - Bodija Branch')).toBe('Ade Pharmacy');
+    expect(displayName('SUAVE Empire | Quality Wears')).toBe('SUAVE Empire'); expect(displayName('Mama Tunde Fabrics [Lace & Aso Oke]')).toBe('Mama Tunde Fabrics');
+    expect(displayName('The Royal Heritage Fashion Collections Limited Nigeria')).toBe('The Royal Heritage Fashion'); expect(displayName('The Royal Heritage Fashion Collections Limited Nigeria').length).toBeLessThanOrEqual(34);
+    expect(displayName('(Best Tailor)')).toBe('(Best Tailor)');                                   // nothing left after cleaning: keep the original
+    expect(displayName('Freshly Luxury Clothing')).toBe('Freshly Luxury Clothing');
+  });
+  it('an area is a place name, never an address fragment: "Shop L 7", "Block 3 Adeoyo Plaza", "12 Awolowo Road" are refused', () => {
+    for (const ok of ['Bodija', 'New Bodija', 'Old Bodija', 'Ring Road', 'Surulere', 'Iwo Road', 'Challenge']) expect(cleanArea(ok), ok).toBe(ok);
+    for (const bad of ['Shop L 7', 'Block 3 Adeoyo Plaza', '12 Awolowo Road', 'Plaza 2', 'Suite 4', 'No. 5 Market Road', 'Opposite Total filling station', 'Beside the church', 'Ab', '', null, undefined, 'A very long description of where this shop is located exactly']) expect(cleanArea(bad as string | null | undefined), String(bad)).toBeNull();
+    expect(cleanArea(' Bodija, ')).toBe('Bodija');
+  });
+  it('a junk area makes the message say "your business listing" with no place, never "in Shop L 7"', () => {
+    const m = renderMessage(lead({ city_area: 'Shop L 7' }), 1, none);
+    expect(m).toMatch(/I came across your business listing—/); expect(m).not.toMatch(/Shop L 7/);
   });
   it('the tap-to-send link opens WhatsApp on the lead with the message already typed (and encoded)', () => {
     const u = new URL(waMeUrl(lead(), 2, none));

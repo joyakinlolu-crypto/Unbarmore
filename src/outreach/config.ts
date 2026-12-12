@@ -6,6 +6,8 @@ export interface OutreachConfig {
   enabled: boolean;
   operatorPhone: string | null;
   linkBase: string | null;
+  /** Why linkBase is unusable (not set, or still an example address), or null when it is fine. */
+  linkBaseProblem: string | null;
   botNumber: string | null;
   apifyToken: string | null;
   actorId: string;
@@ -21,6 +23,14 @@ export interface OutreachConfig {
   extraInput: Record<string, unknown>;
 }
 type Env = Record<string, string | undefined>;
+
+/** The public address of this server, checked: a real https address, not an example someone copied (such as "https://something.up.railway.app" or "YOUR-RAILWAY-ADDRESS"). */
+export function linkBaseFrom(raw: string | undefined): { linkBase: string | null; linkBaseProblem: string | null } {
+  const v = (raw ?? '').trim().replace(/\/+$/, '');
+  if (!v) return { linkBase: null, linkBaseProblem: 'OUTREACH_LINK_BASE is not set' };
+  if (!/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?$/i.test(v) || /something|your[-_ ]|example|xxxx|placeholder|localhost|railway-address/i.test(v)) return { linkBase: null, linkBaseProblem: `OUTREACH_LINK_BASE (${v.slice(0, 50)}) is not a real address` };
+  return { linkBase: v, linkBaseProblem: null };
+}
 const num = (v: string | undefined, d: number, min: number, max: number) => { const n = Number(v); return Number.isFinite(n) && v !== undefined && v !== '' ? Math.min(max, Math.max(min, n)) : d; };
 
 export function loadOutreachConfig(e: Env = process.env): OutreachConfig {
@@ -32,7 +42,7 @@ export function loadOutreachConfig(e: Env = process.env): OutreachConfig {
   return {
     enabled: (e.OUTREACH_ENABLED ?? '').toLowerCase() === 'true',
     operatorPhone: /^234\d{10}$/.test(op) ? op : null,
-    linkBase: (e.OUTREACH_LINK_BASE ?? '').trim().replace(/\/+$/, '') || null,
+    ...linkBaseFrom(e.OUTREACH_LINK_BASE),
     botNumber: digits(e.WHATSAPP_DISPLAY_NUMBER) || null,
     apifyToken: (e.APIFY_API_TOKEN ?? '').trim() || null,
     actorId: (e.OUTREACH_APIFY_ACTOR ?? '').trim() || 'compass~crawler-google-places',

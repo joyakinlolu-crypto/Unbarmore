@@ -2,7 +2,7 @@ import { sourceLink } from '../lib/source.js';
 import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
 import type { Funnel, OutreachRepo, SearchStat } from './repo.js';
-import { displayName, waMeUrl } from './scripts.js';
+import { cleanArea, displayName, waMeUrl } from './scripts.js';
 import type { Lead, Step } from './types.js';
 
 /**
@@ -24,7 +24,7 @@ export function funnelLines(f: Funnel, shops: number): string[] {
 }
 
 const linkFor = (l: Lead, step: Step, cfg: OutreachConfig) => (cfg.linkBase ? `${cfg.linkBase}/o/${l.code}` : waMeUrl(l, step, cfg));
-const labelFor = (l: Lead) => `${displayName(l.business_name).slice(0, 30)}${l.city_area ? ` · ${l.city_area.slice(0, 18)}` : ''}`;
+const labelFor = (l: Lead) => `${displayName(l.business_name).slice(0, 30)}${cleanArea(l.city_area) ? ` · ${cleanArea(l.city_area)}` : ''}`;
 
 /** The step a lead is due for: what its drop asked for, else the next one. */
 export const stepFor = (l: Lead): Step => (Math.min(3, Math.max(1, l.dropped_step ?? l.sequence_step + 1)) as Step);
@@ -49,7 +49,9 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
   const day = new Date(now.getTime() + 3_600_000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const line = (l: Lead) => `${l.drop_no}. ${stepFor(l) > 1 ? `↩ Step ${stepFor(l)} · ` : ''}${labelFor(l)} ${linkFor(l, stepFor(l), cfg)}`;
   const body = [
-    `📣 *Outreach drop · ${day}*`, ...funnelLines(f, shops), '',
+    `📣 *Outreach drop · ${day}*`,
+    ...(cfg.linkBaseProblem ? [`⚠️ ${cfg.linkBaseProblem}, so these links are long. Set it in Railway to this server's real address (Settings → Networking → Public Domain) for short links.`] : []),
+    ...funnelLines(f, shops), '',
     ...(fresh.length ? [`*New today (${fresh.length}):* tap, then send`, ...fresh.map(line), ''] : []),
     ...(follow.length ? [`*Follow-ups due (${follow.length}):*`, ...follow.map(line), ''] : []),
     ...(!leads.length ? ['Nothing to send today: no new leads are queued and no follow-up is due.', ''] : []),

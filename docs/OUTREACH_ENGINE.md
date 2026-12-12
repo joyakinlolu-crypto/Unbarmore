@@ -39,6 +39,7 @@ When the owner of a lead's phone number creates a shop (the first time they comp
 2. Create an Apify account, make a token, and **set a usage limit of $5 in the Apify console** (our own $5 monthly cap is counted by us, the console limit is the hard backstop).
 3. Set these on the bot service (see `.env.example`): `OUTREACH_ENABLED=true`, `OUTREACH_OPERATOR_PHONE`, `OUTREACH_LINK_BASE` (the bot server's public address, no trailing slash), `APIFY_API_TOKEN`, `OUTREACH_TARGETS` (searches separated by `;`).
 4. Message the bot once from the operator number so the 24-hour window is open, send `DROP`.
+`OUTREACH_LINK_BASE` must be your REAL public address (Railway → bot service → Settings → Networking → Public Domain, with `https://` and no slash at the end), never the example from instructions. If it looks like an example, the drop says so at the top and uses long working links until you fix it.
 Leave `VERIFIED_WIN_CLAIM` and `BATCH_DEADLINE_CLAIM` EMPTY until you have something real and true to put in them.
 
 ## Message rules (enforced by tests)
