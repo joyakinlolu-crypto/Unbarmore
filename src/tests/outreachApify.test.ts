@@ -47,11 +47,21 @@ describe('the monthly spend cap', () => {
 
 describe('which search runs next', () => {
   const T = ['pharmacies in Ibadan', 'boutiques in Lekki', 'salons in Ikeja'];
-  it('never-run searches first in the order written, then the one run longest ago; none when there are no targets', () => {
-    expect(pickTarget(T, new Map())).toBe('pharmacies in Ibadan');
-    expect(pickTarget(T, new Map([['pharmacies in Ibadan', '2026-12-10']]))).toBe('boutiques in Lekki');
-    expect(pickTarget(T, new Map([['pharmacies in Ibadan', '2026-12-10'], ['boutiques in Lekki', '2026-12-08'], ['salons in Ikeja', '2026-12-09']]))).toBe('boutiques in Lekki');
-    expect(pickTarget([], new Map())).toBeNull();
+  const NOW = new Date('2026-12-12T05:30:00Z');
+  it('never-run searches first, in the order written; none when there are no targets', () => {
+    expect(pickTarget(T, new Map(), NOW)).toBe('pharmacies in Ibadan');
+    expect(pickTarget(T, new Map([['pharmacies in Ibadan', '2026-12-10T05:30:00Z']]), NOW)).toBe('boutiques in Lekki');
+    expect(pickTarget([], new Map(), NOW)).toBeNull();
+  });
+  it('a search that was run is NOT run again for 60 days (the same search finds the same places, so it would cost money and find nobody new)', () => {
+    const all = new Map([['pharmacies in Ibadan', '2026-12-10T05:30:00Z'], ['boutiques in Lekki', '2026-12-08T05:30:00Z'], ['salons in Ikeja', '2026-12-09T05:30:00Z']]);
+    expect(pickTarget(T, all, NOW)).toBeNull();
+    expect(pickTarget(T, all, new Date('2027-02-06T05:30:00Z'))).toBeNull();                       // 60 days after 8 Dec is 6 Feb: still resting
+  });
+  it('after the rest period the one run longest ago comes first', () => {
+    const all = new Map([['pharmacies in Ibadan', '2026-12-10T05:30:00Z'], ['boutiques in Lekki', '2026-12-08T05:30:00Z'], ['salons in Ikeja', '2026-12-09T05:30:00Z']]);
+    expect(pickTarget(T, all, new Date('2027-02-20T05:30:00Z'))).toBe('boutiques in Lekki');
+    expect(pickTarget(T, all, new Date('2027-02-20T05:30:00Z'), 100)).toBeNull();                  // a longer rest period is honoured
   });
 });
 

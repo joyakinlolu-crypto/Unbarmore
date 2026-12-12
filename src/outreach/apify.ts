@@ -76,10 +76,13 @@ export function planRun(a: { monthlyCapUsd: number; spentUsd: number; runCapUsd:
   return { allowed: true, maxChargeUsd: Math.min(a.runCapUsd, Math.floor(left * 100) / 100) };
 }
 
-/** The search that was run longest ago (never-run ones first, in the order written), so the budget spreads over every target. */
-export function pickTarget(targets: string[], lastRun: ReadonlyMap<string, string>): string | null {
-  if (!targets.length) return null;
+/**
+ * The next search to run: one never run (in the order written), else the one run longest ago BUT ONLY if that was more than `cooldownDays` ago. Google Maps gives the
+ * same top places for the same search every time, so running it again soon would cost money and find nobody new. null = every search is still cooling down.
+ */
+export function pickTarget(targets: string[], lastRun: ReadonlyMap<string, string>, now: Date = new Date(), cooldownDays = 60): string | null {
   const never = targets.find((t) => !lastRun.has(t));
   if (never) return never;
-  return [...targets].sort((a, b) => (lastRun.get(a) ?? '').localeCompare(lastRun.get(b) ?? ''))[0] ?? null;
+  const cutoff = new Date(now.getTime() - cooldownDays * 86_400_000).toISOString();
+  return targets.filter((t) => (lastRun.get(t) ?? '') < cutoff).sort((a, b) => (lastRun.get(a) ?? '').localeCompare(lastRun.get(b) ?? ''))[0] ?? null;
 }

@@ -61,3 +61,12 @@ run('outreach_leads (migration 042)', () => {
   });
   it('can be run twice', async () => { await q(fs.readFileSync(new URL('../../supabase/migrations/042_outreach_leads.sql', import.meta.url), 'utf8')); });
 });
+
+run('search_query (migration 043)', () => {
+  it('leads can remember which search found them; older leads simply have none', async () => {
+    await lead({ code: 'sssssaab', phone: '2348031270001', extraCols: 'search_query', extraVals: "'fashion designers in Bodija Ibadan'" });
+    await lead({ code: 'sssssaac', phone: '2348031270002' });
+    expect(JSON.parse(await q(`SELECT json_agg(search_query ORDER BY code) FROM outreach_leads WHERE code IN ('sssssaab', 'sssssaac')`))).toEqual(['fashion designers in Bodija Ibadan', null]);
+  });
+  it('can be run twice', async () => { await q(fs.readFileSync(new URL('../../supabase/migrations/043_outreach_search_query.sql', import.meta.url), 'utf8')); });
+});

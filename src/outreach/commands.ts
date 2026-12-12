@@ -16,7 +16,7 @@ const CODE = /^[a-z2-9]{8}$/;
 export const dueMorning = (from: Date, days: number): string => { const w = new Date(from.getTime() + 3_600_000 + days * DAY); return new Date(Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate()) - 3_600_000).toISOString(); };
 
 export type OperatorCommand =
-  | { t: 'drop' } | { t: 'stats' } | { t: 'help' }
+  | { t: 'drop' } | { t: 'stats' } | { t: 'help' } | { t: 'run' }
   | { t: 'sent'; mode: 'batch' | 'all' | 'targets'; targets: string[] }
   | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] }
   | { t: 'stop'; targets: string[]; reason: string };
@@ -29,6 +29,7 @@ export function parseOperatorCommand(textRaw: string): OperatorCommand | null {
   if (words.length === 1 && head === 'drop') return { t: 'drop' };
   if (head === 'outreach' && rest[0] === 'stats' && words.length === 2) return { t: 'stats' };
   if (head === 'outreach' && rest[0] === 'help' && words.length === 2) return { t: 'help' };
+  if (head === 'outreach' && rest[0] === 'run' && words.length === 2) return { t: 'run' };
   if (head === 'sent') {
     if (rest.length === 1 && rest[0] === 'batch') return { t: 'sent', mode: 'batch', targets: [] };
     if (rest.length === 1 && rest[0] === 'all') return { t: 'sent', mode: 'all', targets: [] };
@@ -51,7 +52,8 @@ export const HELP_TEXT = [
   'REPLIED 3: they answered, stop follow-ups',
   'STOP 5 (and why, if you like): they asked not to be messaged, never again',
   'NOWA 7: not on WhatsApp',
-  'OUTREACH STATS: the funnel',
+  'OUTREACH RUN: search now (one search, a few cents, then your list is ready)',
+  'OUTREACH STATS: the funnel, and which searches work best',
 ].join('\n');
 
 async function resolve(repo: OutreachRepo, targets: string[]): Promise<{ leads: Lead[]; missing: string[] }> {
@@ -66,10 +68,15 @@ async function resolve(repo: OutreachRepo, targets: string[]): Promise<{ leads: 
 const nothing = (m: string[]) => (m.length ? ` I could not find: ${m.join(', ')}.` : '');
 
 /** Run one operator command. Returns the reply text. */
-export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRepo, cfg: OutreachConfig, now: Date = new Date()): Promise<string> {
+export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRepo, cfg: OutreachConfig, now: Date = new Date(), ctx: { startSearch?: () => Promise<string> } = {}): Promise<string> {
   if (cmd.t === 'drop') return (await buildDrop(repo, cfg, now)).text;
   if (cmd.t === 'help') return HELP_TEXT;
-  if (cmd.t === 'stats') return statsText(await repo.funnel(), await repo.shopCount());
+  if (cmd.t === 'run') return ctx.startSearch ? ctx.startSearch() : 'Searching is not available here.';
+  if (cmd.t === 'stats') {
+    const done = await repo.lastRunByQuery();
+    const queries = [...done.keys()].slice(0, 12);
+    return statsText(await repo.funnel(), await repo.shopCount(), queries.length ? await repo.searchStats(queries) : [], { done: cfg.targets.filter((t) => done.has(t)).length, total: cfg.targets.length, cooldownDays: cfg.searchCooldownDays });
+  }
 
   if (cmd.t === 'sent') {
     let leads: Lead[]; let missing: string[] = []; let left = 0;

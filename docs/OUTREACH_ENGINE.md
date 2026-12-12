@@ -9,6 +9,15 @@ Finds Nigerian small businesses on Google Maps, cleans and de-duplicates their p
 - Then tell the bot: `SENT BATCH` (marks the ones you OPENED as sent; the rest go back in the queue), `REPLIED 3`, `STOP 5`, `NOWA 7`.
 - **Follow-ups** appear in the drop on their own: step 2 on Day 3, step 3 on Day 6 (counting the day you sent step 1 as Day 1). Replied, signed up, opted out and no-WhatsApp leads never appear again.
 
+## Choosing the searches (and learning which ones work)
+A search is a trade plus a place, for example `fashion designers in Bodija Ibadan`. **Each search runs once and then rests 60 days**, because Google Maps returns the same top places for the same search every time (running it again would cost money and find nobody new). So the list of searches is your supply of leads: about 15 to 25 valid new leads per search, so 20 a day needs a new search most days. `OUTREACH RUN` runs one immediately.
+Every lead remembers the search that found it, and `OUTREACH STATS` ends with a **By search** table (leads · sent · replied · signed up), so after the first couple of hundred messages you know which trades and areas to search more.
+
+Starting guesses (not proven; the table above is how we find out), in the order I would test them:
+1. `fashion designers in Bodija Ibadan` · 2. `fabric and lace shops in Ibadan` · 3. `hair salons in Ring Road Ibadan` · 4. `wig and hair extension shops in Ibadan` · 5. `cake and bakery shops in Ibadan` · 6. `caterers in Ibadan` · 7. `cosmetics and skincare shops in Ibadan` · 8. `provision stores in Bodija Ibadan`
+Why these: owner-run, sell by WhatsApp chat, quote and sell on credit, so "who owes me", receipts and videos matter to them, and they are the kinds of shops Unbarmore's first users run. Why start in Ibadan: it is where you can follow up in person and in Yoruba.
+What I would avoid: pharmacies (regulated, often staff-run with their own software), banks, hospitals, large chains, and expensive areas where businesses are larger and less short of cash-flow help. Add more areas as a search wins: `... in Dugbe Ibadan`, `... in Iwo Road Ibadan`, `... in Yaba Lagos`.
+
 ## Commands (only from `OUTREACH_OPERATOR_PHONE`)
 | You send | What it does |
 |---|---|
@@ -18,6 +27,7 @@ Finds Nigerian small businesses on Google Maps, cleans and de-duplicates their p
 | `REPLIED 3` | they answered: stop follow-ups |
 | `STOP 5 said no thanks` | they asked not to be messaged: never again (kept on the list so a later scrape cannot re-add them) |
 | `NOWA 7` | not on WhatsApp |
+| `OUTREACH RUN` | run one search now (answers at once, then messages you what it found and what it cost; same $5 cap, one at a time) |
 | `OUTREACH STATS` | Road to 1,000 (total shops, how many from outreach) and the funnel: Queued / Sent / Opened / Replied / Converted / Opted out / No WhatsApp, with rates |
 Numbers mean the latest drop; codes work for any lead. Anything else you send goes to the normal bot as usual.
 
@@ -25,7 +35,7 @@ Numbers mean the latest drop; codes work for any lead. Anything else you send go
 When the owner of a lead's phone number creates a shop (the first time they complete signup), the lead becomes `converted` and follow-ups stop. Give people this setup link when they reply (it is in every drop): `wa.me/<bot>?text=Hi Unbarmore #outreach`. The `#outreach` tag is saved on the shop like any other channel, so the weekly report counts it too.
 
 ## Setting it up (nothing here is switched on by merging)
-1. Run migration **042** (two new tables, nothing existing is touched).
+1. Run migration **042** (two new tables) and then **043** (one new empty column), nothing existing is touched.
 2. Create an Apify account, make a token, and **set a usage limit of $5 in the Apify console** (our own $5 monthly cap is counted by us, the console limit is the hard backstop).
 3. Set these on the bot service (see `.env.example`): `OUTREACH_ENABLED=true`, `OUTREACH_OPERATOR_PHONE`, `OUTREACH_LINK_BASE` (the bot server's public address, no trailing slash), `APIFY_API_TOKEN`, `OUTREACH_TARGETS` (searches separated by `;`).
 4. Message the bot once from the operator number so the 24-hour window is open, send `DROP`.

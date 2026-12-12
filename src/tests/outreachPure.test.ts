@@ -28,7 +28,8 @@ describe('Nigerian mobile numbers', () => {
 describe('settings', () => {
   it('everything is off or empty by default: disabled, no claims, safe caps, a batch of 20', () => {
     const c = loadOutreachConfig({});
-    expect(c).toMatchObject({ enabled: false, operatorPhone: null, apifyToken: null, targets: [], batchSize: 20, monthlyCapUsd: 5, runCapUsd: 1, maxPlacesPerRun: 40, verifiedWinClaim: '', batchDeadlineClaim: '', retentionDays: 90, actorId: 'compass~crawler-google-places' });
+    expect(c).toMatchObject({ enabled: false, operatorPhone: null, apifyToken: null, targets: [], batchSize: 20, monthlyCapUsd: 5, runCapUsd: 1, maxPlacesPerRun: 40, verifiedWinClaim: '', batchDeadlineClaim: '', retentionDays: 90, searchCooldownDays: 60, actorId: 'compass~crawler-google-places' });
+    expect(loadOutreachConfig({ OUTREACH_SEARCH_COOLDOWN_DAYS: '30' }).searchCooldownDays).toBe(30); expect(loadOutreachConfig({ OUTREACH_SEARCH_COOLDOWN_DAYS: '0' }).searchCooldownDays).toBe(1);
   });
   it('reads the values, cleans the operator number, and keeps every number inside safe limits', () => {
     const c = loadOutreachConfig({ OUTREACH_ENABLED: 'TRUE', OUTREACH_OPERATOR_PHONE: '0803 123 4567', OUTREACH_LINK_BASE: 'https://api.example.com//', OUTREACH_TARGETS: 'pharmacies in Ibadan; boutiques in Lekki\nsalons in Ikeja;', OUTREACH_DAILY_BATCH: '500', OUTREACH_APIFY_MONTHLY_CAP_USD: '-3', OUTREACH_MAX_PLACES_PER_RUN: 'lots', APIFY_API_TOKEN: ' tok ', WHATSAPP_DISPLAY_NUMBER: '234700000001' });

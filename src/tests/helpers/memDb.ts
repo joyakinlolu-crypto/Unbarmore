@@ -4,7 +4,7 @@
  * It is NOT PostgREST; it exists so production code can be exercised without a network. `tables` is exposed for arranging and checking.
  */
 type Row = Record<string, any>;
-export interface MemDb { tables: Record<string, Row[]>; from(t: string): any; seq: number; reset(): void; failTables: Set<string> }
+export interface MemDb { tables: Record<string, Row[]>; from(t: string): any; seq: number; reset(): void; failTables: Set<string>; missingColumns: Record<string, string[]> }
 const UNIQUE: Record<string, { cols: string[]; partial?: string }[]> = {
   outreach_leads: [{ cols: ['phone_e164'] }, { cols: ['code'] }, { cols: ['source_platform', 'source_ref'], partial: 'source_ref' }],
 };
@@ -14,7 +14,7 @@ const DEFAULTS: Record<string, () => Row> = {
 };
 
 export function makeMemDb(): MemDb {
-  const db: MemDb = { tables: {}, seq: 0, failTables: new Set(), reset() { db.tables = {}; db.seq = 0; db.failTables.clear(); }, from(t: string) { return builder(t); } };
+  const db: MemDb = { tables: {}, seq: 0, failTables: new Set(), missingColumns: {}, reset() { db.tables = {}; db.seq = 0; db.failTables.clear(); db.missingColumns = {}; }, from(t: string) { return builder(t); } };
   const rows = (t: string) => (db.tables[t] ??= []);
   const conflicts = (t: string, r: Row, ignore?: Row): string | null => {
     for (const u of UNIQUE[t] ?? []) {
@@ -31,6 +31,8 @@ export function makeMemDb(): MemDb {
       if (db.failTables.has(t)) return { data: null, error: { message: `relation "${t}" does not exist`, code: '42P01' } };
       if (op === 'insert' || op === 'upsert') {
         const list: Row[] = Array.isArray(payload) ? payload : [payload];
+        const gone = (db.missingColumns[t] ?? []).find((c) => list.some((p) => c in p));
+        if (gone) return { data: null, error: { code: 'PGRST204', message: `Could not find the '${gone}' column of '${t}' in the schema cache` } };
         const made: Row[] = [];
         for (const p of list) {
           const row: Row = { id: `${t.slice(0, 3)}-${++db.seq}`, ...(DEFAULTS[t]?.() ?? {}), ...p };
