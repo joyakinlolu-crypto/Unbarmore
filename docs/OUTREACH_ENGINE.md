@@ -18,6 +18,9 @@ Starting guesses (not proven; the table above is how we find out), in the order 
 Why these: owner-run, sell by WhatsApp chat, quote and sell on credit, so "who owes me", receipts and videos matter to them, and they are the kinds of shops Unbarmore's first users run. Why start in Ibadan: it is where you can follow up in person and in Yoruba.
 What I would avoid: pharmacies (regulated, often staff-run with their own software), banks, hospitals, large chains, and expensive areas where businesses are larger and less short of cash-flow help. Add more areas as a search wins: `... in Dugbe Ibadan`, `... in Iwo Road Ibadan`, `... in Yaba Lagos`.
 
+## When to send, and what to say when they reply
+See `docs/OUTREACH_REPLIES.md`: send between 9 and 11:30 AM or 4 and 6 PM, never late at night, spread over an hour or two; the first message asks one easy question ("reply 1 or 2"), and the file has copy-ready replies for each answer.
+
 ## Commands (only from `OUTREACH_OPERATOR_PHONE`)
 | You send | What it does |
 |---|---|
