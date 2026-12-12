@@ -1,0 +1,58 @@
+# Internal outreach engine (V1)
+
+Finds Nigerian small businesses on Google Maps, cleans and de-duplicates their phone numbers, and hands the founder a short daily list of one-tap links. **The founder sends every message by hand from a separate WhatsApp Business number. The bot never messages a lead.** Off unless `OUTREACH_ENABLED=true`. Nothing in the product reads these tables.
+
+## How a day works
+- **5:30 AM**: one Google Maps search runs (the one searched longest ago), costing a few cents. New leads are cleaned and saved.
+- **8:30 AM**: if you messaged the bot in the last 24 hours, the drop arrives; otherwise send **DROP** any time and you get it (same list if you ask twice). The 8:30 send only goes out inside the free 24-hour window, so it never costs a template.
+- Each line is `3. Ade Pharmacy · Bodija https://<your server>/o/k7m2p9xa`. **Tap it, WhatsApp opens on that business with the right message typed, press send.** (The full address is never in the drop, which is why 20 to 50 leads fit in one message.)
+- Then tell the bot: `SENT BATCH` (marks the ones you OPENED as sent; the rest go back in the queue), `REPLIED 3`, `STOP 5`, `NOWA 7`.
+- **Follow-ups** appear in the drop on their own: step 2 on Day 3, step 3 on Day 6 (counting the day you sent step 1 as Day 1). Replied, signed up, opted out and no-WhatsApp leads never appear again.
+
+## Commands (only from `OUTREACH_OPERATOR_PHONE`)
+| You send | What it does |
+|---|---|
+| `DROP` | today's batch: new leads + follow-ups due |
+| `SENT BATCH` | mark the links you opened today as sent; unopened ones stay queued |
+| `SENT ALL` / `SENT 3 7` / `SENT k7m2p9xa` | mark everyone / those numbers / that code as sent |
+| `REPLIED 3` | they answered: stop follow-ups |
+| `STOP 5 said no thanks` | they asked not to be messaged: never again (kept on the list so a later scrape cannot re-add them) |
+| `NOWA 7` | not on WhatsApp |
+| `OUTREACH STATS` | Road to 1,000 (total shops, how many from outreach) and the funnel: Queued / Sent / Opened / Replied / Converted / Opted out / No WhatsApp, with rates |
+Numbers mean the latest drop; codes work for any lead. Anything else you send goes to the normal bot as usual.
+
+## Conversion
+When the owner of a lead's phone number creates a shop (the first time they complete signup), the lead becomes `converted` and follow-ups stop. Give people this setup link when they reply (it is in every drop): `wa.me/<bot>?text=Hi Unbarmore #outreach`. The `#outreach` tag is saved on the shop like any other channel, so the weekly report counts it too.
+
+## Setting it up (nothing here is switched on by merging)
+1. Run migration **042** (two new tables, nothing existing is touched).
+2. Create an Apify account, make a token, and **set a usage limit of $5 in the Apify console** (our own $5 monthly cap is counted by us, the console limit is the hard backstop).
+3. Set these on the bot service (see `.env.example`): `OUTREACH_ENABLED=true`, `OUTREACH_OPERATOR_PHONE`, `OUTREACH_LINK_BASE` (the bot server's public address, no trailing slash), `APIFY_API_TOKEN`, `OUTREACH_TARGETS` (searches separated by `;`).
+4. Message the bot once from the operator number so the 24-hour window is open, send `DROP`.
+Leave `VERIFIED_WIN_CLAIM` and `BATCH_DEADLINE_CLAIM` EMPTY until you have something real and true to put in them.
+
+## Message rules (enforced by tests)
+- No web address in any message body. Steps 2 and 3 end with "Reply STOP and I won't message you again." Wording varies a little per lead.
+- No invented proof: the "someone recovered ₦X" line (step 2) exists only if `VERIFIED_WIN_CLAIM` is set; the "closing this week" line (step 3) only if `BATCH_DEADLINE_CLAIM` is set. Web addresses typed into either are removed.
+- Step 2 offers the real trial (14 days).
+
+## Privacy and platform safety
+- A sole trader's business number is personal data under Nigeria's data protection law: opt-outs are kept forever (number only); everything else not answered or converted is deleted after `OUTREACH_RETENTION_DAYS` (90). The link page never shows a number and gives no redirect for inactive leads.
+- Send from a WhatsApp Business app number that is NOT the Unbarmore bot line. Start at 20 a day. If people report you, WhatsApp can ban the number.
+- There is no automatic "is this number on WhatsApp" check (WhatsApp offers none; unofficial checks risk bans). WhatsApp tells you on the first tap; use `NOWA`.
+
+## Cost
+Google Maps search ≈ a few cents per 40 places (not yet measured). Every run's cost is recorded in `outreach_runs`; a run that reports no cost is booked at its ceiling. The engine stops starting runs when the month's $5 is used.
+
+## Watch it (read-only SQL)
+```sql
+SELECT status, count(*) FROM outreach_leads GROUP BY 1 ORDER BY 2 DESC;
+SELECT date_trunc('day', started_at) AS day, query, items_found, leads_added, usd, status FROM outreach_runs ORDER BY started_at DESC LIMIT 20;
+SELECT to_char(started_at, 'YYYY-MM') AS month, round(sum(usd), 2) AS spent FROM outreach_runs GROUP BY 1 ORDER BY 1 DESC;
+```
+
+## Not in V1
+Instagram scraping (its terms forbid it and it rarely has phone numbers), automatic WhatsApp number checks, sending from a second API number (the sender is one function, `defaultSend` in `src/outreach/jobs.ts`; a dedicated number also needs a webhook routing guard because the main webhook does not filter by receiving number), a dashboard.
+
+## Rollback
+Set `OUTREACH_ENABLED` to empty and restart: everything stops. Revert the merge commit to remove the code; `DROP TABLE IF EXISTS outreach_runs; DROP TABLE IF EXISTS outreach_leads;` removes the data.

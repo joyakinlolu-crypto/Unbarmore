@@ -178,6 +178,8 @@ export async function createBusiness(phone: string, name: string, ownerName: str
   must(await db.from('business_users').insert({
     business_id: biz.id, phone_number: phone, full_name: ownerName ?? 'Owner', role: 'owner',
   }), 'createOwnerUser');
+  // A prospect from the internal outreach list just signed up: mark that lead converted so follow-ups stop. Lazy import, never throws, no effect if the outreach tables do not exist.
+  await import('../outreach/convert.js').then((m) => m.markLeadConverted(phone, biz.id)).catch(() => 0);
   return biz;
 }
 

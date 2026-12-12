@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { firstNgMobile, normaliseNgMobile } from '../outreach/phone.js';
+import { loadOutreachConfig } from '../outreach/config.js';
+import { displayName, OPT_OUT_LINE, renderMessage, stripUrls, waMeUrl } from '../outreach/scripts.js';
+import type { Lead } from '../outreach/types.js';
+
+describe('Nigerian mobile numbers', () => {
+  it('every common way of writing one becomes 234XXXXXXXXXX', () => {
+    for (const raw of ['0803 123 4567', '+234 803 123 4567', '2348031234567', '(0803) 1234567', '803-123-4567', '08031234567', '+2348031234567', '0803.123.4567', ' 0803 123 4567 ', '+234 0803 123 4567']) expect(normaliseNgMobile(raw), raw).toBe('2348031234567');
+  });
+  it('accepts every mobile prefix family', () => {
+    for (const p of ['701', '702', '705', '708', '709', '802', '803', '805', '807', '808', '809', '810', '813', '816', '818', '819', '901', '903', '907', '909', '911', '915', '918', '919']) expect(normaliseNgMobile(`0${p}1234567`), p).toBe(`234${p}1234567`);
+  });
+  it('refuses landlines, toll-free, premium, wrong length and junk', () => {
+    for (const bad of ['01 234 5678', '02 234 5678', '0123456789', '08001234567', '07001234567', '0803 123 456', '0803 123 45678', '12345', '', 'call us', '08030000000', '+1 415 555 2671', '0801 1234567', '0910 1234567', '234 80 3123 456']) expect(normaliseNgMobile(bad), bad).toBeNull();
+  });
+  it('null and undefined are simply no number', () => { expect(normaliseNgMobile(null)).toBeNull(); expect(normaliseNgMobile(undefined)).toBeNull(); });
+  it('a field with several numbers gives the first real mobile, skipping landlines', () => {
+    expect(firstNgMobile('01 234 5678, 0803 123 4567')).toBe('2348031234567');
+    expect(firstNgMobile('0701 234 5678 / 0803 123 4567')).toBe('2347012345678');
+    expect(firstNgMobile('0803 123 4567 or 0701 234 5678')).toBe('2348031234567');
+    expect(firstNgMobile('Tel: 0803 123 4567; Fax: 01 234 5678')).toBe('2348031234567');
+    expect(firstNgMobile('08031234567 07012345678')).toBe('2348031234567');
+    expect(firstNgMobile('01 234 5678')).toBeNull(); expect(firstNgMobile('')).toBeNull();
+  });
+});
+
+describe('settings', () => {
+  it('everything is off or empty by default: disabled, no claims, safe caps, a batch of 20', () => {
+    const c = loadOutreachConfig({});
+    expect(c).toMatchObject({ enabled: false, operatorPhone: null, apifyToken: null, targets: [], batchSize: 20, monthlyCapUsd: 5, runCapUsd: 1, maxPlacesPerRun: 40, verifiedWinClaim: '', batchDeadlineClaim: '', retentionDays: 90, actorId: 'compass~crawler-google-places' });
+  });
+  it('reads the values, cleans the operator number, and keeps every number inside safe limits', () => {
+    const c = loadOutreachConfig({ OUTREACH_ENABLED: 'TRUE', OUTREACH_OPERATOR_PHONE: '0803 123 4567', OUTREACH_LINK_BASE: 'https://api.example.com//', OUTREACH_TARGETS: 'pharmacies in Ibadan; boutiques in Lekki\nsalons in Ikeja;', OUTREACH_DAILY_BATCH: '500', OUTREACH_APIFY_MONTHLY_CAP_USD: '-3', OUTREACH_MAX_PLACES_PER_RUN: 'lots', APIFY_API_TOKEN: ' tok ', WHATSAPP_DISPLAY_NUMBER: '234700000001' });
+    expect(c).toMatchObject({ enabled: true, operatorPhone: '2348031234567', linkBase: 'https://api.example.com', targets: ['pharmacies in Ibadan', 'boutiques in Lekki', 'salons in Ikeja'], batchSize: 50, monthlyCapUsd: 0, maxPlacesPerRun: 40, apifyToken: 'tok', botNumber: '234700000001' });
+  });
+  it('a bad operator number or a broken extra-input setting never throws', () => {
+    expect(loadOutreachConfig({ OUTREACH_OPERATOR_PHONE: 'abc' }).operatorPhone).toBeNull();
+    expect(loadOutreachConfig({ OUTREACH_APIFY_INPUT_EXTRA: '{not json' }).extraInput).toEqual({});
+    expect(loadOutreachConfig({ OUTREACH_APIFY_INPUT_EXTRA: '{"maxReviews":3}' }).extraInput).toEqual({ maxReviews: 3 });
+  });
+});
+
+const lead = (over: Partial<Lead> = {}): Lead => ({ id: 'l1', code: 'k7m2p9xa', business_name: 'Ade Pharmacy', category: 'Pharmacy', city_area: 'Bodija', phone_e164: '2348031234567', source_platform: 'google_maps', source_ref: null, last_active_signal: null, is_whatsapp_valid: null, sequence_step: 0, status: 'queued', dropped_on: null, dropped_step: null, drop_no: null, opened_at: null, last_opened_at: null, last_contacted_at: null, next_followup_at: null, opt_out_reason: null, converted_business_id: null, converted_user_id: null, converted_at: null, created_at: '2026-12-12T00:00:00Z', ...over });
+const none = { verifiedWinClaim: '', batchDeadlineClaim: '' };
+
+describe('the three messages', () => {
+  it('step 1: the opener, with the business name and area, no link', () => {
+    const m = renderMessage(lead(), 1, none);
+    expect(m).toMatch(/Ade Pharmacy!/); expect(m).toMatch(/Bodija/); expect(m).toMatch(/getting new customers to message you, or getting the ones who ask 'How much\?' to actually pay\?/);
+    expect(m).not.toMatch(/STOP/);                                                       // the opener asks a question; the opt-out line starts at step 2
+  });
+  it('NO message ever contains a web address, and every message stays a short chat message', () => {
+    for (const step of [1, 2, 3] as const) for (const code of ['k7m2p9xa', 'abcdefgh', 'zzzzzzzz', 'm3n4p5q6']) {
+      const m = renderMessage(lead({ code }), step, none);
+      expect(m, `${step}`).not.toMatch(/https?:|www\.|\.com|wa\.me/i); expect(m.length).toBeLessThan(700);
+    }
+  });
+  it('steps 2 and 3 carry the opt-out line; step 1 does not', () => {
+    expect(renderMessage(lead(), 2, none)).toContain(OPT_OUT_LINE); expect(renderMessage(lead(), 3, none)).toContain(OPT_OUT_LINE); expect(renderMessage(lead(), 1, none)).not.toContain(OPT_OUT_LINE);
+    expect(OPT_OUT_LINE).toBe("Reply STOP and I won't message you again.");
+  });
+  it('BY DEFAULT there is no invented proof and no false deadline: no money figure, no "this week", no "closing"', () => {
+    for (const step of [2, 3] as const) { const m = renderMessage(lead(), step, none); expect(m).not.toMatch(/₦\s?\d|recovered|used it this week|closing|before moving to paid/i); }
+  });
+  it('step 2 offers the REAL free trial length, and step 3 the choice to be crossed off', () => {
+    expect(renderMessage(lead(), 2, none)).toMatch(/test it free for 14 days/); expect(renderMessage(lead(), 3, none)).toMatch(/Should I cross Ade Pharmacy off the list/);
+  });
+  it('the two claim settings are used ONLY when set, with the lead\'s own details filled in', () => {
+    const cfg = { verifiedWinClaim: 'A {category} owner in {city_area} recovered ₦40,000 in her first week.', batchDeadlineClaim: 'Our free onboarding for {city_area} ends on 20 December.' };
+    expect(renderMessage(lead(), 2, cfg)).toContain('A pharmacy owner in Bodija recovered ₦40,000 in her first week.');
+    expect(renderMessage(lead(), 3, cfg)).toContain('Our free onboarding for Bodija ends on 20 December.');
+    expect(renderMessage(lead(), 1, cfg)).not.toContain('₦40,000');
+  });
+  it('a web address typed into a claim setting is removed, so a link can never reach a message', () => {
+    const m = renderMessage(lead(), 2, { verifiedWinClaim: 'See https://example.com/story or www.example.com for proof.', batchDeadlineClaim: '' });
+    expect(m).not.toMatch(/https?:|www\./); expect(stripUrls('go to https://x.co now')).toBe('go to now');
+  });
+  it('the same lead always gets the same wording, and different leads get some variety', () => {
+    expect(renderMessage(lead(), 1, none)).toBe(renderMessage(lead(), 1, none));
+    const set = new Set(['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee', 'ffffffff', 'gggggggg', 'hhhhhhhh'].map((code) => renderMessage(lead({ code }), 1, none)));
+    expect(set.size).toBeGreaterThan(1);
+  });
+  it('no area: the opener still reads naturally', () => { expect(renderMessage(lead({ city_area: null }), 1, none)).toMatch(/I came across your business listing—/); });
+  it('names are tidied: ALL CAPS become readable and long names are cut', () => {
+    expect(displayName('ADE PHARMACY & STORES')).toBe('Ade Pharmacy & Stores'); expect(displayName('  Mama   Tunde  Fabrics ')).toBe('Mama Tunde Fabrics'); expect(displayName('A'.repeat(60)).length).toBeLessThanOrEqual(40);
+    expect(displayName('GTBank')).toBe('GTBank');
+  });
+  it('the tap-to-send link opens WhatsApp on the lead with the message already typed (and encoded)', () => {
+    const u = new URL(waMeUrl(lead(), 2, none));
+    expect(u.origin + u.pathname).toBe('https://wa.me/2348031234567'); expect(u.searchParams.get('text')).toBe(renderMessage(lead(), 2, none));
+  });
+});

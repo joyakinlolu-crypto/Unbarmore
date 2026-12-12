@@ -1,0 +1,59 @@
+import { TRIAL_DAYS } from '../config/plans.js';
+import type { OutreachConfig } from './config.js';
+import type { Lead, Step } from './types.js';
+
+/**
+ * The three messages (day 1, day 3, day 6). Rules baked in, each covered by a test:
+ *  - NO link inside the message body (a cold message with a link is how a number gets reported). The setup link is sent only after the person replies.
+ *  - Steps 2 and 3 end with "Reply STOP and I won't message you again."
+ *  - No invented proof: the "someone recovered ₦X" line and the "closing this week" line exist ONLY if VERIFIED_WIN_CLAIM / BATCH_DEADLINE_CLAIM are set to something real.
+ *  - Small wording variations per lead (chosen by its code, so the same lead always gets the same text) so that hundreds of messages are not word-for-word identical.
+ */
+export const OPT_OUT_LINE = "Reply STOP and I won't message you again.";
+
+const hash = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const pick = <T,>(code: string, salt: number, xs: readonly T[]): T => xs[(hash(code) + salt) % xs.length]!;
+
+/** A listing name tidied for a greeting: spaces collapsed, ALL CAPS made readable, kept short. */
+export function displayName(raw: string): string {
+  let n = raw.replace(/\s+/g, ' ').trim();
+  if (n.length > 3 && n === n.toUpperCase() && /[A-Z]/.test(n)) n = n.toLowerCase().replace(/(^|[\s(&/-])([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
+  return n.length > 40 ? `${n.slice(0, 39).trim()}…` : n;
+}
+
+/** Take any web address out of text (the claim settings are typed by a person; a link must never reach the message body). */
+export const stripUrls = (t: string) => t.replace(/\bhttps?:\/\/\S+|\bwww\.\S+/gi, '').replace(/\s{2,}/g, ' ').trim();
+
+const fill = (t: string, l: Lead) => t.replace(/\{business_name\}/g, displayName(l.business_name)).replace(/\{category\}/g, (l.category ?? 'business').toLowerCase()).replace(/\{city_area\}/g, l.city_area ?? 'your area');
+
+export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 'verifiedWinClaim' | 'batchDeadlineClaim'>): string {
+  const name = displayName(lead.business_name);
+  const area = lead.city_area?.trim();
+  if (step === 1) {
+    const hello = pick(lead.code, 0, ['Good morning', 'Hello', 'Hi'] as const);
+    const found = area ? `I came across your business listing in ${area}` : 'I came across your business listing';
+    const love = pick(lead.code, 1, ["love what you're building", 'it looks like you are building something good'] as const);
+    return `${hello} ${name}! 👋 ${found}—${love}. Quick question from one business builder to another: in this current economy, what's giving you a bigger headache right now—getting new customers to message you, or getting the ones who ask 'How much?' to actually pay?`;
+  }
+  const claim = cfg.verifiedWinClaim ? stripUrls(fill(cfg.verifiedWinClaim, lead)) : '';
+  const deadline = cfg.batchDeadlineClaim ? stripUrls(fill(cfg.batchDeadlineClaim, lead)) : '';
+  if (step === 2) {
+    return [
+      `Hey ${name}, quick follow-up—no pressure at all.`,
+      "Reason I reached out is we're currently onboarding 1,000 Nigerian business owners onto a simple WhatsApp assistant (Unbarmore) that helps track daily sales, chase unpaid 'I'll get back to you' chats, and stop silent cash leaks—all via normal WhatsApp chat or voice notes.",
+      claim,
+      `Want me to drop the 2-minute setup link so you can test it free for ${TRIAL_DAYS} days?`,
+      OPT_OUT_LINE,
+    ].filter(Boolean).join(' ');
+  }
+  const hello = pick(lead.code, 2, ['Good morning', 'Hello'] as const);
+  return [
+    `${hello} ${name}! I know how busy running a business gets, so I won’t clog your DM.`.replace('’', "'"),
+    deadline,
+    `Should I cross ${name} off the list, or do you want me to send the quick WhatsApp test link?`,
+    OPT_OUT_LINE,
+  ].filter(Boolean).join(' ');
+}
+
+/** The tap-to-send link for a lead's message. The message is NOT stored: it is built here each time, so editing the wording changes every link at once. */
+export const waMeUrl = (lead: Lead, step: Step, cfg: Pick<OutreachConfig, 'verifiedWinClaim' | 'batchDeadlineClaim'>): string => `https://wa.me/${lead.phone_e164}?text=${encodeURIComponent(renderMessage(lead, step, cfg))}`;

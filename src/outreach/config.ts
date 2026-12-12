@@ -1,0 +1,48 @@
+/**
+ * Everything the outreach engine can be told, from environment variables. Pure: pass in the environment (tests do) so nothing here reads global state.
+ * OFF unless OUTREACH_ENABLED=true. The two "claim" lines are EMPTY by default and only ever filled with something real and verified.
+ */
+export interface OutreachConfig {
+  enabled: boolean;
+  operatorPhone: string | null;
+  linkBase: string | null;
+  botNumber: string | null;
+  apifyToken: string | null;
+  actorId: string;
+  targets: string[];
+  batchSize: number;
+  monthlyCapUsd: number;
+  runCapUsd: number;
+  maxPlacesPerRun: number;
+  verifiedWinClaim: string;
+  batchDeadlineClaim: string;
+  retentionDays: number;
+  extraInput: Record<string, unknown>;
+}
+type Env = Record<string, string | undefined>;
+const num = (v: string | undefined, d: number, min: number, max: number) => { const n = Number(v); return Number.isFinite(n) && v !== undefined && v !== '' ? Math.min(max, Math.max(min, n)) : d; };
+
+export function loadOutreachConfig(e: Env = process.env): OutreachConfig {
+  const digits = (v: string | undefined) => (v ?? '').replace(/\D/g, '');
+  let op = digits(e.OUTREACH_OPERATOR_PHONE);
+  if (op.length === 11 && op.startsWith('0')) op = `234${op.slice(1)}`;
+  let extra: Record<string, unknown> = {};
+  try { const j = e.OUTREACH_APIFY_INPUT_EXTRA ? JSON.parse(e.OUTREACH_APIFY_INPUT_EXTRA) : {}; if (j && typeof j === 'object' && !Array.isArray(j)) extra = j as Record<string, unknown>; } catch { /* ignored: a bad extra input must not stop the engine */ }
+  return {
+    enabled: (e.OUTREACH_ENABLED ?? '').toLowerCase() === 'true',
+    operatorPhone: /^234\d{10}$/.test(op) ? op : null,
+    linkBase: (e.OUTREACH_LINK_BASE ?? '').trim().replace(/\/+$/, '') || null,
+    botNumber: digits(e.WHATSAPP_DISPLAY_NUMBER) || null,
+    apifyToken: (e.APIFY_API_TOKEN ?? '').trim() || null,
+    actorId: (e.OUTREACH_APIFY_ACTOR ?? '').trim() || 'compass~crawler-google-places',
+    targets: (e.OUTREACH_TARGETS ?? '').split(/[;\n]+/).map((t) => t.trim()).filter(Boolean),
+    batchSize: Math.round(num(e.OUTREACH_DAILY_BATCH, 20, 1, 50)),
+    monthlyCapUsd: num(e.OUTREACH_APIFY_MONTHLY_CAP_USD, 5, 0, 1000),
+    runCapUsd: num(e.OUTREACH_APIFY_RUN_CAP_USD, 1, 0, 100),
+    maxPlacesPerRun: Math.round(num(e.OUTREACH_MAX_PLACES_PER_RUN, 40, 1, 500)),
+    verifiedWinClaim: (e.VERIFIED_WIN_CLAIM ?? '').trim(),
+    batchDeadlineClaim: (e.BATCH_DEADLINE_CLAIM ?? '').trim(),
+    retentionDays: Math.round(num(e.OUTREACH_RETENTION_DAYS, 90, 7, 3650)),
+    extraInput: extra,
+  };
+}

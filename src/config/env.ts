@@ -41,6 +41,14 @@ const schema = z.object({
   FLYERS_ENABLED: z.string().optional(),
   /** Who gets the line-by-line photo-to-catalogue review: empty = nobody (old behaviour), "all", or comma-separated business ids. */
   CATALOGUE_REVIEW_FOR: z.string().optional(),
+  /** INTERNAL OUTREACH ENGINE (src/outreach). Off unless OUTREACH_ENABLED=true. The other settings are read by src/outreach/config.ts. */
+  OUTREACH_ENABLED: z.string().optional(),
+  OUTREACH_OPERATOR_PHONE: z.string().optional(),
+  OUTREACH_LINK_BASE: z.string().optional(),
+  OUTREACH_TARGETS: z.string().optional(),
+  APIFY_API_TOKEN: z.string().optional(),
+  VERIFIED_WIN_CLAIM: z.string().optional(),
+  BATCH_DEADLINE_CLAIM: z.string().optional(),
   /** Photos used (and cleaned by the paid image model, ~₦60 each) per video. Photo cleanup is ~90% of the AI bill, so these are the cost dials. */
   VIDEO_MAX_PHOTOS_FULL: z.coerce.number().int().min(1).max(5).default(3),
   VIDEO_MAX_PHOTOS_MINI: z.coerce.number().int().min(1).max(3).default(2),

@@ -111,6 +111,7 @@ import { staffExpenseSettingReply } from '../flows/staffSettings.js';
 import { checklistReply } from '../flows/onboarding.js';
 import { setReminders } from '../flows/reminders.js';
 import { adminStatsReply, isAdmin, supportReply } from '../flows/platform.js';
+import { maybeOperatorCommand } from '../outreach/jobs.js';
 
 export interface InboundJob { msg: WaInboundMessage; profileName: string | null }
 export type InboundJobData = InboundJob & ClaimState;
@@ -248,6 +249,11 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
   if (isAdmin(phone)) { // the owner just messaged: their 24h window is open, so hand over any alerts that were waiting
     const missed = await missedAlertsReply(phone);
     if (missed) await sendReplySafely(missed, phone);
+  }
+  // OUTREACH (internal): the founder's commands (DROP, SENT BATCH, REPLIED 3 …) from the configured operator number only. Everyone else is untouched, with no database work.
+  if (msg.type === 'text') {
+    const out = await maybeOperatorCommand(phone, msg.text?.body ?? '');
+    if (out !== null) return reply(phone).text(out);
   }
   if (msg.type === 'text' && isAdmin(phone) && /^catalogue\s+stats$/i.test(msg.text?.body?.trim() ?? '')) return catalogueStatsReply(phone, redis);
   if (msg.type === 'text' && isAdmin(phone) && /^(?:guard|safety)\s+stats$/i.test(msg.text?.body?.trim() ?? '')) return reply(phone).text(formatGuardStats(await readGuardStats(redis)));

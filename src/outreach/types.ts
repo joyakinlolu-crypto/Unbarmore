@@ -1,0 +1,41 @@
+export type LeadStatus = 'queued' | 'active' | 'replied' | 'converted' | 'opted_out' | 'no_whatsapp' | 'completed';
+export type Step = 1 | 2 | 3;
+
+export interface Lead {
+  id: string;
+  code: string;
+  business_name: string;
+  category: string | null;
+  city_area: string | null;
+  phone_e164: string;
+  source_platform: 'google_maps' | 'instagram';
+  source_ref: string | null;
+  last_active_signal: string | null;
+  is_whatsapp_valid: boolean | null;
+  sequence_step: number;
+  status: LeadStatus;
+  dropped_on: string | null;
+  dropped_step: number | null;
+  drop_no: number | null;
+  opened_at: string | null;
+  last_opened_at: string | null;
+  last_contacted_at: string | null;
+  next_followup_at: string | null;
+  opt_out_reason: string | null;
+  converted_business_id: string | null;
+  converted_user_id: string | null;
+  converted_at: string | null;
+  created_at: string;
+}
+
+/** What a scraper hands over, before the phone number is cleaned and checked against everyone we already know. */
+export interface RawLead {
+  business_name: string;
+  category: string | null;
+  city_area: string | null;
+  raw_phone: string;
+  source_platform: 'google_maps' | 'instagram';
+  source_ref: string | null;
+  last_active_signal: string | null;
+}
+export type NewLead = Omit<RawLead, 'raw_phone'> & { phone_e164: string; code: string };
