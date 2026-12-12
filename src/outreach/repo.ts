@@ -1,0 +1,122 @@
+import crypto from 'node:crypto';
+import { db } from '../db/supabase.js';
+import type { Lead, LeadStatus, NewLead } from './types.js';
+
+/**
+ * ALL database access of the outreach engine, behind one interface. The logic modules (ingest, drop, commands) only know this interface, so they are tested
+ * with an in-memory copy; this file is the only place that knows the table names. Nothing in the product reads these tables.
+ */
+export interface Funnel { queued: number; active: number; sent: number; opened: number; replied: number; converted: number; optedOut: number; noWhatsapp: number; completed: number; total: number }
+
+export interface OutreachRepo {
+  knownPhones(phones: string[]): Promise<Set<string>>;
+  insertLeads(rows: NewLead[]): Promise<number>;
+  monthSpendUsd(sinceIso: string): Promise<number>;
+  lastRunByQuery(): Promise<Map<string, string>>;
+  startRun(query: string): Promise<string | null>;
+  finishRun(id: string, patch: { status: string; items_found: number; leads_added: number; usd: number; apify_run_id: string | null }): Promise<void>;
+  releaseOldDrops(today: string): Promise<void>;
+  todaysDrop(today: string): Promise<Lead[]>;
+  freshQueue(limit: number): Promise<Lead[]>;
+  dueFollowups(nowIso: string, limit: number): Promise<Lead[]>;
+  assignDrop(items: { id: string; step: number; no: number }[], today: string): Promise<void>;
+  latestDropDay(): Promise<string | null>;
+  byCode(code: string): Promise<Lead | null>;
+  byDropNo(day: string, no: number): Promise<Lead | null>;
+  markOpened(id: string, nowIso: string): Promise<void>;
+  markSent(ids: string[], step: number, nowIso: string, nextFollowupIso: string | null): Promise<number>;
+  setStatus(ids: string[], status: LeadStatus, patch?: Record<string, unknown>): Promise<number>;
+  funnel(): Promise<Funnel>;
+  shopCount(): Promise<number>;
+  convertByPhone(phone: string, businessId: string, userId: string | null): Promise<number>;
+  purge(cutoffIso: string): Promise<number>;
+}
+
+const CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+/** 8 characters from letters and digits that cannot be mistaken for each other (no 0, 1, i, l, o): about 8.5 × 10¹¹ possibilities, so a link cannot be guessed. */
+export const newCode = (): string => Array.from({ length: 8 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join('').replace(/[^a-z2-9]/g, 'x');
+const chunk = <T,>(a: T[], n = 200): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_v, i) => a.slice(i * n, (i + 1) * n));
+
+export function supabaseRepo(): OutreachRepo {
+  const leads = () => db.from('outreach_leads');
+  const count = async (f: (q: any) => any): Promise<number> => { const r = await f(leads().select('id', { count: 'exact', head: true })); return r.count ?? 0; };
+  return {
+    async knownPhones(phones) {
+      const out = new Set<string>();
+      for (const part of chunk(phones)) {
+        const [b, u, s, l] = await Promise.all([
+          db.from('businesses').select('owner_phone').in('owner_phone', part),
+          db.from('business_users').select('phone_number').in('phone_number', part),
+          db.from('whatsapp_sessions').select('phone_number').in('phone_number', part),
+          leads().select('phone_e164').in('phone_e164', part),
+        ]);
+        for (const r of (b.data ?? []) as { owner_phone: string }[]) out.add(r.owner_phone);
+        for (const r of (u.data ?? []) as { phone_number: string }[]) out.add(r.phone_number);
+        for (const r of (s.data ?? []) as { phone_number: string }[]) out.add(r.phone_number);
+        for (const r of (l.data ?? []) as { phone_e164: string }[]) out.add(r.phone_e164);
+      }
+      return out;
+    },
+    async insertLeads(rows) {
+      let added = 0;
+      for (const part of chunk(rows, 100)) {
+        const bulk = await leads().upsert(part, { onConflict: 'phone_e164', ignoreDuplicates: true }).select('id');
+        if (!bulk.error) { added += bulk.data?.length ?? 0; continue; }
+        for (const r of part) {                                                        // a code or a place id clashed: one at a time, a fresh code each retry
+          for (let t = 0; t < 3; t++) {
+            const one = await leads().insert(t ? { ...r, code: newCode() } : r).select('id');
+            if (!one.error) { added++; break; }
+            if ((one.error as { code?: string }).code !== '23505') break;
+            const dup = await leads().select('id').eq('phone_e164', r.phone_e164).maybeSingle();
+            if (dup.data) break;                                                       // the phone is already there: nothing to add
+          }
+        }
+      }
+      return added;
+    },
+    async monthSpendUsd(since) { const { data } = await db.from('outreach_runs').select('usd').gte('started_at', since).limit(1000); return ((data ?? []) as { usd: number }[]).reduce((a, r) => a + Number(r.usd ?? 0), 0); },
+    async lastRunByQuery() { const { data } = await db.from('outreach_runs').select('query, started_at').order('started_at', { ascending: false }).limit(500); const m = new Map<string, string>(); for (const r of (data ?? []) as { query: string; started_at: string }[]) if (!m.has(r.query)) m.set(r.query, r.started_at); return m; },
+    async startRun(query) { const r = await db.from('outreach_runs').insert({ query }).select('id'); return ((r.data ?? [])[0] as { id: string } | undefined)?.id ?? null; },
+    async finishRun(id, p) { await db.from('outreach_runs').update({ ...p, finished_at: new Date().toISOString() }).eq('id', id); },
+    async releaseOldDrops(today) { await leads().update({ dropped_on: null, dropped_step: null, drop_no: null }).lt('dropped_on', today); },
+    async todaysDrop(today) { const { data } = await leads().select('*').eq('dropped_on', today).order('drop_no', { ascending: true }).limit(200); return (data ?? []) as Lead[]; },
+    async freshQueue(limit) { const { data } = await leads().select('*').eq('status', 'queued').is('dropped_on', null).order('created_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
+    async dueFollowups(nowIso, limit) { const { data } = await leads().select('*').eq('status', 'active').is('dropped_on', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
+    async assignDrop(items, today) { for (const i of items) await leads().update({ dropped_on: today, dropped_step: i.step, drop_no: i.no, updated_at: new Date().toISOString() }).eq('id', i.id); },
+    async latestDropDay() { const { data } = await leads().select('dropped_on').not('dropped_on', 'is', null).order('dropped_on', { ascending: false }).limit(1); return ((data ?? [])[0] as { dropped_on: string } | undefined)?.dropped_on ?? null; },
+    async byCode(code) { const { data } = await leads().select('*').eq('code', code).maybeSingle(); return (data as Lead | null) ?? null; },
+    async byDropNo(day, no) { const { data } = await leads().select('*').eq('dropped_on', day).eq('drop_no', no).maybeSingle(); return (data as Lead | null) ?? null; },
+    async markOpened(id, nowIso) { await leads().update({ last_opened_at: nowIso }).eq('id', id); await leads().update({ opened_at: nowIso }).eq('id', id).is('opened_at', null); },
+    async markSent(ids, step, nowIso, next) {
+      if (!ids.length) return 0;
+      const r = await leads().update({ sequence_step: step, status: step >= 3 ? 'completed' : 'active', last_contacted_at: nowIso, next_followup_at: next, updated_at: nowIso })
+        .in('id', ids).lt('sequence_step', step).in('status', ['queued', 'active']).select('id');
+      return r.data?.length ?? 0;
+    },
+    async setStatus(ids, status, patch = {}) {
+      if (!ids.length) return 0;
+      const r = await leads().update({ status, next_followup_at: null, updated_at: new Date().toISOString(), ...patch }).in('id', ids).select('id');
+      return r.data?.length ?? 0;
+    },
+    async funnel() {
+      const [queued, active, sent, opened, replied, converted, optedOut, noWhatsapp, completed, total] = await Promise.all([
+        count((q) => q.eq('status', 'queued')), count((q) => q.eq('status', 'active')), count((q) => q.gte('sequence_step', 1)), count((q) => q.not('opened_at', 'is', null)),
+        count((q) => q.eq('status', 'replied')), count((q) => q.eq('status', 'converted')), count((q) => q.eq('status', 'opted_out')), count((q) => q.eq('status', 'no_whatsapp')),
+        count((q) => q.eq('status', 'completed')), count((q) => q),
+      ]);
+      return { queued, active, sent, opened, replied, converted, optedOut, noWhatsapp, completed, total };
+    },
+    async shopCount() { const r = await db.from('businesses').select('id', { count: 'exact', head: true }); return r.count ?? 0; },
+    async convertByPhone(phone, businessId, userId) {
+      const now = new Date().toISOString();
+      const r = await leads().update({ status: 'converted', converted_business_id: businessId, converted_user_id: userId, converted_at: now, next_followup_at: null, updated_at: now })
+        .eq('phone_e164', phone).neq('status', 'opted_out').neq('status', 'converted').select('id');
+      return r.data?.length ?? 0;
+    },
+    async purge(cutoffIso) {
+      const gone = await leads().delete().in('status', ['queued', 'active', 'completed', 'no_whatsapp']).lt('created_at', cutoffIso).select('id');
+      await leads().update({ business_name: '(removed)', category: null, city_area: null, source_ref: null }).eq('status', 'opted_out').lt('created_at', cutoffIso).neq('business_name', '(removed)');
+      return gone.data?.length ?? 0;
+    },
+  };
+}

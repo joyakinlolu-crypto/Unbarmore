@@ -35,6 +35,7 @@ import { eveningPromptLine } from '../lib/inquiry.js';
 import { eveningLines } from '../lib/evening.js';
 import { periodRange } from '../flows/insights.js';
 import { buildWeeklyReport, reportTemplateParams, reportText, weeklyPushBody } from '../flows/reports.js';
+import { outreachDropJob, outreachIngestJob } from '../outreach/jobs.js';
 
 const TZ = 'Africa/Lagos';
 
@@ -48,6 +49,8 @@ export async function registerSchedules(): Promise<void> {
   await cronQueue.upsertJobScheduler('daily-push', { pattern: '0 20 * * *', tz: TZ }, { name: 'daily-push' });
   await cronQueue.upsertJobScheduler('storage-cleanup', { pattern: '30 3 * * *', tz: TZ }, { name: 'storage-cleanup' });
   await cronQueue.upsertJobScheduler('ledger-reconcile', { pattern: '*/5 * * * *', tz: TZ }, { name: 'ledger-reconcile' });   // applies delayed settlements/refunds within minutes of the database returning
+  await cronQueue.upsertJobScheduler('outreach-ingest', { pattern: '30 5 * * *', tz: TZ }, { name: 'outreach-ingest' });   // internal growth engine: no-op unless OUTREACH_ENABLED=true
+  await cronQueue.upsertJobScheduler('outreach-drop', { pattern: '30 8 * * *', tz: TZ }, { name: 'outreach-drop' });
   await cronQueue.upsertJobScheduler('sunday-ceo', { pattern: '0 18 * * 0', tz: TZ }, { name: 'sunday-ceo' });
 }
 
@@ -292,6 +295,8 @@ export function startCronWorker() {
         case 'daily-checkin': return dailyCheckin();
         case 'daily-push': return dailyPush();
         case 'sunday-ceo': return sundayCeo();
+        case 'outreach-ingest': return outreachIngestJob();
+        case 'outreach-drop': { await outreachDropJob(); return; }
         case 'storage-cleanup': { const r = await cleanupStorage(); console.log('[cron] storage cleanup', JSON.stringify(r)); return; }
       }
     },

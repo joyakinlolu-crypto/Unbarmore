@@ -17,6 +17,7 @@ import { checkRedisSafety } from './lib/redisSafety.js';
 import { Redis } from 'ioredis';
 import { timingSafeEqual } from 'node:crypto';
 import { videoQueue } from './lib/queues.js';
+import { registerOutreachRoutes } from './outreach/routes.js';
 
 const app = Fastify({
   logger: { level: env.NODE_ENV === 'production' ? 'info' : 'debug', redact: ['req.headers.authorization', 'req.headers["x-hub-signature-256"]'] },
@@ -41,6 +42,7 @@ await app.register(rateLimit, { global: false });
 // Liveness only (Railway restarts the container if this stops answering). Deliberately does NOT touch the database:
 // a database outage can't be fixed by restarting the bot, and restart loops would only make it worse.
 app.get('/healthz', async () => ({ ok: true }));
+registerOutreachRoutes(app);   // GET /o/:code, the short tap-to-send links of the internal outreach drop (404 unless OUTREACH_ENABLED=true)
 
 const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
