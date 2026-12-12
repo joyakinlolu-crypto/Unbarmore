@@ -157,7 +157,7 @@ function servePhoto() {
 const customersPhoto = (rows: Record<string, string>[] = [{ name: 'Mama Tunde', phone: '0803 123 4567' }, { name: 'Femi Bello', phone: '08051234567' }, { name: 'Kalu' }]) => { h.state.photo = { kind: 'customers', rows }; };
 const pendingOf = (tk: string) => JSON.parse(String(h.state.redis.get(`pending:${OWNER}:${tk}`)));
 
-const withOutreach = (over: Record<string, string> = {}) => Object.assign(process.env, { OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: OWNER, OUTREACH_LINK_BASE: 'https://bot.example.com', ...over });
+const withOutreach = (over: Record<string, string> = {}) => Object.assign(process.env, { OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: OWNER, OUTREACH_LINK_BASE: 'https://bot.mybiz.ng', ...over });
 const clean = () => { for (const k of ['OUTREACH_ENABLED', 'OUTREACH_OPERATOR_PHONE', 'OUTREACH_LINK_BASE']) delete process.env[k]; };
 import { afterEach } from 'vitest';
 afterEach(clean);

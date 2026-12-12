@@ -14,21 +14,39 @@ export const OPT_OUT_LINE = "Reply STOP and I won't message you again.";
 const hash = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const pick = <T,>(code: string, salt: number, xs: readonly T[]): T => xs[(hash(code) + salt) % xs.length]!;
 
-/** A listing name tidied for a greeting: spaces collapsed, ALL CAPS made readable, kept short. */
+/**
+ * A listing name tidied for a greeting: spaces collapsed, ALL CAPS made readable, a slogan in brackets or after a dash or bar removed
+ * ("Moyinsignifash Ibadan(Best fashion designer)" → "Moyinsignifash Ibadan"), and cut at a whole word when it is still long.
+ */
 export function displayName(raw: string): string {
   let n = raw.replace(/\s+/g, ' ').trim();
+  const stripped = n.replace(/\s*[([{].*$/, '').replace(/\s+[-–—|:]\s+.*$/, '').replace(/\s*[-–—|:]+$/, '').trim();
+  if (stripped.length >= 3) n = stripped;
   if (n.length > 3 && n === n.toUpperCase() && /[A-Z]/.test(n)) n = n.toLowerCase().replace(/(^|[\s(&/-])([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
-  return n.length > 40 ? `${n.slice(0, 39).trim()}…` : n;
+  if (n.length <= 34) return n;
+  const cut = n.slice(0, 34), at = cut.lastIndexOf(' ');
+  return (at >= 12 ? cut.slice(0, at) : cut).trim();
+}
+
+const NOT_AN_AREA = /^(?:shop|shops|plaza|block|suite|floor|no\.?|unit|stall|room|mall|complex|market|building|plot|beside|opposite|opp\.?|behind|off|km|house)\b/i;
+/**
+ * The area to put in a message: a real place name ("Bodija", "New Bodija", "Ring Road"), or null. A street address fragment ("Shop L 7", "Block 3 Adeoyo Plaza",
+ * "12 Awolowo Road") is never an area, and neither is anything with a digit or a very long text. Null makes the message say "your business listing" with no place.
+ */
+export function cleanArea(raw: string | null | undefined): string | null {
+  const a = String(raw ?? '').replace(/\s+/g, ' ').trim().replace(/[,.;]+$/, '');
+  if (a.length < 3 || a.length > 26 || /\d/.test(a) || NOT_AN_AREA.test(a)) return null;
+  return a;
 }
 
 /** Take any web address out of text (the claim settings are typed by a person; a link must never reach the message body). */
 export const stripUrls = (t: string) => t.replace(/\bhttps?:\/\/\S+|\bwww\.\S+/gi, '').replace(/\s{2,}/g, ' ').trim();
 
-const fill = (t: string, l: Lead) => t.replace(/\{business_name\}/g, displayName(l.business_name)).replace(/\{category\}/g, (l.category ?? 'business').toLowerCase()).replace(/\{city_area\}/g, l.city_area ?? 'your area');
+const fill = (t: string, l: Lead) => t.replace(/\{business_name\}/g, displayName(l.business_name)).replace(/\{category\}/g, (l.category ?? 'business').toLowerCase()).replace(/\{city_area\}/g, cleanArea(l.city_area) ?? 'your area');
 
 export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 'verifiedWinClaim' | 'batchDeadlineClaim'>): string {
   const name = displayName(lead.business_name);
-  const area = lead.city_area?.trim();
+  const area = cleanArea(lead.city_area);
   if (step === 1) {
     const hello = pick(lead.code, 0, ['Good morning', 'Hello', 'Hi'] as const);
     const found = area ? `I came across your business listing in ${area}` : 'I came across your business listing';

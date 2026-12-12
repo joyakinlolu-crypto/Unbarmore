@@ -460,3 +460,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Outreach: learn what works, and stop paying twice (feat/outreach-learning)
 - A search now runs ONCE then rests 60 days (the same search returns the same places). Every lead remembers its search; `OUTREACH STATS` has a By-search table; `OUTREACH RUN` runs one search on demand. Needs migration 043 (one column); until it is run, leads are still saved (without the search name). Details and suggested first searches: `docs/OUTREACH_ENGINE.md`.
+
+### Outreach: clean names and areas, and a guard for the link address (fix/outreach-clean-names)
+- Seen on the first real drop: the links were dead because OUTREACH_LINK_BASE was still the example address from the instructions, and one lead's "area" was a shop number ("Shop L 7"). Now: an example/placeholder link address is refused and the drop says so at the top and uses full working links; an area is only ever a place name (never "Shop L 7", "12 Awolowo Road", "Block 3 Plaza"); a listing's slogan in brackets or after a dash is dropped from the name and long names are cut at a whole word. Already-saved leads are fixed too (cleaned when the message is made). No database change.

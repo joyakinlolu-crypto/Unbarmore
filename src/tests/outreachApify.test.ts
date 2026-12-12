@@ -8,8 +8,10 @@ describe('cleaning a Google Maps place', () => {
   it('name, category, area, phone and place id', () => {
     expect(normaliseGoogleMapsItem(place())).toEqual({ business_name: 'ADE PHARMACY', category: 'Pharmacy', city_area: 'Bodija', raw_phone: '0803 123 4567', source_platform: 'google_maps', source_ref: 'ChIJabc123', last_active_signal: null });
   });
-  it('the area falls back to the street, then the city', () => {
+  it('the area falls back to the street, then the city, but a street address fragment is never used as the area', () => {
     expect(normaliseGoogleMapsItem(place({ neighborhood: undefined }))!.city_area).toBe('Bodija Market Road');
+    expect(normaliseGoogleMapsItem(place({ neighborhood: undefined, street: 'Shop L 7, Bodija Market, Ibadan' }))!.city_area).toBe('Ibadan');
+    expect(normaliseGoogleMapsItem(place({ neighborhood: '12 Awolowo Road', street: undefined, city: 'Ibadan' }))!.city_area).toBe('Ibadan');
     expect(normaliseGoogleMapsItem(place({ neighborhood: undefined, street: undefined }))!.city_area).toBe('Ibadan');
     expect(normaliseGoogleMapsItem(place({ neighborhood: undefined, street: undefined, city: undefined }))!.city_area).toBeNull();
   });
