@@ -87,3 +87,7 @@ The setup link given by `REPLY n yes` is `wa.me/<bot>?text=Hi #outreach <code>`.
 ## How the answers are written
 `REPLY n 1|2|price` now give the problem, one small thing to try with their own numbers, and the tagged setup link in the SAME message (no "want the link?" question). The one check-in (two mornings later, only if they have not signed up) is "did you get a chance to try it?" with the link again.
 
+## JOURNEY (Road to 1,000)
+`JOURNEY` from the Unbarmore number: the day of the challenge, total shops and how many are new since the start, the last 24 hours / this week / the week before, how many new shops logged a real (confirmed) entry and how many pay, where they came from (the `#tag` they used; no tag = direct), the outreach funnel and the month's Apify spend (with cost per outreach signup), then two DRAFT posts (a daily line and a weekly recap) using only counted numbers. What only a person knows is left as `[brackets]`. From the Acenook number it shows that campaign's own run (sent, replied, ordered, spend).
+Settings (all optional, in Railway): `JOURNEY_START_DATE` (default 2026-12-14), `JOURNEY_DAYS` (30), `JOURNEY_SPRINT_GOAL` (100), `JOURNEY_GOAL` (1000), `JOURNEY_NO_ADS=true` (only if no ad money was spent; the drafts say "without ads" only then). Everything is counted from each shop's own signup time, so no snapshots or migration are needed. Fake test numbers (2349000000...) are not counted.
+

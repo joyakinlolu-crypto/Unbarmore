@@ -65,5 +65,5 @@ export async function maybeOperatorCommand(phone: string, text: string, env: Rec
   if (!cmd) return looksLikeCommandAttempt(text) ? COMMAND_HINT : null;
   const repo = repoFor(cfg, env);
   if (!(await isForOutreach(cmd, repo))) return null;      // "STOP reminders" and the like: not a shop name, so it is the normal bot's
-  return runOperatorCommand(cmd, repo, cfg, new Date(), { startSearch: () => startSearch(cfg, send, env) });
+  return runOperatorCommand(cmd, repo, cfg, new Date(), { startSearch: () => startSearch(cfg, send, env), env });
 }

@@ -500,3 +500,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Repeat-entry note at save time (feat/duplicate-entry-warning)
 - When the owner is about to Confirm an entry that repeats one already saved (or waiting) in the last 24 hours (same kind, same amount, and the same words or saved within 15 minutes), the proposal carries one note: "Looks like a repeat... nothing is saved until you tap Confirm". It never blocks and never changes the entry. New `flows/duplicateWarning.ts`, one line in `proposeBatch`. No migration. Rollback: revert the merge commit.
 
+### JOURNEY command (feat/journey-command)
+- `JOURNEY` from the outreach numbers: Road to 1,000 numbers counted from the database plus draft daily and weekly posts (see `docs/OUTREACH_ENGINE.md`). New `outreach/journey.ts`. No migration. Rollback: revert the merge commit.
+
