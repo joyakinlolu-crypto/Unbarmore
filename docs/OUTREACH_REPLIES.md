@@ -20,6 +20,7 @@ Instead of copying from this page, send the outreach bot one short command. It r
 
 - `REPLY 3 1` they chose 1 (profit)
 - `REPLY 3 2` they chose 2 (customers who owe)
+- `REPLY 3 both` they answered "1 and 2" (one reply with both small tasks and the link)
 - `REPLY 3 yes` they want the setup link (the link carries their own code, so the signup is matched to them even from another phone)
 - `REPLY 3 who` / `REPLY 3 how` / `REPLY 3 price` the common questions
 - `REPLY 3 no` not interested (also stops all messages to them, for good)

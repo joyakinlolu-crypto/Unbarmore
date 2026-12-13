@@ -8,11 +8,12 @@ import type { Lead } from './types.js';
  * PLAIN TEXT ONLY: no emoji and no naira sign. Some phones turn those into "?" boxes on the way into WhatsApp, so prices are written "N10,000".
  * Everything said here is true today; nothing invents a customer story, a result or a deadline. Pure.
  */
-export type ReplyKey = '1' | '2' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge';
+export type ReplyKey = '1' | '2' | 'both' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge';
 
 const ALIASES: Record<string, ReplyKey> = {
   '1': '1', profit: '1',
   '2': '2', owe: '2', owed: '2', debt: '2',
+  both: 'both', all: 'both', '12': 'both',
   yes: 'yes', y: 'yes', link: 'yes', setup: 'yes',
   who: 'who',
   how: 'how', number: 'how',
@@ -25,6 +26,7 @@ export const parseReplyKey = (w: string | undefined): ReplyKey | null => (w ? AL
 export const REPLY_MENU = [
   'REPLY 3 1: they chose 1 (profit)',
   'REPLY 3 2: they chose 2 (customers who owe)',
+  'REPLY 3 both: they answered "1 and 2"',
   'REPLY 3 yes: they want the setup link',
   'REPLY 3 who: "who is this?"',
   'REPLY 3 how: "how did you get my number?"',
@@ -34,7 +36,7 @@ export const REPLY_MENU = [
 ];
 
 /** Answers after which we wait: they have not signed up, so ONE gentle check-in (with the link again) comes back in the drop two days later. (After "how did you get my number" we do not nudge.) */
-export const NUDGE_AFTER: ReadonlySet<ReplyKey> = new Set(['1', '2', 'who', 'price']);
+export const NUDGE_AFTER: ReadonlySet<ReplyKey> = new Set(['1', '2', 'both', 'who', 'price']);
 export const NUDGE_DAYS = 2;
 
 const naira = (n: number) => `N${n.toLocaleString('en-NG')}`;
@@ -42,7 +44,7 @@ const naira = (n: number) => `N${n.toLocaleString('en-NG')}`;
 /** The tagged setup link for ONE lead: "#outreach" counts the channel, and the lead's code lets us match the signup to this shop even if they sign up from a different number. */
 export function setupLinkFor(lead: Pick<Lead, 'code'>, botNumber: string | null, key: ReplyKey = 'yes'): string | null {
   if (!botNumber) return null;
-  const opener = key === '2' ? 'Help me track who owes me ' : key === '1' ? 'Help me see what I really made ' : 'Hi ';      // the opener picks the first task they land on (debts / what you really made / the general start)
+  const opener = key === '2' ? 'Help me track who owes me ' : key === '1' || key === 'both' ? 'Help me see what I really made ' : 'Hi ';      // the opener picks the first task they land on (debts / what you really made / the general start)
   return sourceLink(botNumber, 'outreach', `${opener}#outreach ${lead.code}`);
 }
 
@@ -53,6 +55,7 @@ export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): 
   const starter = PRICES_NGN.starter_5k;
   switch (key) {
     case '1': return `Thank you ${name}! That is a real headache: money comes in and you cannot tell what is left. Try this now: send Unbarmore one sale and one expense from today, like "sold 2 bags 30k, bought fuel 4k". It tells you what you actually made. ${tryIt('1')}`;
+    case 'both': return `Thank you ${name}! Money you cannot see and customers who owe you usually go together. Unbarmore handles both in one chat. Try this now: send one sale and one expense from today, like "sold 2 bags 30k, bought fuel 4k", then tell it who owes you, like "Ngozi owes me 15k for the lace". It shows what you actually made and keeps the list of who owes, with a polite reminder you can forward. ${tryIt('both')}`;
     case '2': return `Thank you ${name}! Chasing money is stressful, and it is awkward to keep asking. Try this: tell Unbarmore who owes you, like "Ngozi owes me 15k for the lace". It keeps the list and writes a polite reminder you can forward. ${tryIt('2')}`;
     case 'yes': {
       const link = setupLinkFor(lead, botNumber);

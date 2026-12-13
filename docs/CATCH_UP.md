@@ -487,3 +487,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Outreach: name-first reply (fix/outreach-name-first-reply)
 - "Jady's Cute Clothingline Reply 1" (name first, then Reply and the answer) is understood, and the hint for unreadable attempts now shows the name forms. No migration.
+
+### Outreach: REPLY both (fix/outreach-reply-both)
+- `REPLY n both` (also `all`, `12`) for someone who answered "1 and 2": one message with both small tasks (a sale and an expense, who owes you) and the lead-coded link; lands on "tell me your last sale"; books the one check-in. No migration.

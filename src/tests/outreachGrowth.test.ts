@@ -137,7 +137,7 @@ describe('REPLY: the next message to send, ready to tap', () => {
   });
   it('the texts are plain: no emoji, no symbols that some phones turn into "?" boxes, no invented claims', () => {
     const lead = { code: 'k7m2p9xa', business_name: 'Ade Pharmacy', phone_e164: '2348031234567' } as Lead;
-    for (const k of ['1', '2', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) {
+    for (const k of ['1', '2', 'both', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) {
       const t = replyText(k, lead, '2348000000000');
       expect(t, k).not.toMatch(/[^\x09\x0A\x20-\x7E]/);
       expect(t, k).not.toMatch(/most owners|testimonial|guarantee|closing (?:this|soon)|only \d+ (?:spots|slots)/i);
@@ -386,9 +386,9 @@ describe('the answers read as help, not as an advert', () => {
   const lead = { code: 'k7m2p9xa', business_name: 'Jady Cute Clothingline', phone_e164: '2348031234567' } as Lead;
   const link = (k: 'yes' | '1' | '2' = 'yes') => setupLinkFor(lead, '2348000000000', k)!;
   it('REPLY 1, 2 and price put the link in the SAME message with one small thing to try, and no question that costs a round trip', () => {
-    for (const k of ['1', '2', 'price'] as const) {
+    for (const k of ['1', '2', 'both', 'price'] as const) {
       const t = replyText(k, lead, '2348000000000');
-      expect(t, k).toContain(link(k === '2' ? '2' : k === '1' ? '1' : 'yes')); expect(t, k).toContain(`free for ${TRIAL_DAYS} days`); expect(t, k).not.toMatch(/Want the|Do you want|\?$/);
+      expect(t, k).toContain(link(k === '2' ? '2' : k === '1' || k === 'both' ? '1' : 'yes')); expect(t, k).toContain(`free for ${TRIAL_DAYS} days`); expect(t, k).not.toMatch(/Want the|Do you want|\?$/);
       expect(t, k).not.toMatch(/Unbarmore helps|we help|our app|sign up now|limited|hurry|discount|best in/i);
     }
     expect(replyText('1', lead, '2348000000000')).toContain('"sold 2 bags 30k, bought fuel 4k"');
@@ -401,7 +401,7 @@ describe('the answers read as help, not as an advert', () => {
     for (const k of ['1', '2', 'price', 'nudge'] as const) expect(replyText(k, lead, '2348000000000'), k).toContain('%23outreach%20k7m2p9xa');
   });
   it('with no bot number set the answers still read well: they offer to send the link instead of showing a broken one', () => {
-    for (const k of ['1', '2', 'price'] as const) { const t = replyText(k, lead, null); expect(t, k).toContain('Reply YES and I will send you the 2-minute setup link'); expect(t, k).not.toContain('wa.me'); }
+    for (const k of ['1', '2', 'both', 'price'] as const) { const t = replyText(k, lead, null); expect(t, k).toContain('Reply YES and I will send you the 2-minute setup link'); expect(t, k).not.toContain('wa.me'); }
   });
   it('the check-in is a friendly "did you try it?" with the link again, and the STOP line', () => {
     const t = replyText('nudge', lead, '2348000000000');
@@ -423,4 +423,18 @@ describe('the shop name first, then "Reply 1" (as typed from a screenshot)', () 
     expect(out).toContain('send Unbarmore one sale and one expense'); expect(leads()[0]!.status).toBe('replied'); expect(leads()[1]!.status).toBe('queued');
   });
   it('the hint for an unreadable attempt shows the name forms', () => { expect(COMMAND_HINT).toContain('REPLY Jady 1'); });
+});
+
+describe('"1 and 2": they have both problems', () => {
+  it('REPLY both / all / 12 is understood, in the name-first form too', () => {
+    for (const w of ['both', 'all', '12']) { expect(parseOperatorCommand(`REPLY 3 ${w}`), w).toEqual({ t: 'reply', target: '3', key: 'both' }); expect(parseOperatorCommand(`Jady reply ${w}`), w).toEqual({ t: 'reply', target: 'n:jady', key: 'both' }); }
+  });
+  it('gives ONE answer for both problems with both small tasks and the link in the same message, and books the one check-in', async () => {
+    await seed(1); await buildDrop(repo, CFG(), NOW); const lead = leads()[0]!;
+    const out = await run('REPLY 1 both');
+    expect(out).toContain('one sale and one expense'); expect(out).toContain('Ngozi owes me 15k'); expect(out).toContain(`%23outreach%20${lead.code}`); expect(out).toContain(`/o/${lead.code}/both`);
+    expect(lead.status).toBe('replied'); expect(lead.next_followup_at).toBe(dueMorning(NOW, 2));
+    const hop = await tapRoute(`/o/${lead.code}/both`); expect(hop.statusCode).toBe(302); expect(decodedText(String(hop.headers.location))).toBe(replyText('both', lead, '2348000000000'));
+    expect(parseArrival(decodedText(setupLinkFor(lead, '2348000000000', 'both')!)).hook).toBe('clarity');
+  });
 });
