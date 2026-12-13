@@ -9,7 +9,22 @@
 ## The first message asks ONE easy question
 It ends with "Just reply 1 or 2": an owner can answer with one digit. Do not argue with the answer; use it.
 
-## Replies you can copy (change what is in {braces})
+## Fastest way: let the bot give you the reply
+Instead of copying from this page, send the outreach bot one short command. It replies with the right message (with their name), a **tap link that opens their chat with that message already typed**, and marks them as replied so no follow-ups go out.
+
+- `REPLY 3 1` they chose 1 (profit)
+- `REPLY 3 2` they chose 2 (customers who owe)
+- `REPLY 3 yes` they want the setup link (the link carries their own code, so the signup is matched to them even from another phone)
+- `REPLY 3 who` / `REPLY 3 how` / `REPLY 3 price` the common questions
+- `REPLY 3 no` not interested (also stops all messages to them, for good)
+- `REPLY 3` alone shows these choices
+
+The texts are plain on purpose: no emoji, and prices are written N10,000, because some phones turn emoji and the naira sign into "?" boxes on the way into WhatsApp.
+
+## After they sign up
+`OUTREACH STATS` now has an "After signup" block: how many signed-up shops logged a first confirmed entry within 7 days, how many are still inside their first week, and who went quiet (up to 5, with their number, to nudge by hand). A signup that never logs anything is a lead going cold, so this is the number to watch.
+
+## Replies you can copy by hand (same texts the REPLY command gives)
 **They send 1 (cannot tell if they made profit):**
 > Thank you! That is very common. Unbarmore helps: you send each sale and each expense on WhatsApp (a voice note works), and it tells you what you really made today and this week after expenses. Want the 2-minute setup link? You can try it free for 14 days.
 

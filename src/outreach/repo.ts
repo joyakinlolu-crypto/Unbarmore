@@ -8,6 +8,9 @@ import type { Lead, LeadStatus, NewLead } from './types.js';
  */
 export interface Funnel { queued: number; active: number; sent: number; opened: number; replied: number; converted: number; optedOut: number; noWhatsapp: number; completed: number; total: number }
 
+/** A lead that became a shop, and when that shop first confirmed an entry (null = never yet). */
+export interface ConvertedLead { name: string; phone: string; convertedAt: string; firstEntryAt: string | null }
+
 export interface SearchStat { query: string; leads: number; sent: number; replied: number; converted: number }
 
 export interface OutreachRepo {
@@ -33,6 +36,8 @@ export interface OutreachRepo {
   funnel(): Promise<Funnel>;
   shopCount(): Promise<number>;
   convertByPhone(phone: string, businessId: string, userId: string | null): Promise<number>;
+  convertByCode(code: string, businessId: string, userId: string | null): Promise<number>;
+  convertedWithFirstEntry(): Promise<ConvertedLead[]>;
   purge(cutoffIso: string): Promise<number>;
 }
 
@@ -134,6 +139,25 @@ export function supabaseRepo(): OutreachRepo {
       const r = await leads().update({ status: 'converted', converted_business_id: businessId, converted_user_id: userId, converted_at: now, next_followup_at: null, updated_at: now })
         .eq('phone_e164', phone).neq('status', 'opted_out').neq('status', 'converted').select('id');
       return r.data?.length ?? 0;
+    },
+    async convertByCode(code, businessId, userId) {
+      const now = new Date().toISOString();
+      const r = await leads().update({ status: 'converted', converted_business_id: businessId, converted_user_id: userId, converted_at: now, next_followup_at: null, updated_at: now })
+        .eq('code', code).neq('status', 'opted_out').neq('status', 'converted').select('id');
+      return r.data?.length ?? 0;
+    },
+    async convertedWithFirstEntry() {
+      const { data } = await leads().select('business_name, phone_e164, converted_business_id, converted_at').eq('status', 'converted').not('converted_business_id', 'is', null).limit(1000);
+      const rows = (data ?? []) as { business_name: string; phone_e164: string; converted_business_id: string; converted_at: string | null }[];
+      const out: ConvertedLead[] = [];
+      for (const part of chunk(rows, 20)) {
+        const firsts = await Promise.all(part.map(async (r) => {
+          const t = await db.from('transactions').select('confirmed_at').eq('business_id', r.converted_business_id).eq('status', 'confirmed').not('confirmed_at', 'is', null).order('confirmed_at', { ascending: true }).limit(1);
+          return ((t.data ?? [])[0] as { confirmed_at: string } | undefined)?.confirmed_at ?? null;
+        }));
+        part.forEach((r, i) => out.push({ name: r.business_name, phone: r.phone_e164, convertedAt: r.converted_at ?? new Date(0).toISOString(), firstEntryAt: firsts[i]! }));
+      }
+      return out;
     },
     async purge(cutoffIso) {
       const gone = await leads().delete().in('status', ['queued', 'active', 'completed', 'no_whatsapp']).lt('created_at', cutoffIso).select('id');

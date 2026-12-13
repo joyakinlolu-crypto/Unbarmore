@@ -182,6 +182,20 @@ describe('first contact: explain, then ask ONE thing', () => {
   });
 });
 
+describe('a shop that signs up from an outreach lead\'s own link', () => {
+  it('the code in the first message ties the new shop to that lead, even from another phone; an ordinary tagged link touches no lead by code', async () => {
+    h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
+    await say(NEWBIE, 'Hi #outreach k7m2p9xa');
+    const byCode = () => writes('outreach_leads').filter((w) => w.op === 'update' && w.eq?.code === 'k7m2p9xa');
+    expect(byCode()).toHaveLength(1);
+    expect(byCode()[0]!.args).toMatchObject({ status: 'converted' });
+    expect(bizUpdates().some((u) => u.signup_source === 'outreach')).toBe(true);
+    h.state.log.length = 0;
+    await say(NEWBIE, 'Make a flyer for me #fb-flyer');
+    expect(writes('outreach_leads').some((w) => w.eq?.code)).toBe(false);
+  });
+});
+
 describe('question 1: business name', () => {
   it('saves the name (even from a sentence) and asks question 2', async () => {
     midway('ONBOARDING_NAME');

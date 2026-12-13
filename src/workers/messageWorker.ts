@@ -491,6 +491,7 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
     const code = text.match(REF_RE)?.[0]?.toUpperCase() ?? null;
     const arrival = parseArrival(text);
     const biz = await createBusiness(phone, UNNAMED_BUSINESS, profileName);
+    if (arrival.source === 'outreach') await import('../outreach/convert.js').then((m) => m.markLeadConvertedFromText(text, phone, biz.id)).catch(() => 0);   // signed up from a lead's own link but from another phone: the code in the message ties it to the lead
     if (arrival.source) await updateBusiness(biz.id, { signup_source: arrival.source }).catch(() => undefined);   // migration 017 not run yet: skip quietly
     let referrer: string | null = null;
     if (code) {

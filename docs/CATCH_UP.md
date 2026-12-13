@@ -466,3 +466,9 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Outreach: messages laid out in short paragraphs, easier opener (fix/outreach-message-format)
 - All three messages are now short paragraphs (not one block). Step 1 asks one easy question with two numbered options ("Just reply 1 or 2") and says where the number came from (Google Maps). Wording of steps 2 and 3 is unchanged apart from the line breaks. Reply scripts and send times: `docs/OUTREACH_REPLIES.md`. No database change.
+
+### Outreach: signup attribution by code, activation stat, REPLY helper (feat/outreach-attribution-activation-reply)
+- `REPLY 3 1|2|yes|who|how|price|no` returns the right plain-text message for that lead plus a tap link that opens their chat with it typed, and marks them replied (`no` also opts them out; opted-out and no-WhatsApp leads get no message). `REPLY yes` carries the lead's own code in the setup link ("Hi #outreach <code>"); a first message with that code converts the lead even from a different phone (`markLeadConvertedFromText`, called from onboarding only when the source is `outreach`).
+- `OUTREACH STATS` gains an "After signup" block: signed up, logged a first confirmed entry within 7 days, still in first week, quiet after a week (up to 5 named). No migration; reads `transactions.confirmed_at`.
+- Replies are plain text (no emoji, prices as N10,000). Rollback: revert the merge commit.
+
