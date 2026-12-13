@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { loadOutreachConfig, type OutreachConfig } from './config.js';
 import { supabaseRepo, type OutreachRepo } from './repo.js';
 import { stepFor } from './queue.js';
-import { chatLink, replyText } from './replies.js';
+import { chatLink, parseReplyKey, replyText } from './replies.js';
 import { waMeUrl } from './scripts.js';
 
 /**
@@ -16,6 +16,20 @@ export const looksHuman = (ua: string | undefined) => !!ua && /mozilla|chrome|sa
 const CODE = /^[a-z2-9]{8}$/;
 
 export function registerOutreachRoutes(app: FastifyInstance, deps: { repo?: OutreachRepo; cfg?: () => OutreachConfig; now?: () => Date } = {}): void {
+  /** GET /o/<code>/<answer>: the tap link REPLY gives the founder. Opens that lead's chat with that answer typed. Never for someone who opted out (except the goodbye after "no"), is not on WhatsApp, or already signed up. */
+  app.get('/o/:code/:key', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, res) => {
+    const cfg = (deps.cfg ?? (() => loadOutreachConfig()))();
+    res.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow');
+    const { code = '', key: rawKey = '' } = req.params as { code?: string; key?: string };
+    const key = parseReplyKey(String(rawKey));
+    if (!cfg.enabled || !CODE.test(String(code)) || !key) return res.code(404).type('text/plain').send('Not found');
+    const lead = await (deps.repo ?? supabaseRepo()).byCode(String(code));
+    if (!lead) return res.code(404).type('text/plain').send('Not found');
+    const goodbye = key === 'no' && lead.status === 'opted_out';
+    if (!goodbye && ['opted_out', 'no_whatsapp', 'converted'].includes(lead.status)) return res.code(200).type('text/plain').send('This contact is no longer active.');
+    return res.redirect(chatLink(lead, replyText(key, lead, cfg.botNumber)), 302);
+  });
+
   app.get('/o/:code', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, res) => {
     const cfg = (deps.cfg ?? (() => loadOutreachConfig()))();
     res.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow');

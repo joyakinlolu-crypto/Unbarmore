@@ -476,3 +476,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - "No 4 replied", "3 and 5 replied", "7 no whatsapp", "2 not interested", "3 sent" now work (one action kind + lead numbers + filler only; never guesses). An unreadable attempt from the operator number gets a hint, not a chat reply.
 - `REPLY n 1|2|who|price` schedules ONE check-in two mornings later for someone who never asked for the link (status stays `replied`, `next_followup_at` set; shown first in the drop; closed by SENT BATCH). No migration. Rollback: revert the merge commit.
 
+### Outreach: short tap links for REPLY (fix/outreach-short-reply-links)
+- The tap link under a REPLY answer was WhatsApp's long address with the whole message encoded (%20...), which looked like a scam link. It is now `<server address>/o/<code>/<answer>` (short, on our own server), which redirects to the chat with the answer typed. The long address is only the backup when no real `OUTREACH_LINK_BASE` is set. Nothing is given for opted-out (except the goodbye after "no"), not-on-WhatsApp or signed-up leads. No migration.
+
