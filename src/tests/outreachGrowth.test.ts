@@ -29,6 +29,11 @@ const signup = async (phone: string) => { const { createBusiness } = await impor
 const cmd = (t: string) => { const c = parseOperatorCommand(t); if (!c) throw new Error(`not a command: ${t}`); return c; };
 const run = (t: string, cfg = CFG()) => runOperatorCommand(cmd(t), repo, cfg, NOW);
 const decodedText = (url: string) => decodeURIComponent(url.split('?text=')[1]!);
+const tapRoute = async (url: string, cfg = CFG()) => {
+  const Fastify = (await import('fastify')).default; const { registerOutreachRoutes } = await import('../outreach/routes.js');
+  const app = Fastify(); registerOutreachRoutes(app, { repo, cfg: () => cfg, now: () => NOW }); await app.ready();
+  return app.inject({ method: 'GET', url, headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile Safari/537.36' } });
+};
 
 beforeEach(() => { mem.reset(); n = 0; });
 
@@ -88,9 +93,12 @@ describe('REPLY: the next message to send, ready to tap', () => {
     await seed(2); await buildDrop(repo, CFG(), NOW); const lead = leads()[0]!;
     const out = await run('REPLY 1 1');
     expect(out).toContain('Shop 1'); expect(out).toContain('what you really made today and this week after expenses'); expect(out).toContain(`free for ${TRIAL_DAYS} days`);
-    const link = out.match(/https:\/\/wa\.me\/\S+/)![0];
-    expect(link.startsWith(`https://wa.me/${lead.phone_e164}?text=`)).toBe(true);
-    expect(decodedText(link)).toBe(replyText('1', lead, '2348000000000'));
+    const tap = out.match(/https:\/\/bot\.mybiz\.ng\/o\S+/)![0];
+    expect(tap).toBe(`https://bot.mybiz.ng/o/${lead.code}/1`);      // short and clean, never the long encoded WhatsApp address
+    expect(out).not.toMatch(/%[0-9A-F]{2}|wa\.me/);
+    const hop = await tapRoute(`/o/${lead.code}/1`);
+    expect(hop.statusCode).toBe(302); expect(String(hop.headers.location).startsWith(`https://wa.me/${lead.phone_e164}?text=`)).toBe(true);
+    expect(decodedText(String(hop.headers.location))).toBe(replyText('1', lead, '2348000000000'));
     expect(out).toContain('Marked as replied');
     expect(leads()[0]!.status).toBe('replied'); expect(leads()[0]!.next_followup_at).toBe(dueMorning(NOW, 2));      // one check-in, two mornings later, if they never ask for the link
     expect(out).toContain('one gentle check-in comes back');
@@ -262,5 +270,40 @@ describe('the check-in for someone who answered but never asked for the link', (
     expect((await buildDrop(repo, CFG(), new Date(NOW.getTime() + 3 * day))).leads.map((l) => l.status)).not.toContain('replied');
     mem.reset(); n = 0; await answered('1'); expect(await run('REPLY 1 nudge')).toContain('Check-in recorded');
     expect(leads()[0]).toMatchObject({ status: 'replied', next_followup_at: null });
+  });
+});
+
+describe('the tap link REPLY gives you is short and clean', () => {
+  it('REPLY output carries /o/<code>/<answer> for every answer, and none of the long encoded text', async () => {
+    await seed(1); await buildDrop(repo, CFG(), NOW); const lead = leads()[0]!;
+    for (const key of ['1', '2', 'yes', 'who', 'how', 'price', 'nudge']) {
+      mem.reset(); n = 0; await seed(1); await buildDrop(repo, CFG(), NOW);
+      const out = await run(`REPLY 1 ${key}`);
+      expect(out, key).toContain(`https://bot.mybiz.ng/o/${leads()[0]!.code}/${key}`);
+      expect(out.split('\n').filter((l) => /^https?:\/\/\S+$/.test(l)).every((l) => l.length < 60), key).toBe(true);     // every link on its own line is short
+    }
+    void lead;
+  });
+  it('with no real server address set, it falls back to the long link rather than giving nothing', async () => {
+    await seed(1); await buildDrop(repo, CFG(), NOW);
+    const out = await run('REPLY 1 1', CFG({ linkBase: null }));
+    expect(out).toContain(`https://wa.me/${leads()[0]!.phone_e164}?text=`);
+  });
+  it('each answer opens the right chat with the right text; unknown answers and codes are a plain 404', async () => {
+    await seed(1); const lead = leads()[0]!;
+    for (const key of ['1', '2', 'yes', 'who', 'how', 'price', 'nudge'] as const) {
+      const r = await tapRoute(`/o/${lead.code}/${key}`);
+      expect(r.statusCode, key).toBe(302); expect(decodedText(String(r.headers.location)), key).toBe(replyText(key, lead, '2348000000000'));
+    }
+    for (const url of [`/o/${lead.code}/banana`, '/o/zzzzzzzz/1', '/o/short/1', `/o/${lead.code}/`]) expect((await tapRoute(url)).statusCode, url).toBe(404);
+    expect((await tapRoute(`/o/${lead.code}/1`, CFG({ enabled: false }))).statusCode).toBe(404);
+  });
+  it('gives nothing for someone who opted out (except the goodbye after "no"), is not on WhatsApp, or already signed up', async () => {
+    await seed(3); const [a, b, c] = leads() as [Lead, Lead, Lead];
+    a.status = 'opted_out'; b.status = 'no_whatsapp'; c.status = 'converted';
+    for (const l of [a, b, c]) { const r = await tapRoute(`/o/${l.code}/1`); expect(r.statusCode).toBe(200); expect(r.headers.location).toBeUndefined(); }
+    expect((await tapRoute(`/o/${a.code}/yes`)).headers.location).toBeUndefined();
+    expect((await tapRoute(`/o/${a.code}/no`)).statusCode).toBe(302);        // the polite goodbye to someone who just said no
+    expect((await tapRoute(`/o/${b.code}/no`)).headers.location).toBeUndefined();
   });
 });

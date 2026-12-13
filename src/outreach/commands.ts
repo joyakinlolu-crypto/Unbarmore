@@ -1,7 +1,7 @@
 import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
 import { buildDrop, statsText, stepFor, summariseActivation } from './queue.js';
-import { chatLink, NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, replyText, REPLY_MENU, type ReplyKey } from './replies.js';
+import { NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, replyText, REPLY_MENU, tapLink, type ReplyKey } from './replies.js';
 import type { OutreachRepo } from './repo.js';
 import { cleanArea, displayName } from './scripts.js';
 import type { Lead } from './types.js';
@@ -152,7 +152,7 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
       : cmd.key === 'nudge' ? (await repo.setStatus([lead.id], 'replied'), 'Check-in recorded: it will not come back.')
       : nudgeAt ? (await repo.setStatus([lead.id], 'replied', { next_followup_at: nudgeAt }), `Marked as replied. If they do not ask for the link, one gentle check-in comes back in your drop in ${NUDGE_DAYS} days.`)
       : (await repo.setStatus([lead.id], 'replied'), 'Marked as replied: no more follow-ups.');
-    return [`*${who}*`, '', text, '', `Tap to open their chat with this typed:`, chatLink(lead, text), '', note, nothing(gone)].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n').trim();
+    return [`*${who}*`, '', text, '', `Tap to open their chat with this typed:`, tapLink(lead, cmd.key, text, cfg.linkBase), '', note, nothing(gone)].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n').trim();
   }
 
   const { leads, missing } = await resolve(repo, cmd.targets);

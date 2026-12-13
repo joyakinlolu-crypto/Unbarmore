@@ -64,5 +64,8 @@ export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): 
   }
 }
 
+/** The link the founder TAPS to send an answer: a short address on our own server (/o/<code>/<answer>), never the long encoded WhatsApp address, which looks like a scam link. That long one is only the backup when no real server address is set. */
+export const tapLink = (lead: Pick<Lead, 'phone_e164' | 'code'>, key: ReplyKey, text: string, linkBase: string | null): string => (linkBase ? `${linkBase}/o/${lead.code}/${key}` : chatLink(lead, text));
+
 /** One tap: opens WhatsApp on this lead with the answer already typed. */
 export const chatLink = (lead: Pick<Lead, 'phone_e164'>, text: string) => `https://wa.me/${lead.phone_e164}?text=${encodeURIComponent(text)}`;
