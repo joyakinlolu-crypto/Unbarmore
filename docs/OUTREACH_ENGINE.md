@@ -75,3 +75,8 @@ Set `OUTREACH_ENABLED` to empty and restart: everything stops. Revert the merge 
 
 ## Matching a signup to a lead
 The setup link given by `REPLY n yes` is `wa.me/<bot>?text=Hi #outreach <code>`. `#outreach` counts the channel as before; the code ties the new shop to that lead even when the owner signs up from a different phone than the one on Google Maps (the phone match in `createBusiness` still runs first). The code is only read from a first message tagged `#outreach`; an unknown code, an opted-out lead or an already-converted lead is left alone.
+
+## Loose wording, and the one check-in
+- Commands also work typed loosely, for example "No 4 replied", "3 and 5 replied", "7 no whatsapp", "2 not interested", "3 sent". A message must contain ONE kind of action plus lead numbers and harmless filler words; any other word and nothing is guessed. If it looks like a command but is not understood, the bot answers with a hint instead of chatting.
+- A lead who answered (`REPLY n 1|2|who|price`) but never asked for the link gets exactly one check-in, two mornings later, at the top of the drop ("Answered but no link yet"). It uses `next_followup_at` on a `replied` lead, so no migration. `SENT BATCH` (or `REPLY n nudge`) closes it; converting, opting out or `REPLIED n` cancels it.
+

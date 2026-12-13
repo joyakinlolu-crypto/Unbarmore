@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { loadOutreachConfig, type OutreachConfig } from './config.js';
 import { supabaseRepo, type OutreachRepo } from './repo.js';
 import { stepFor } from './queue.js';
+import { chatLink, replyText } from './replies.js';
 import { waMeUrl } from './scripts.js';
 
 /**
@@ -23,8 +24,9 @@ export function registerOutreachRoutes(app: FastifyInstance, deps: { repo?: Outr
     const repo = deps.repo ?? supabaseRepo();
     const lead = await repo.byCode(code);
     if (!lead) return res.code(404).type('text/plain').send('Not found');
-    if (!['queued', 'active'].includes(lead.status) || lead.sequence_step >= 3) return res.code(200).type('text/plain').send('This contact is no longer active.');
+    const nudge = lead.status === 'replied' && !!lead.next_followup_at;        // answered, never asked for the link: its one check-in
+    if (!nudge && (!['queued', 'active'].includes(lead.status) || lead.sequence_step >= 3)) return res.code(200).type('text/plain').send('This contact is no longer active.');
     if (looksHuman(req.headers['user-agent'])) await repo.markOpened(lead.id, (deps.now?.() ?? new Date()).toISOString()).catch(() => undefined);
-    return res.redirect(waMeUrl(lead, stepFor(lead), cfg), 302);
+    return res.redirect(nudge ? chatLink(lead, replyText('nudge', lead, cfg.botNumber)) : waMeUrl(lead, stepFor(lead), cfg), 302);
   });
 }

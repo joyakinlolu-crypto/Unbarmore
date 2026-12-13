@@ -24,6 +24,12 @@ The texts are plain on purpose: no emoji, and prices are written N10,000, becaus
 ## After they sign up
 `OUTREACH STATS` now has an "After signup" block: how many signed-up shops logged a first confirmed entry within 7 days, how many are still inside their first week, and who went quiet (up to 5, with their number, to nudge by hand). A signup that never logs anything is a lead going cold, so this is the number to watch.
 
+## If they answered but never asked for the link
+When you use `REPLY 3 1`, `REPLY 3 2`, `REPLY 3 who` or `REPLY 3 price`, the bot remembers that they answered and have not asked for the link. If they stay quiet, **one** gentle check-in comes back in your drop two mornings later, at the top, under "Answered but no link yet". It is one tap, like the other links, and it ends with the STOP line. After you send it, `SENT BATCH` closes it for good: nobody is nudged twice.
+- No check-in after `REPLY 3 yes` (they have the link), `REPLY 3 how`, `REPLY 3 no`, or the older `REPLIED 3`. Use `REPLIED 3` when you do NOT want them brought back.
+- It never goes to someone who signed up, opted out, or is not on WhatsApp.
+- You can also ask for the check-in text any time with `REPLY 3 nudge`.
+
 ## Replies you can copy by hand (same texts the REPLY command gives)
 **They send 1 (cannot tell if they made profit):**
 > Thank you! That is very common. Unbarmore helps: you send each sale and each expense on WhatsApp (a voice note works), and it tells you what you really made today and this week after expenses. Want the 2-minute setup link? You can try it free for 14 days.

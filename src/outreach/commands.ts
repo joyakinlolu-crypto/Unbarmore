@@ -1,7 +1,7 @@
 import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
 import { buildDrop, statsText, stepFor, summariseActivation } from './queue.js';
-import { chatLink, parseReplyKey, replyText, REPLY_MENU, type ReplyKey } from './replies.js';
+import { chatLink, NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, replyText, REPLY_MENU, type ReplyKey } from './replies.js';
 import type { OutreachRepo } from './repo.js';
 import { cleanArea, displayName } from './scripts.js';
 import type { Lead } from './types.js';
@@ -25,7 +25,7 @@ export type OperatorCommand =
 
 const isTarget = (w: string) => /^\d{1,3}$/.test(w) || CODE.test(w);
 
-export function parseOperatorCommand(textRaw: string): OperatorCommand | null {
+function strictCommand(textRaw: string): OperatorCommand | null {
   const words = textRaw.trim().replace(/[.!,]+$/, '').split(/[\s,]+/).filter(Boolean);
   const head = (words[0] ?? '').toLowerCase(), rest = words.slice(1).map((w) => w.toLowerCase());
   if (words.length === 1 && head === 'drop') return { t: 'drop' };
@@ -47,13 +47,50 @@ export function parseOperatorCommand(textRaw: string): OperatorCommand | null {
   return null;
 }
 
+const KEYWORDS = new Set(['replied', 'answered', 'responded', 'nowa', 'whatsapp', 'stop', 'stopped', 'unsubscribe', 'interested', 'sent']);
+const FILLER = new Set(['no', 'not', 'on', 'without', 'dont', 'doesnt', 'does', 'do', 'have', 'has', 'had', 'is', 'are', 'was', 'were', 'been', 'they', 'them', 'i', 'me', 'my', 'the', 'and', 'also', 'please', 'pls', 'ok', 'okay', 'lead', 'leads', 'shop', 'shops', 'number', 'num', 'nr', 'don', 'done', 'already', 'just', 'now', 'to', 'a', 'with']);
+
+/**
+ * Typing on a phone: "No 4 replied", "4 replied", "3 and 5 replied", "7 no whatsapp", "2 not interested", "3 sent". Only for a message made of ONE kind of action plus
+ * lead NUMBERS (never codes) and harmless filler words: any other word and we do not guess. Anything that is not exact (the strict forms above) lands here.
+ */
+function looseCommand(textRaw: string): OperatorCommand | null {
+  const words = textRaw.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const has = (...ws: string[]) => ws.some((w) => words.includes(w));
+  const kinds: ('replied' | 'nowa' | 'stop' | 'sent')[] = [];
+  if (has('replied', 'answered', 'responded')) kinds.push('replied');
+  if (has('nowa') || (has('whatsapp') && has('no', 'not', 'without', 'dont', 'doesnt'))) kinds.push('nowa');
+  if (has('stop', 'stopped', 'unsubscribe') || (has('interested') && has('not'))) kinds.push('stop');
+  if (has('sent')) kinds.push('sent');
+  if (kinds.length !== 1) return null;
+  const targets: string[] = [];
+  for (const w of words) {
+    if (KEYWORDS.has(w) || FILLER.has(w)) continue;
+    if (/^\d{1,3}$/.test(w)) { if (!targets.includes(w)) targets.push(w); continue; }
+    return null;
+  }
+  if (!targets.length) return null;
+  const kind = kinds[0]!;
+  if (kind === 'replied') return { t: 'replied', targets };
+  if (kind === 'nowa') return { t: 'nowa', targets };
+  if (kind === 'stop') return { t: 'stop', targets, reason: has('interested') ? 'not interested' : '' };
+  return { t: 'sent', mode: 'targets', targets };
+}
+
+export const parseOperatorCommand = (text: string): OperatorCommand | null => strictCommand(text) ?? looseCommand(text);
+
+/** The message was meant as an outreach command but is not understood (mentions a lead number and a command word). Used to answer with a hint instead of the normal bot chatting back. */
+export const looksLikeCommandAttempt = (text: string): boolean => /\b(replied|answered|responded|nowa|reply)\b/i.test(text) && /\b\d{1,3}\b/.test(text);
+
+export const COMMAND_HINT = 'I did not understand that. Try: REPLIED 4 · REPLY 4 1 · STOP 4 · NOWA 4 · SENT BATCH. The number is the one next to the shop in today\'s drop.';
+
 export const HELP_TEXT = [
   '*Outreach commands*',
   'DROP: today\'s batch (the same one if you ask twice)',
   'SENT BATCH: mark the ones you OPENED today as sent (the rest go back in the queue)',
   'SENT ALL · SENT 3 7 · SENT k7m2p9xa',
   'REPLY 3 1 · REPLY 3 2 · REPLY 3 yes · REPLY 3 who · REPLY 3 how · REPLY 3 price · REPLY 3 no: they answered; I give you the next message to send (and mark them replied). Send just REPLY 3 to see the choices',
-  'REPLIED 3: they answered, stop follow-ups',
+  'REPLIED 3: they answered, stop follow-ups (use REPLY 3 1 instead when you want me to bring them back once if they never ask for the link)',
   'STOP 5 (and why, if you like): they asked not to be messaged, never again',
   'NOWA 7: not on WhatsApp',
   'OUTREACH RUN: search now (one search, a few cents, then your list is ready)',
@@ -92,9 +129,9 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
       leads = cmd.mode === 'all' ? dropped : dropped.filter((l) => l.last_opened_at && watDateKey(new Date(l.last_opened_at)) >= (l.dropped_on ?? day!));
       left = dropped.length - leads.length;
     }
-    let marked = 0;
+    let marked = await repo.clearNudge(leads.filter((l) => l.status === 'replied').map((l) => l.id));      // an answered lead's check-in was sent: it will not come back
     for (const step of [1, 2, 3] as const) {
-      const ids = leads.filter((l) => stepFor(l) === step).map((l) => l.id);
+      const ids = leads.filter((l) => l.status !== 'replied' && stepFor(l) === step).map((l) => l.id);
       marked += await repo.markSent(ids, step, now.toISOString(), step === 1 ? dueMorning(now, 2) : step === 2 ? dueMorning(now, 3) : null);
     }
     return `✅ Marked ${marked} as sent.${left ? ` ${left} you did not open stay in the queue for tomorrow (use SENT ALL if you sent them without opening the link).` : ''}${nothing(missing)}`;
@@ -109,8 +146,11 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
     if (lead.status === 'opted_out') return `🛑 ${who} asked not to be messaged. Do not send them anything.`;
     if (lead.status === 'no_whatsapp') return `📵 ${who} is marked as not on WhatsApp.`;
     const text = replyText(cmd.key, lead, cfg.botNumber);
+    const nudgeAt = cmd.key !== 'nudge' && NUDGE_AFTER.has(cmd.key) ? dueMorning(now, NUDGE_DAYS) : null;
     const note = cmd.key === 'no' ? (await repo.setStatus([lead.id], 'opted_out', { opt_out_reason: 'not interested' }), 'Marked as opted out: they will never be messaged again.')
       : lead.status === 'converted' ? 'They are already a Unbarmore shop.'
+      : cmd.key === 'nudge' ? (await repo.setStatus([lead.id], 'replied'), 'Check-in recorded: it will not come back.')
+      : nudgeAt ? (await repo.setStatus([lead.id], 'replied', { next_followup_at: nudgeAt }), `Marked as replied. If they do not ask for the link, one gentle check-in comes back in your drop in ${NUDGE_DAYS} days.`)
       : (await repo.setStatus([lead.id], 'replied'), 'Marked as replied: no more follow-ups.');
     return [`*${who}*`, '', text, '', `Tap to open their chat with this typed:`, chatLink(lead, text), '', note, nothing(gone)].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n').trim();
   }

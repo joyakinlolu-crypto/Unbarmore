@@ -11,7 +11,8 @@ import { parseArrival } from '../lib/arrival.js';
 import { loadOutreachConfig, type OutreachConfig } from '../outreach/config.js';
 import { ingestRaw } from '../outreach/ingest.js';
 import { buildDrop, statsText, summariseActivation, activationLines } from '../outreach/queue.js';
-import { parseOperatorCommand, runOperatorCommand } from '../outreach/commands.js';
+import { COMMAND_HINT, dueMorning, parseOperatorCommand, runOperatorCommand } from '../outreach/commands.js';
+import { maybeOperatorCommand } from '../outreach/jobs.js';
 import { extractOutreachCode, markLeadConvertedFromText } from '../outreach/convert.js';
 import { chatLink, parseReplyKey, replyText, setupLinkFor } from '../outreach/replies.js';
 import { supabaseRepo, type ConvertedLead } from '../outreach/repo.js';
@@ -91,7 +92,8 @@ describe('REPLY: the next message to send, ready to tap', () => {
     expect(link.startsWith(`https://wa.me/${lead.phone_e164}?text=`)).toBe(true);
     expect(decodedText(link)).toBe(replyText('1', lead, '2348000000000'));
     expect(out).toContain('Marked as replied');
-    expect(leads()[0]!.status).toBe('replied'); expect(leads()[0]!.next_followup_at).toBeNull();
+    expect(leads()[0]!.status).toBe('replied'); expect(leads()[0]!.next_followup_at).toBe(dueMorning(NOW, 2));      // one check-in, two mornings later, if they never ask for the link
+    expect(out).toContain('one gentle check-in comes back');
     expect(leads()[1]!.status).toBe('queued');
   });
   it('REPLY 2 is about customers who owe; REPLY yes carries the lead\'s own code in the setup link; REPLY who / how / price answer those questions', async () => {
@@ -127,7 +129,7 @@ describe('REPLY: the next message to send, ready to tap', () => {
   });
   it('the texts are plain: no emoji, no symbols that some phones turn into "?" boxes, no invented claims', () => {
     const lead = { code: 'k7m2p9xa', business_name: 'Ade Pharmacy', phone_e164: '2348031234567' } as Lead;
-    for (const k of ['1', '2', 'yes', 'who', 'how', 'price', 'no'] as const) {
+    for (const k of ['1', '2', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) {
       const t = replyText(k, lead, '2348000000000');
       expect(t, k).not.toMatch(/[^\x09\x0A\x20-\x7E]/);
       expect(t, k).not.toMatch(/most owners|testimonial|guarantee|closing (?:this|soon)|only \d+ (?:spots|slots)/i);
@@ -178,5 +180,87 @@ describe('activation: did the shops that signed up actually start using it?', ()
   it('the stats text has no activation block when nobody has signed up', () => {
     const f = { queued: 1, active: 0, sent: 0, opened: 0, replied: 0, converted: 0, optedOut: 0, noWhatsapp: 0, completed: 0, total: 1 };
     expect(statsText(f, 20, [], undefined, summariseActivation([], NOW))).not.toContain('After signup');
+  });
+});
+
+describe('commands typed loosely on a phone', () => {
+  const same = (text: string, expected: unknown) => expect(parseOperatorCommand(text), text).toEqual(expected);
+  it('"No 4 replied" and its relatives mean REPLIED 4', () => {
+    for (const t of ['No 4 replied', 'no. 4 replied', '4 replied', 'Lead 4 has replied', 'number 4 don replied!', '#4 answered', 'shop 4 responded', 'replied 4', 'REPLIED 4']) same(t, { t: 'replied', targets: ['4'] });
+    same('3 and 5 replied', { t: 'replied', targets: ['3', '5'] });
+    same('1, 2, 2 replied', { t: 'replied', targets: ['1', '2'] });
+  });
+  it('no WhatsApp, not interested, stopped and sent, in plain words', () => {
+    for (const t of ['7 no whatsapp', 'No whatsapp 7', '7 is not on whatsapp', 'NOWA 7', '7 without whatsapp']) same(t, { t: 'nowa', targets: ['7'] });
+    same('2 not interested', { t: 'stop', targets: ['2'], reason: 'not interested' });
+    same('not interested 2', { t: 'stop', targets: ['2'], reason: 'not interested' });
+    same('5 stopped', { t: 'stop', targets: ['5'], reason: '' });
+    same('5 stop', { t: 'stop', targets: ['5'], reason: '' });
+    same('3 and 7 sent', { t: 'sent', mode: 'targets', targets: ['3', '7'] });
+    same('STOP 5 asked me to stop', { t: 'stop', targets: ['5'], reason: 'asked me to stop' });   // the exact form is unchanged
+  });
+  it('never guesses: other words, mixed actions, no number, codes and ordinary bookkeeping are not commands', () => {
+    for (const t of ['Customer 4 replied that she will pay tomorrow', '4 replied and 5 stop', 'replied', 'no replied', 'sent 5k to supplier', 'sold 3 shirts for 5000', 'I sent 5000', 'Hello', 'stop', '4 1000 replied', 'k7m2p9xa replied', '9999 replied']) expect(parseOperatorCommand(t), t).toBeNull();
+  });
+  it('through the operator hook: "No 4 replied" marks lead 4 as replied; an attempt it cannot read gets a hint; chat and other phones are untouched', async () => {
+    await seed(5); await buildDrop(repo, CFG(), NOW);
+    const OP = '2348090000001';
+    const env = { OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: OP, OUTREACH_LINK_BASE: 'https://bot.mybiz.ng', WHATSAPP_DISPLAY_NUMBER: '2348000000000' };
+    const none = async () => undefined;
+    expect(await maybeOperatorCommand(OP, 'No 4 replied', env, none)).toContain('1 marked as replied');
+    expect(leads().find((l) => l.drop_no === 4)!.status).toBe('replied');
+    expect(leads().filter((l) => l.status === 'replied')).toHaveLength(1);
+    expect(await maybeOperatorCommand(OP, 'Customer 3 replied she will pay tomorrow', env, none)).toBe(COMMAND_HINT);
+    expect(await maybeOperatorCommand(OP, 'sold 3 shirts for 5000', env, none)).toBeNull();
+    expect(await maybeOperatorCommand('2348031234567', 'No 4 replied', env, none)).toBeNull();
+    expect(await maybeOperatorCommand('2348031234567', 'Customer 3 replied she will pay tomorrow', env, none)).toBeNull();
+    expect(leads().filter((l) => l.status === 'replied')).toHaveLength(1);
+  });
+});
+
+describe('the check-in for someone who answered but never asked for the link', () => {
+  const day = 86_400_000;
+  const answered = async (key: string) => { await seed(3); await buildDrop(repo, CFG(), NOW); await run(`REPLY 1 ${key}`); return leads()[0]!; };
+  it('is scheduled by REPLY 1, 2, who and price; NOT by yes, how, no, or the older REPLIED', async () => {
+    for (const k of ['1', '2', 'who', 'price']) { mem.reset(); n = 0; expect((await answered(k)).next_followup_at, k).toBe(dueMorning(NOW, 2)); }
+    for (const k of ['yes', 'how', 'no']) { mem.reset(); n = 0; expect((await answered(k)).next_followup_at, k).toBeNull(); }
+    mem.reset(); n = 0; await seed(2); await buildDrop(repo, CFG(), NOW); await run('REPLIED 1'); expect(leads()[0]).toMatchObject({ status: 'replied', next_followup_at: null });
+  });
+  it('is not due before its morning, then comes back in the drop FIRST, with its own plain message and the opt-out line', async () => {
+    await answered('1');
+    expect((await buildDrop(repo, CFG(), new Date(NOW.getTime() + day))).leads.map((l) => l.status)).not.toContain('replied');   // the next day: not yet
+    const d = await buildDrop(repo, CFG(), new Date(NOW.getTime() + 3 * day));
+    expect(d.leads[0]).toMatchObject({ status: 'replied', drop_no: 1 }); expect(d.nudges).toBe(1);
+    expect(d.text).toContain('Answered but no link yet (1)'); expect(d.text).toContain(`https://bot.mybiz.ng/o/${leads()[0]!.code}`);
+    const t = replyText('nudge', leads()[0]!, '2348000000000');
+    expect(t).toContain('Do you still want the 2-minute setup link'); expect(t).toContain('Reply STOP and I won\'t message you again.'); expect(t).toContain(`free for ${TRIAL_DAYS} days`);
+  });
+  it('the short link opens their chat with the check-in typed (and counts as opened); a replied lead with no check-in pending gets no redirect', async () => {
+    const lead = await answered('1');
+    const Fastify = (await import('fastify')).default; const { registerOutreachRoutes } = await import('../outreach/routes.js');
+    const app = Fastify(); registerOutreachRoutes(app, { repo, cfg: () => CFG(), now: () => new Date(NOW.getTime() + 3 * day) }); await app.ready();
+    const r = await app.inject({ method: 'GET', url: `/o/${lead.code}`, headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile Safari/537.36' } });
+    expect(r.statusCode).toBe(302); expect(decodeURIComponent(String(r.headers.location).split('?text=')[1])).toBe(replyText('nudge', lead, '2348000000000')); expect(leads()[0]!.last_opened_at).toBeTruthy();
+    lead.next_followup_at = null;
+    const r2 = await app.inject({ method: 'GET', url: `/o/${lead.code}`, headers: { 'user-agent': 'Mozilla/5.0 Chrome/120' } });
+    expect(r2.statusCode).toBe(200); expect(r2.headers.location).toBeUndefined();
+  });
+  it('SENT BATCH after sending it ends the check-in: it never comes back; a miss (not sent) comes back tomorrow', async () => {
+    await answered('1'); const later = new Date(NOW.getTime() + 3 * day);
+    await buildDrop(repo, CFG(), later); leads()[0]!.last_opened_at = later.toISOString();
+    const out = await runOperatorCommand(cmd('SENT BATCH'), repo, CFG(), later);
+    expect(out).toContain('Marked 1 as sent'); expect(leads()[0]).toMatchObject({ status: 'replied', next_followup_at: null });
+    expect((await buildDrop(repo, CFG(), new Date(later.getTime() + day))).leads.map((l) => l.status)).not.toContain('replied');
+    mem.reset(); n = 0; await answered('2');
+    await buildDrop(repo, CFG(), later);                                   // dropped, but not opened and not sent
+    const again = await buildDrop(repo, CFG(), new Date(later.getTime() + day));
+    expect(again.leads.map((l) => l.status)).toContain('replied');
+  });
+  it('someone who signed up, opted out or asked for the link meanwhile is never nudged; REPLY nudge records it by hand', async () => {
+    await seed(3); await buildDrop(repo, CFG(), NOW); await run('REPLY 1 1'); await run('REPLY 2 1'); await run('REPLY 3 1');
+    leads()[0]!.status = 'converted'; leads()[1]!.status = 'opted_out'; await run('REPLY 3 yes');
+    expect((await buildDrop(repo, CFG(), new Date(NOW.getTime() + 3 * day))).leads.map((l) => l.status)).not.toContain('replied');
+    mem.reset(); n = 0; await answered('1'); expect(await run('REPLY 1 nudge')).toContain('Check-in recorded');
+    expect(leads()[0]).toMatchObject({ status: 'replied', next_followup_at: null });
   });
 });

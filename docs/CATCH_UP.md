@@ -472,3 +472,7 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 - `OUTREACH STATS` gains an "After signup" block: signed up, logged a first confirmed entry within 7 days, still in first week, quiet after a week (up to 5 named). No migration; reads `transactions.confirmed_at`.
 - Replies are plain text (no emoji, prices as N10,000). Rollback: revert the merge commit.
 
+### Outreach: loose command wording, and a check-in for answered-but-no-link (feat/outreach-loose-commands)
+- "No 4 replied", "3 and 5 replied", "7 no whatsapp", "2 not interested", "3 sent" now work (one action kind + lead numbers + filler only; never guesses). An unreadable attempt from the operator number gets a hint, not a chat reply.
+- `REPLY n 1|2|who|price` schedules ONE check-in two mornings later for someone who never asked for the link (status stays `replied`, `next_followup_at` set; shown first in the drop; closed by SENT BATCH). No migration. Rollback: revert the merge commit.
+
