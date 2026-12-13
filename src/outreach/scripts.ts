@@ -55,7 +55,7 @@ export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 
       `${hello} ${name}!`,
       `I found your business on Google Maps${area ? ` in ${area}` : ''}. Quick question, from one business builder to another:`,
       'In this economy, what is the bigger headache right now?',
-      ['1) Getting new customers to message you', '2) Getting the ones who ask "How much?" to actually pay'].join('\n'),
+      ['1) Money going out and you cannot tell if you really made profit', '2) Customers who owe you and are slow to pay'].join('\n'),
       ask,
     );
   }

@@ -10,10 +10,10 @@
 It ends with "Just reply 1 or 2": an owner can answer with one digit. Do not argue with the answer; use it.
 
 ## Replies you can copy (change what is in {braces})
-**They send 1 (getting customers):**
-> Thank you! Getting customers talking is step one. Unbarmore helps: send it a photo of a product and it makes a flyer and a short sales video you can post on your WhatsApp Status. Want the 2-minute setup link? You can try it free for 14 days.
+**They send 1 (cannot tell if they made profit):**
+> Thank you! That is very common. Unbarmore helps: you send each sale and each expense on WhatsApp (a voice note works), and it tells you what you really made today and this week after expenses. Want the 2-minute setup link? You can try it free for 14 days.
 
-**They send 2 (getting paid):**
+**They send 2 (customers owe them):**
 > Thank you! That one is very common. Unbarmore helps: you tell it who owes you (a voice note works), it keeps the list, and it gives you ready-to-send reminder messages for the ones who have not paid. Want the 2-minute setup link? You can try it free for 14 days.
 
 **They say yes / send the link (paste the setup link from the bottom of the drop):**

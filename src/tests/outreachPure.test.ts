@@ -64,7 +64,7 @@ describe('the three messages', () => {
   });
   it('step 1: the opener, with the business name and area, no link', () => {
     const m = renderMessage(lead(), 1, none);
-    expect(m).toMatch(/Ade Pharmacy!/); expect(m).toMatch(/I found your business on Google Maps in Bodija\./); expect(m).toContain('1) Getting new customers to message you'); expect(m).toContain('2) Getting the ones who ask "How much?" to actually pay'); expect(m).toMatch(/(?:Just reply|Reply with) 1 or 2/);
+    expect(m).toMatch(/Ade Pharmacy!/); expect(m).toMatch(/I found your business on Google Maps in Bodija\./); expect(m).toContain('1) Money going out and you cannot tell if you really made profit'); expect(m).toContain('2) Customers who owe you and are slow to pay'); expect(m).toMatch(/(?:Just reply|Reply with) 1 or 2/);
     expect(m).not.toMatch(/STOP/);                                                       // the opener asks a question; the opt-out line starts at step 2
   });
   it('NO message ever contains a web address, and every message stays a short chat message', () => {
