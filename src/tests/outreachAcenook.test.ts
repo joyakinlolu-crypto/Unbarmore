@@ -68,9 +68,9 @@ describe('the Acenook messages', () => {
   const lead = (seg: Segment | null, over: Partial<Lead> = {}) => ({ code: 'k7m2p9xa', business_name: 'Jady Gifts', city_area: 'Bodija', phone_e164: '2348031234567', segment: seg, ...over }) as Lead;
   it('the first message: who we are, what we supply for THAT product line, ONE easy question, no price, no link', () => {
     const honey = renderAcenookMessage(lead('honey'), 1), palm = renderAcenookMessage(lead('palm'), 1), both = renderAcenookMessage(lead('both'), 1);
-    expect(honey).toContain('This is Acenook.'); expect(honey).toContain('I found your business on Google Maps in Bodija.'); expect(honey).toContain('Oyin Ado premium honey, direct from our farm'); expect(honey).not.toContain('EPO'); expect(honey).toContain('1) Yes, we do');
-    expect(palm).toContain('NAFDAC approved EPO palm oil in ready packs'); expect(palm).not.toMatch(/honey|farm/i); expect(palm).toContain('Do you stock or pack palm oil?'); expect(palm).toContain('1) Yes\n2) No, but please send me the price');
-    expect(both).toContain('Oyin Ado premium honey, direct from our farm, and NAFDAC approved EPO palm oil'); expect(lead(null).segment).toBeNull(); expect(renderAcenookMessage(lead(null), 1)).toContain('NAFDAC approved EPO palm oil');
+    expect(honey).toContain('This is Acenook.'); expect(honey).toContain('I found your business on Google Maps in Bodija.'); expect(honey).toContain('Oyin Ado premium honey, straight from our beehives with nothing mixed in'); expect(honey).not.toContain('EPO'); expect(honey).toContain('do your customers ask for honey that is not mixed with sugar?'); expect(honey).toContain('1) Yes, they do\n2) Not really, but please send me the price');
+    expect(palm).toContain('NAFDAC approved EPO palm oil in ready packs'); expect(palm).not.toMatch(/honey|beehive/i); expect(palm).toContain('do your customers complain about palm oil that smells when they cook?'); expect(palm).toContain('1) Yes, they do\n2) Not really, but please send me the price');
+    expect(both).toContain('Oyin Ado premium honey, straight from our beehives with nothing mixed in, and NAFDAC approved EPO palm oil'); expect(both).toContain('do you include honey or palm oil in the packages or gifts you prepare'); expect(lead(null).segment).toBeNull(); expect(renderAcenookMessage(lead(null), 1)).toContain('NAFDAC approved EPO palm oil');
     for (const m of [honey, palm, both]) { expect(m).not.toMatch(/N\d|₦|https?:|www\./); expect(m).toMatch(/reply 1 or 2, thank you/i); }
   });
   it('the follow-ups end with the STOP line and stay short; the second names delivery', () => {
@@ -80,18 +80,18 @@ describe('the Acenook messages', () => {
   });
   it('the answers state exactly the facts given: prices, pack sizes, NAFDAC number as printed, delivery fees, no minimum', () => {
     const palm = acenookReply('1', lead('palm')), honey = acenookReply('2', lead('honey')), both = acenookReply('price', lead('both'));
-    expect(palm).toContain('NAFDAC approved (No: SWZ-OG-01-1221-387L)'); expect(palm).toContain('one pack is N40,000'); expect(palm).toContain('12 x 1 litre, 6 x 2 litres or 4 x 3 litres'); expect(palm).toContain('Each pack is 12 litres'); expect(palm).not.toMatch(/honey|unadulterated|farm/i);
-    expect(honey).toContain('premium honey, unadulterated and direct from our farm: 250ml is N7,000 and 500ml is N12,000'); expect(honey).not.toContain('EPO'); expect(honey).not.toContain('NAFDAC');
+    expect(palm).toContain('NAFDAC approved (No: SWZ-OG-01-1221-387L)'); expect(palm).toContain('one pack is N40,000'); expect(palm).toContain('12 x 1 litre, 6 x 2 litres or 4 x 3 litres'); expect(palm).toContain('Each pack is 12 litres'); expect(palm).not.toMatch(/honey|unadulterated|beehive/i);
+    expect(honey).toContain('premium honey, unadulterated and straight from our beehives with nothing mixed in: 250ml is N7,000 and 500ml is N12,000'); expect(honey).not.toContain('EPO'); expect(honey).not.toContain('NAFDAC');
     expect(both).toContain('N40,000'); expect(both).toContain('N12,000');
     for (const t of [palm, honey, both]) { expect(t).toContain('N2,000 within Ibadan'); expect(t).toContain('N10,000 to your door or N5,000 to a motor park'); expect(t).toContain('There is no minimum order'); expect(t).toContain('how to pay'); }
     expect(ACENOOK.nafdac).toBe('SWZ-OG-01-1221-387L');
   });
-  it('plain text only, and only what the owner stated: no emoji, no naira sign, no "best" or discount or deadline, no place of origin, and each product carries only ITS own claim', () => {
+  it('plain text only, and only what the owner stated: no emoji, no naira sign, no "best" or discount or deadline, no place of origin, no claim about palm oil smell (not confirmed), and each product carries only ITS own claim', () => {
     for (const seg of ['honey', 'palm', 'both', null] as const) {
       const texts = [1, 2, 3].map((s) => renderAcenookMessage(lead(seg), s as 1 | 2 | 3));
       for (const k of ['1', '2', 'both', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) texts.push(acenookReply(k, lead(seg)));
-      for (const t of texts) { expect(t).not.toMatch(/[^\x09\x0A\x20-\x7E]/); expect(t).not.toMatch(/100%|best |guarantee|limited|hurry|discount|only \d+ left|from Ibadan|made in|organic|certified|lab[- ]tested/i); }
-      for (const t of [renderAcenookMessage(lead('palm'), 1), acenookReply('1', lead('palm')), acenookReply('nudge', lead('palm'))]) expect(t).not.toMatch(/honey|unadulterated|premium|farm/i);
+      for (const t of texts) { expect(t).not.toMatch(/[^\x09\x0A\x20-\x7E]/); expect(t).not.toMatch(/100%|best |guarantee|limited|hurry|discount|only \d+ left|from Ibadan|made in|organic|certified|lab[- ]tested|no (foul )?(smell|odou?r)|odou?r[- ]free|smell[- ]free|does ?n.t smell/i); }
+      for (const t of [renderAcenookMessage(lead('palm'), 1), acenookReply('1', lead('palm')), acenookReply('nudge', lead('palm'))]) expect(t).not.toMatch(/honey|unadulterated|premium|beehive/i);
       for (const t of [renderAcenookMessage(lead('honey'), 1), acenookReply('1', lead('honey')), acenookReply('nudge', lead('honey'))]) expect(t).not.toMatch(/palm|NAFDAC/i);
     }
   });
