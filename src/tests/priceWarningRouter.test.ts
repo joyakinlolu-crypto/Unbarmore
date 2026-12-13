@@ -215,3 +215,30 @@ describe('a sale priced far from the usual price gets a warning BEFORE it can be
     expect(reply).toMatch(/usually sells at ₦7,000/); expect(reply).toMatch(/Confirm/);
   });
 });
+
+
+// ═════════════════ the same entry twice: a repeat note BEFORE it can be confirmed ═════════════════
+describe('an entry that repeats one already saved gets a note, and the owner still decides', () => {
+  const earlier = (over: Record<string, unknown> = {}) => ({ id: 'prev', business_id: BID, batch_id: 'earlier', tx_type: 'sale', description: 'honey', total_amount_ngn: 21000, status: 'confirmed', created_at: new Date(Date.now() - 2 * 60_000).toISOString(), ...over });
+  it('the same sale sent again two minutes later says so, and still offers Confirm and Edit', async () => {
+    as('owner'); session('IDLE', {}, OWNER); honeyOnFile(7000);
+    h.state.tables.transactions = [...(h.state.tables.transactions ?? []), earlier()];
+    brain({ intent: 'LOG_TRANSACTION', transactions: [sale(3, 7000, 'Segun Obanla')] });
+    const reply = await say(OWNER, 'Sold 3 honey to Segun at 7k');
+    expect(reply).toMatch(/Looks like a repeat/); expect(reply).toMatch(/₦21,000 sale/); expect(reply).toMatch(/already saved the same/); expect(reply).toMatch(/nothing is saved until you tap Confirm/);
+    expect(reply).toMatch(/Confirm/); expect(reply).toMatch(/Edit/);
+  });
+  it('a first-time entry, or a different amount, gets no note', async () => {
+    as('owner'); session('IDLE', {}, OWNER); honeyOnFile(7000);
+    brain({ intent: 'LOG_TRANSACTION', transactions: [sale(3, 7000, 'Segun Obanla')] });
+    expect(await say(OWNER, 'Sold 3 honey to Segun at 7k')).not.toMatch(/Looks like a repeat/);
+    h.state.tables.transactions = [...(h.state.tables.transactions ?? []), earlier({ total_amount_ngn: 5000 })];
+    brain({ intent: 'LOG_TRANSACTION', transactions: [sale(3, 7000, 'Segun Obanla')] });
+    expect(await say(OWNER, 'Sold 3 honey to Segun at 7k')).not.toMatch(/Looks like a repeat/);
+  });
+  it('a failure reading earlier entries never stops the entry from being proposed', async () => {
+    as('owner'); session('IDLE', {}, OWNER); honeyOnFile(7000);
+    brain({ intent: 'LOG_TRANSACTION', transactions: [sale(1, 7000, 'Ada')] });
+    expect(await say(OWNER, 'sold 1 honey 7k to Ada')).toMatch(/I got/);
+  });
+});

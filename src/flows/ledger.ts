@@ -21,6 +21,7 @@ import { todayLine } from './insights.js';
 import { moneyBack, moneyBackLine } from './moneyBack.js';
 import { creditWarning } from './creditWarning.js';
 import { priceWarning } from './priceWarning.js';
+import { duplicateWarning } from './duplicateWarning.js';
 import { applyEach, doubtfulRows, unitCheckText } from './unitCheck.js';
 import { buyerOffer } from './buyerOffer.js';
 import { can, ownerOnlyReply, txCapability } from '../lib/permissions.js';
@@ -126,6 +127,8 @@ export async function proposeBatch(
   if (unitText) r.text('', unitText);
   const credit = await creditWarning(actor.business.id, drafts, { amounts: can(actor, 'view_debtors') }).catch(() => null);
   if (credit) r.text('', credit);
+  const repeat = await duplicateWarning(actor.business.id, drafts, batchId).catch(() => null);   // the same entry saved (or waiting) in the last 24 hours
+  if (repeat) r.text('', repeat);
   if (opts.clarification) r.text('', `⚠️ ${opts.clarification} Tap Edit to fix.`);
   // "Sold 3 to Segun and 2 to Mrs O" right after "sold 5 honey" is usually the buyers of that sale, not two new sales: say so, and offer the shortcut.
   const offer = await buyerOffer(actor, drafts).catch(() => null);

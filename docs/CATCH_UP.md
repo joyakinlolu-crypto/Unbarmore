@@ -496,3 +496,7 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Outreach: REPLY customers (fix/outreach-reply-customers)
 - Leads sent the first wording ("1) Getting new customers") can still answer it. `REPLY n customers` (also `new`, `quiet`, `winback`) gives an honest answer (look after existing customers, win back quiet ones, link lands on that task) and books the one check-in. No migration.
+
+### Repeat-entry note at save time (feat/duplicate-entry-warning)
+- When the owner is about to Confirm an entry that repeats one already saved (or waiting) in the last 24 hours (same kind, same amount, and the same words or saved within 15 minutes), the proposal carries one note: "Looks like a repeat... nothing is saved until you tap Confirm". It never blocks and never changes the entry. New `flows/duplicateWarning.ts`, one line in `proposeBatch`. No migration. Rollback: revert the merge commit.
+
