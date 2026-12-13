@@ -50,12 +50,12 @@ export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 
   const paragraphs = (...p: string[]) => p.filter(Boolean).join('\n\n');
   if (step === 1) {
     const hello = pick(lead.code, 0, ['Good morning', 'Hello', 'Hi'] as const);
-    const ask = pick(lead.code, 1, ['Just reply 1 or 2 🙏', 'Reply with 1 or 2 😊'] as const);
+    const ask = pick(lead.code, 1, ['Just reply 1 or 2, thank you', 'Reply with 1 or 2, thank you'] as const);
     return paragraphs(
-      `${hello} ${name}! 👋`,
+      `${hello} ${name}!`,
       `I found your business on Google Maps${area ? ` in ${area}` : ''}. Quick question, from one business builder to another:`,
       'In this economy, what is the bigger headache right now?',
-      ['1️⃣ Getting new customers to message you', '2️⃣ Getting the ones who ask "How much?" to actually pay'].join('\n'),
+      ['1) Getting new customers to message you', '2) Getting the ones who ask "How much?" to actually pay'].join('\n'),
       ask,
     );
   }
