@@ -54,9 +54,17 @@ const lead = (over: Partial<Lead> = {}): Lead => ({ id: 'l1', code: 'k7m2p9xa', 
 const none = { verifiedWinClaim: '', batchDeadlineClaim: '' };
 
 describe('the three messages', () => {
+  it('no emoji or symbol characters in any step: some phones turn them into "?" boxes on the way into WhatsApp', () => {
+    const claims = { verifiedWinClaim: 'We helped a shop.', batchDeadlineClaim: 'Closing soon.' };
+    for (const code of ['k7m2p9xa', 'abcdefgh', 'mnpqrstu', 'wxyz2345']) for (const step of [1, 2, 3] as const) for (const cfg of [none, claims]) {
+      const m = renderMessage(lead({ code }), step, cfg);
+      expect(m).not.toMatch(/\p{Extended_Pictographic}|\u{FE0F}|\u{20E3}|\u{FFFD}/u);
+      expect(m).not.toMatch(/[^\x09\x0A\x20-\x7E\u20A6\u2019]/u); // plain text only (the naira sign and a curly apostrophe are the only extras)
+    }
+  });
   it('step 1: the opener, with the business name and area, no link', () => {
     const m = renderMessage(lead(), 1, none);
-    expect(m).toMatch(/Ade Pharmacy! 👋/); expect(m).toMatch(/I found your business on Google Maps in Bodija\./); expect(m).toContain('1️⃣ Getting new customers to message you'); expect(m).toContain('2️⃣ Getting the ones who ask "How much?" to actually pay'); expect(m).toMatch(/(?:Just reply|Reply with) 1 or 2/);
+    expect(m).toMatch(/Ade Pharmacy!/); expect(m).toMatch(/I found your business on Google Maps in Bodija\./); expect(m).toContain('1) Getting new customers to message you'); expect(m).toContain('2) Getting the ones who ask "How much?" to actually pay'); expect(m).toMatch(/(?:Just reply|Reply with) 1 or 2/);
     expect(m).not.toMatch(/STOP/);                                                       // the opener asks a question; the opt-out line starts at step 2
   });
   it('NO message ever contains a web address, and every message stays a short chat message', () => {
