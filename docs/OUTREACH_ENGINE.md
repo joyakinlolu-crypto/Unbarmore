@@ -80,3 +80,7 @@ The setup link given by `REPLY n yes` is `wa.me/<bot>?text=Hi #outreach <code>`.
 - Commands also work typed loosely, for example "No 4 replied", "3 and 5 replied", "7 no whatsapp", "2 not interested", "3 sent". A message must contain ONE kind of action plus lead numbers and harmless filler words; any other word and nothing is guessed. If it looks like a command but is not understood, the bot answers with a hint instead of chatting.
 - A lead who answered (`REPLY n 1|2|who|price`) but never asked for the link gets exactly one check-in, two mornings later, at the top of the drop ("Answered but no link yet"). It uses `next_followup_at` on a `replied` lead, so no migration. `SENT BATCH` (or `REPLY n nudge`) closes it; converting, opting out or `REPLIED n` cancels it.
 
+## Names, and shops with an auto-reply bot
+- Every command that takes a lead number also takes the shop's NAME (only among leads that were ever dropped or sent): `REPLY Jady 1`, `Jady replied`, `BOT Mobeth`, `Trends no whatsapp`. Matching ignores case and apostrophes and accepts part of the name; an exact name beats a longer one that contains it; two or more candidates are listed (with the last 4 digits of the phone and the code) and nothing is changed. A bare 1-3 digit word is always a drop number, never part of a name. `STOP <name>` is ours only if a messaged shop has that name, so "STOP reminders" still reaches the normal bot.
+- `BOT n` (or name) = `opted_out` with reason `auto-reply bot` (same as `STOP n auto-reply bot`). `OUTREACH STATS` counts them.
+

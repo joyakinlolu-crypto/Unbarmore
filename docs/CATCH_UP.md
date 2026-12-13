@@ -479,3 +479,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Outreach: short tap links for REPLY (fix/outreach-short-reply-links)
 - The tap link under a REPLY answer was WhatsApp's long address with the whole message encoded (%20...), which looked like a scam link. It is now `<server address>/o/<code>/<answer>` (short, on our own server), which redirects to the chat with the answer typed. The long address is only the backup when no real `OUTREACH_LINK_BASE` is set. Nothing is given for opted-out (except the goodbye after "no"), not-on-WhatsApp or signed-up leads. No migration.
 
+### Outreach: BOT command and shop names (feat/outreach-bot-and-names)
+- `BOT n` flags a shop whose auto-reply bot answered: stopped for good, reason `auto-reply bot`, counted in OUTREACH STATS. Every command also accepts the shop NAME instead of a drop number (numbers expire with the day's drop): `Jady replied`, `REPLY Jady 1`, `BOT Mobeth`. Ambiguous names are listed, never guessed. No migration. Rollback: revert the merge commit.
+

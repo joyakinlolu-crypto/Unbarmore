@@ -197,7 +197,7 @@ describe('the founder\'s commands', () => {
     expect(parseOperatorCommand('REPLIED 3, 4')).toEqual({ t: 'replied', targets: ['3', '4'] }); expect(parseOperatorCommand('NOWA 7')).toEqual({ t: 'nowa', targets: ['7'] });
     expect(parseOperatorCommand('STOP 5 asked me to stop')).toEqual({ t: 'stop', targets: ['5'], reason: 'asked me to stop' }); expect(parseOperatorCommand('STOP 5 6')).toEqual({ t: 'stop', targets: ['5', '6'], reason: '' });
     expect(parseOperatorCommand('OUTREACH STATS')).toEqual({ t: 'stats' });
-    for (const t of ['STOP', 'stop reminders', 'hello', 'sent', 'sent it', 'replied', 'drop it', 'outreach', 'REPLIED Ada', 'SENT 1234']) expect(parseOperatorCommand(t), t).toBeNull();
+    for (const t of ['STOP', 'hello', 'sent', 'sent it', 'replied', 'drop it', 'outreach', 'SENT 1234']) expect(parseOperatorCommand(t), t).toBeNull();
   });
   it('SENT BATCH marks only the links you OPENED; the others stay in the queue', async () => {
     await drop(3);
