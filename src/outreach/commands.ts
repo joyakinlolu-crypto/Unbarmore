@@ -98,7 +98,17 @@ function looseCommand(textRaw: string): OperatorCommand | null {
   return { t: 'sent', mode: 'targets', targets };
 }
 
-export const parseOperatorCommand = (text: string): OperatorCommand | null => strictCommand(text) ?? looseCommand(text);
+/** The shop name FIRST, as people type it when they copy the name from the drop: "Jady's Cute Clothingline Reply 1", "Jady reply price". The word "reply" and an answer come last. */
+function nameFirstReply(textRaw: string): OperatorCommand | null {
+  const words = textRaw.trim().replace(/[.!,]+$/, '').split(/[\s,]+/).filter(Boolean);
+  if (words.length < 3) return null;
+  const key = parseReplyKey(words[words.length - 1]);
+  if (!key || (words[words.length - 2] ?? '').toLowerCase() !== 'reply') return null;
+  const nameWords = words.slice(0, -2);
+  return nameQueryOk(nameWords) ? { t: 'reply', target: `n:${nameWords.join(' ').toLowerCase()}`, key } : null;
+}
+
+export const parseOperatorCommand = (text: string): OperatorCommand | null => strictCommand(text) ?? looseCommand(text) ?? nameFirstReply(text);
 
 /**
  * "STOP reminders" is an ordinary product command too. A STOP that names a shop is ours only if some shop you have messaged has that name; otherwise it goes on to the normal bot.
@@ -113,7 +123,7 @@ export async function isForOutreach(cmd: OperatorCommand, repo: OutreachRepo): P
 /** The message was meant as an outreach command but is not understood (mentions a lead number and a command word). Used to answer with a hint instead of the normal bot chatting back. */
 export const looksLikeCommandAttempt = (text: string): boolean => /\b(replied|answered|responded|nowa|reply)\b/i.test(text) && /\b\d{1,3}\b/.test(text);
 
-export const COMMAND_HINT = 'I did not understand that. Try: REPLIED 4 · REPLY 4 1 · STOP 4 · NOWA 4 · SENT BATCH. The number is the one next to the shop in today\'s drop.';
+export const COMMAND_HINT = 'I did not understand that. Try: REPLY 4 1 · REPLY Jady 1 · Jady replied · BOT Jady · STOP 4 · NOWA 4 · SENT BATCH. You can use the shop name or the number next to it in today\'s drop.';
 
 export const HELP_TEXT = [
   '*Outreach commands*',

@@ -10,7 +10,7 @@
 It ends with "Just reply 1 or 2": an owner can answer with one digit. Do not argue with the answer; use it.
 
 ## Use the shop NAME, not the number
-The numbers in a drop only mean something on the day of that drop. A name works any time, for any shop you have been sent: `Jady replied`, `REPLY Jady 1`, `BOT Mobeth`, `STOP Jady`, `Trends no whatsapp`. Capitals, apostrophes and part of the name do not matter ("Jady", "jadys cute"). If two shops fit, the bot lists them with the end of their phone number and a code and changes nothing; use the code, for example `REPLIED k7m2p9xa`.
+The numbers in a drop only mean something on the day of that drop. A name works any time, for any shop you have been sent: `Jady replied`, `REPLY Jady 1`, `Jady's Cute Clothingline Reply 1` (name first also works), `BOT Mobeth`, `STOP Jady`, `Trends no whatsapp`. Capitals, apostrophes and part of the name do not matter ("Jady", "jadys cute"). If two shops fit, the bot lists them with the end of their phone number and a code and changes nothing; use the code, for example `REPLIED k7m2p9xa`.
 
 ## Shops that have an auto-reply bot
 Some shops have an AI answering their WhatsApp. It welcomes you as a customer and a person never reads your follow-ups. Send `BOT 6` (or `BOT Mobeth`, or "6 bot"). The shop is stopped for good, never queued again, and `OUTREACH STATS` shows how many shops have one, so we learn how common it is.

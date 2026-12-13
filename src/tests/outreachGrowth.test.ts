@@ -408,3 +408,19 @@ describe('the answers read as help, not as an advert', () => {
     expect(t).toContain('Did you get a chance to try Unbarmore?'); expect(t).toContain(link()); expect(t).toContain("Reply STOP and I won't message you again.");
   });
 });
+
+describe('the shop name first, then "Reply 1" (as typed from a screenshot)', () => {
+  it('understands "Jady\'s Cute Clothingline Reply 1" and its relatives', () => {
+    expect(parseOperatorCommand("Jady's Cute Clothingline Reply 1")).toEqual({ t: 'reply', target: "n:jady's cute clothingline", key: '1' });
+    expect(parseOperatorCommand('jady reply 2')).toEqual({ t: 'reply', target: 'n:jady', key: '2' });
+    expect(parseOperatorCommand('Mobeth Couture reply price.')).toEqual({ t: 'reply', target: 'n:mobeth couture', key: 'price' });
+    expect(parseOperatorCommand('Mobeth reply yes')).toEqual({ t: 'reply', target: 'n:mobeth', key: 'yes' });
+    for (const t of ['Jady reply', 'Jady reply banana', 'a b reply 1', '4 reply 1', 'Customer said please reply 1 or 2 today']) expect(parseOperatorCommand(t), t).toBeNull();
+  });
+  it('replies to the right shop from that wording', async () => {
+    await seed(2); await buildDrop(repo, CFG(), NOW); leads()[0]!.business_name = "Jady's Cute Clothingline";
+    const out = await run("Jady's Cute Clothingline Reply 1");
+    expect(out).toContain('send Unbarmore one sale and one expense'); expect(leads()[0]!.status).toBe('replied'); expect(leads()[1]!.status).toBe('queued');
+  });
+  it('the hint for an unreadable attempt shows the name forms', () => { expect(COMMAND_HINT).toContain('REPLY Jady 1'); });
+});
