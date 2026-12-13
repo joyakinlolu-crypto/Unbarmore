@@ -25,7 +25,7 @@ export function funnelLines(f: Funnel, shops: number): string[] {
   ];
 }
 
-/** A lead that answered but never asked for the link, now due its one check-in. */
+/** A lead that answered but has not signed up, now due its one check-in. */
 export const isNudge = (l: Lead) => l.status === 'replied';
 const linkFor = (l: Lead, step: Step, cfg: OutreachConfig) => (cfg.linkBase ? `${cfg.linkBase}/o/${l.code}` : isNudge(l) ? chatLink(l, replyText('nudge', l, cfg.botNumber)) : waMeUrl(l, step, cfg));
 const labelFor = (l: Lead) => `${displayName(l.business_name).slice(0, 30)}${cleanArea(l.city_area) ? ` · ${cleanArea(l.city_area)}` : ''}`;
@@ -57,7 +57,7 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
     `📣 *Outreach drop · ${day}*`,
     ...(cfg.linkBaseProblem ? [`⚠️ ${cfg.linkBaseProblem}, so these links are long. Set it in Railway to this server's real address (Settings → Networking → Public Domain) for short links.`] : []),
     ...funnelLines(f, shops), '',
-    ...(nudge.length ? [`*Answered but no link yet (${nudge.length}):* one gentle check-in each`, ...nudge.map(line), ''] : []),
+    ...(nudge.length ? [`*Answered, not signed up yet (${nudge.length}):* one gentle check-in each`, ...nudge.map(line), ''] : []),
     ...(fresh.length ? [`*New today (${fresh.length}):* tap, then send`, ...fresh.map(line), ''] : []),
     ...(follow.length ? [`*Follow-ups due (${follow.length}):*`, ...follow.map(line), ''] : []),
     ...(!leads.length ? ['Nothing to send today: no new leads are queued and no follow-up is due.', ''] : []),

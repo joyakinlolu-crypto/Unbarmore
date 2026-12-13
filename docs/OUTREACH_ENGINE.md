@@ -84,3 +84,6 @@ The setup link given by `REPLY n yes` is `wa.me/<bot>?text=Hi #outreach <code>`.
 - Every command that takes a lead number also takes the shop's NAME (only among leads that were ever dropped or sent): `REPLY Jady 1`, `Jady replied`, `BOT Mobeth`, `Trends no whatsapp`. Matching ignores case and apostrophes and accepts part of the name; an exact name beats a longer one that contains it; two or more candidates are listed (with the last 4 digits of the phone and the code) and nothing is changed. A bare 1-3 digit word is always a drop number, never part of a name. `STOP <name>` is ours only if a messaged shop has that name, so "STOP reminders" still reaches the normal bot.
 - `BOT n` (or name) = `opted_out` with reason `auto-reply bot` (same as `STOP n auto-reply bot`). `OUTREACH STATS` counts them.
 
+## How the answers are written
+`REPLY n 1|2|price` now give the problem, one small thing to try with their own numbers, and the tagged setup link in the SAME message (no "want the link?" question). The one check-in (two mornings later, only if they have not signed up) is "did you get a chance to try it?" with the link again.
+

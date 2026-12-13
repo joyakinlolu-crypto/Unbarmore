@@ -30,10 +30,10 @@ export const REPLY_MENU = [
   'REPLY 3 how: "how did you get my number?"',
   'REPLY 3 price: "how much?"',
   'REPLY 3 no: not interested (also stops all messages to them)',
-  'REPLY 3 nudge: the one gentle check-in for someone who answered but never asked for the link',
+  'REPLY 3 nudge: the one gentle check-in for someone who answered but has not signed up',
 ];
 
-/** Answers after which we wait: they have not asked for the link, so ONE gentle check-in comes back in the drop two days later. (After "how did you get my number" we do not nudge.) */
+/** Answers after which we wait: they have not signed up, so ONE gentle check-in (with the link again) comes back in the drop two days later. (After "how did you get my number" we do not nudge.) */
 export const NUDGE_AFTER: ReadonlySet<ReplyKey> = new Set(['1', '2', 'who', 'price']);
 export const NUDGE_DAYS = 2;
 
@@ -42,25 +42,27 @@ const naira = (n: number) => `N${n.toLocaleString('en-NG')}`;
 /** The tagged setup link for ONE lead: "#outreach" counts the channel, and the lead's code lets us match the signup to this shop even if they sign up from a different number. */
 export function setupLinkFor(lead: Pick<Lead, 'code'>, botNumber: string | null, key: ReplyKey = 'yes'): string | null {
   if (!botNumber) return null;
-  return sourceLink(botNumber, 'outreach', `${key === '2' ? 'Help me track who owes me ' : 'Hi '}#outreach ${lead.code}`);
+  const opener = key === '2' ? 'Help me track who owes me ' : key === '1' ? 'Help me see what I really made ' : 'Hi ';      // the opener picks the first task they land on (debts / what you really made / the general start)
+  return sourceLink(botNumber, 'outreach', `${opener}#outreach ${lead.code}`);
 }
 
 export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): string {
   const name = displayName(lead.business_name);
-  const trial = `You can try it free for ${TRIAL_DAYS} days.`;
+  /** The ending of an answer: the link goes in the SAME message (they already answered our question), so there is no extra round trip. */
+  const tryIt = (k: ReplyKey) => { const link = setupLinkFor(lead, botNumber, k); return link ? `Takes 2 minutes, free for ${TRIAL_DAYS} days: ${link}` : `Reply YES and I will send you the 2-minute setup link. It is free for ${TRIAL_DAYS} days.`; };
   const starter = PRICES_NGN.starter_5k;
   switch (key) {
-    case '1': return `Thank you ${name}! That is very common. Unbarmore helps: you send each sale and each expense on WhatsApp (a voice note works), and it tells you what you really made today and this week after expenses. Want the 2-minute setup link? ${trial}`;
-    case '2': return `Thank you ${name}! That is very common. Unbarmore helps: you tell it who owes you (a voice note works), it keeps the list, and it gives you ready-to-send reminder messages for the ones who have not paid. Want the 2-minute setup link? ${trial}`;
+    case '1': return `Thank you ${name}! That is a real headache: money comes in and you cannot tell what is left. Try this now: send Unbarmore one sale and one expense from today, like "sold 2 bags 30k, bought fuel 4k". It tells you what you actually made. ${tryIt('1')}`;
+    case '2': return `Thank you ${name}! Chasing money is stressful, and it is awkward to keep asking. Try this: tell Unbarmore who owes you, like "Ngozi owes me 15k for the lace". It keeps the list and writes a polite reminder you can forward. ${tryIt('2')}`;
     case 'yes': {
       const link = setupLinkFor(lead, botNumber);
       return link ? `Here it is: ${link} Just send that message and I will guide you from there.` : 'Here it is. (The setup link is not available: WHATSAPP_DISPLAY_NUMBER is not set.)';
     }
     case 'who': return 'Sorry for the surprise! I am from Unbarmore. We make a WhatsApp assistant that helps small businesses track sales and profit, chase payments and make flyers. I found your business on Google Maps. If you would rather not hear from me, just say STOP.';
     case 'how': return 'I found your business listing on Google Maps. I am sorry if this was unwelcome. Reply STOP and I will not message you again.';
-    case 'price': return `It is free for ${TRIAL_DAYS} days. After that Starter is ${naira(starter.monthly)} a month, or ${naira(starter.annual)} a year (two months free).`;
+    case 'price': return `It is free for ${TRIAL_DAYS} days. After that Starter is ${naira(starter.monthly)} a month, or ${naira(starter.annual)} a year (two months free). Try it with one real sale or one customer who owes you. ${tryIt('yes')}`;
     case 'no': return 'No problem, thank you for your time. I will not message you again.';
-    case 'nudge': return `Hi ${name}, just checking in. Do you still want the 2-minute setup link? You can try Unbarmore free for ${TRIAL_DAYS} days. ${OPT_OUT_LINE}`;
+    case 'nudge': { const link = setupLinkFor(lead, botNumber); return `Hi ${name}, just checking in. Did you get a chance to try Unbarmore?${link ? ` Here is the link again: ${link}` : ''} It is free for ${TRIAL_DAYS} days. ${OPT_OUT_LINE}`; }
   }
 }
 
