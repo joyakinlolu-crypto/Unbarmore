@@ -5,7 +5,7 @@ import type { Lead, Segment, Step } from './types.js';
 /**
  * Acenook: Oyin Ado honey and EPO palm oil. The messages for the second campaign, and every fact they state, in ONE place so a price change is one edit.
  * PLAIN TEXT ONLY (no emoji, prices written "N7,000"), like the Unbarmore messages. Only facts the OWNER stated about their own products: the palm oil is NAFDAC
- * approved (number as printed), the honey is premium, unadulterated, nothing mixed in, straight from their beehives. Nothing else is claimed: no "best", no discounts, no deadlines,
+ * approved (number as printed) and has no foul smell, the honey is premium, unadulterated, nothing mixed in, straight from their beehives. Nothing else is claimed: no "best", no discounts, no deadlines,
  * no invented demand, and no place of origin (where the farm is was not stated, so it is not said).
  * The first message asks one easy question and shows NO price; the answer to 1 or 2 gives the price, the delivery cost and how to order. Pure.
  */
@@ -19,7 +19,7 @@ export const ACENOOK = {
 
 const naira = (n: number) => `N${n.toLocaleString('en-NG')}`;
 const segOf = (l: Pick<Lead, 'segment'>): Segment => (l.segment === 'honey' || l.segment === 'palm' ? l.segment : 'both');
-const products = (s: Segment) => (s === 'honey' ? 'Oyin Ado premium honey, straight from our beehives with nothing mixed in' : s === 'palm' ? 'NAFDAC approved EPO palm oil in ready packs' : 'Oyin Ado premium honey, straight from our beehives with nothing mixed in, and NAFDAC approved EPO palm oil');
+const products = (s: Segment) => (s === 'honey' ? 'Oyin Ado premium honey, straight from our beehives with nothing mixed in' : s === 'palm' ? 'NAFDAC approved EPO palm oil in ready packs, with no foul smell' : 'Oyin Ado premium honey, straight from our beehives with nothing mixed in, and NAFDAC approved EPO palm oil with no foul smell');
 const paragraphs = (...p: string[]) => p.filter(Boolean).join('\n\n');
 
 export function renderAcenookMessage(lead: Lead, step: Step): string {
@@ -42,7 +42,7 @@ export function renderAcenookMessage(lead: Lead, step: Step): string {
 }
 
 const priceBlock = (seg: Segment): string => paragraphs(
-  seg !== 'honey' ? `EPO palm oil, NAFDAC approved (No: ${ACENOOK.nafdac}): one pack is ${naira(ACENOOK.palm.packNgn)}, in ${ACENOOK.palm.sizes}. Each pack is ${ACENOOK.palm.litresPerPack} litres.` : '',
+  seg !== 'honey' ? `EPO palm oil, NAFDAC approved (No: ${ACENOOK.nafdac}) and with no foul smell: one pack is ${naira(ACENOOK.palm.packNgn)}, in ${ACENOOK.palm.sizes}. Each pack is ${ACENOOK.palm.litresPerPack} litres.` : '',
   seg !== 'palm' ? `Oyin Ado premium honey, unadulterated and straight from our beehives with nothing mixed in: 250ml is ${naira(ACENOOK.honey.ml250)} and 500ml is ${naira(ACENOOK.honey.ml500)}.` : '',
   `Delivery: ${naira(ACENOOK.delivery.ibadan)} within Ibadan. To Lagos it is ${naira(ACENOOK.delivery.lagosDoor)} to your door or ${naira(ACENOOK.delivery.lagosPark)} to a motor park. For other places I will confirm the fee.`,
   'There is no minimum order. To order, tell me what you need and where to deliver, and I will confirm the total and how to pay.',
