@@ -490,3 +490,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Outreach: REPLY both (fix/outreach-reply-both)
 - `REPLY n both` (also `all`, `12`) for someone who answered "1 and 2": one message with both small tasks (a sale and an expense, who owes you) and the lead-coded link; lands on "tell me your last sale"; books the one check-in. No migration.
+
+### Outreach: REPLY customers (fix/outreach-reply-customers)
+- Leads sent the first wording ("1) Getting new customers") can still answer it. `REPLY n customers` (also `new`, `quiet`, `winback`) gives an honest answer (look after existing customers, win back quiet ones, link lands on that task) and books the one check-in. No migration.
