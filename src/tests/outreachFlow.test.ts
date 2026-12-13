@@ -65,7 +65,7 @@ describe('the scheduled search and the $5 monthly cap', () => {
     const run = okRun(0.1);
     expect(await runIngest({ cfg: CFG({ enabled: false }), repo, now: NOW, run })).toMatchObject({ ran: false, reason: 'outreach is switched off' });
     expect(await runIngest({ cfg: CFG({ apifyToken: null }), repo, now: NOW, run })).toMatchObject({ ran: false, reason: 'no Apify token set' });
-    expect(await runIngest({ cfg: CFG({ targets: [] }), repo, now: NOW, run })).toMatchObject({ ran: false, reason: 'no search targets set' });
+    expect(await runIngest({ cfg: CFG({ targets: [] }), repo, now: NOW, run })).toMatchObject({ ran: false, reason: expect.stringContaining('no search targets set') });
     expect(run).not.toHaveBeenCalled();
   });
   it('runs the next search with a ceiling, saves the leads, and books what it cost', async () => {

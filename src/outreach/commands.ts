@@ -1,7 +1,8 @@
 import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
 import { buildDrop, statsText, stepFor, summariseActivation } from './queue.js';
-import { NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, replyText, REPLY_MENU, tapLink, type ReplyKey } from './replies.js';
+import { replyFor } from './messages.js';
+import { NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, REPLY_MENU, tapLink, type ReplyKey } from './replies.js';
 import { matchByName, nameQueryOk } from './names.js';
 import type { OutreachRepo } from './repo.js';
 import { cleanArea, displayName } from './scripts.js';
@@ -22,7 +23,7 @@ export type OperatorCommand =
   | { t: 'drop' } | { t: 'stats' } | { t: 'help' } | { t: 'run' }
   | { t: 'sent'; mode: 'batch' | 'all' | 'targets'; targets: string[] }
   | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] } | { t: 'reply'; target: string; key: ReplyKey | null }
-  | { t: 'stop'; targets: string[]; reason: string } | { t: 'bot'; targets: string[] };
+  | { t: 'stop'; targets: string[]; reason: string } | { t: 'bot'; targets: string[] } | { t: 'ordered'; targets: string[] };
 
 const isTarget = (w: string) => /^\d{1,3}$/.test(w) || CODE.test(w);
 
@@ -59,7 +60,7 @@ function strictCommand(textRaw: string): OperatorCommand | null {
   return null;
 }
 
-const KEYWORDS = new Set(['replied', 'answered', 'responded', 'nowa', 'whatsapp', 'stop', 'stopped', 'unsubscribe', 'interested', 'sent', 'bot', 'robot', 'autoreply', 'auto', 'reply', 'replies', 'automatic', 'automated']);
+const KEYWORDS = new Set(['replied', 'answered', 'responded', 'nowa', 'whatsapp', 'stop', 'stopped', 'unsubscribe', 'interested', 'sent', 'bot', 'robot', 'autoreply', 'auto', 'reply', 'replies', 'automatic', 'automated', 'ordered', 'bought']);
 const LABELS = new Set(['lead', 'leads', 'shop', 'shops', 'number', 'num', 'nr']);
 const FILLER = new Set(['no', 'not', 'on', 'without', 'dont', 'doesnt', 'does', 'do', 'have', 'has', 'had', 'is', 'are', 'was', 'were', 'been', 'they', 'them', 'i', 'me', 'my', 'the', 'and', 'also', 'please', 'pls', 'ok', 'okay', 'don', 'done', 'already', 'just', 'now', 'to', 'a', 'an', 'it', 'its', 'their', 'with']);
 
@@ -70,11 +71,12 @@ const FILLER = new Set(['no', 'not', 'on', 'without', 'dont', 'doesnt', 'does', 
 function looseCommand(textRaw: string): OperatorCommand | null {
   const words = textRaw.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
   const has = (...ws: string[]) => ws.some((w) => words.includes(w));
-  const kinds: ('replied' | 'nowa' | 'stop' | 'sent' | 'bot')[] = [];
+  const kinds: ('replied' | 'nowa' | 'stop' | 'sent' | 'bot' | 'ordered')[] = [];
   if (has('replied', 'answered', 'responded')) kinds.push('replied');
   if (has('nowa') || (has('whatsapp') && has('no', 'not', 'without', 'dont', 'doesnt'))) kinds.push('nowa');
   if (has('stop', 'stopped', 'unsubscribe') || (has('interested') && has('not'))) kinds.push('stop');
   if (has('sent')) kinds.push('sent');
+  if (has('ordered', 'bought')) kinds.push('ordered');
   if (has('bot', 'robot', 'autoreply') || (has('auto', 'automatic', 'automated') && has('reply', 'replies'))) kinds.push('bot');
   if (kinds.length !== 1) return null;
   const kind = kinds[0]!;
@@ -95,6 +97,7 @@ function looseCommand(textRaw: string): OperatorCommand | null {
   if (kind === 'nowa') return { t: 'nowa', targets };
   if (kind === 'stop') return { t: 'stop', targets, reason: has('interested') ? 'not interested' : '' };
   if (kind === 'bot') return { t: 'bot', targets };
+  if (kind === 'ordered') return { t: 'ordered', targets };
   return { t: 'sent', mode: 'targets', targets };
 }
 
@@ -124,6 +127,17 @@ export async function isForOutreach(cmd: OperatorCommand, repo: OutreachRepo): P
 export const looksLikeCommandAttempt = (text: string): boolean => /\b(replied|answered|responded|nowa|reply)\b/i.test(text) && /\b\d{1,3}\b/.test(text);
 
 export const COMMAND_HINT = 'I did not understand that. Try: REPLY 4 1 · REPLY Jady 1 · Jady replied · BOT Jady · STOP 4 · NOWA 4 · SENT BATCH. You can use the shop name or the number next to it in today\'s drop.';
+
+export const ACENOOK_HELP_TEXT = [
+  '*Acenook outreach commands*',
+  'DROP: today\'s batch (the same one if you ask twice)',
+  'SENT BATCH: mark the ones you OPENED today as sent (the rest go back in the queue) · SENT ALL · SENT 3 7',
+  'REPLY 3 1 · REPLY 3 2 · REPLY 3 yes · REPLY 3 who · REPLY 3 how · REPLY 3 price · REPLY 3 no: they answered; I give you the message to send (the price, the delivery, how to order) and mark them replied',
+  'ORDERED 3: they ordered (counted in the stats, no more follow-ups)',
+  'BOT 3: an auto-reply bot answered · STOP 5: never message them again · NOWA 7: not on WhatsApp',
+  'You can type the shop NAME instead of the number: REPLY Jady 1 · Jady ordered · BOT Jady',
+  'OUTREACH RUN: search now · OUTREACH STATS: the funnel and which searches work',
+].join('\n');
 
 export const HELP_TEXT = [
   '*Outreach commands*',
@@ -162,13 +176,14 @@ const which = (a: Ambiguous[]) => a.map((x) => `"${x.query}" matches ${x.options
 /** Run one operator command. Returns the reply text. */
 export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRepo, cfg: OutreachConfig, now: Date = new Date(), ctx: { startSearch?: () => Promise<string> } = {}): Promise<string> {
   if (cmd.t === 'drop') return (await buildDrop(repo, cfg, now)).text;
-  if (cmd.t === 'help') return HELP_TEXT;
+  if (cmd.t === 'ordered' && cfg.campaign !== 'acenook') return 'ORDERED is for the Acenook number. For Unbarmore, a signup is counted automatically.';
+  if (cmd.t === 'help') return cfg.campaign === 'acenook' ? ACENOOK_HELP_TEXT : HELP_TEXT;
   if (cmd.t === 'run') return ctx.startSearch ? ctx.startSearch() : 'Searching is not available here.';
   if (cmd.t === 'stats') {
     const done = await repo.lastRunByQuery();
     const queries = [...done.keys()].slice(0, 12);
-    const act = summariseActivation(await repo.convertedWithFirstEntry().catch(() => []), now);
-    return statsText(await repo.funnel(), await repo.shopCount(), queries.length ? await repo.searchStats(queries) : [], { done: cfg.targets.filter((t) => done.has(t)).length, total: cfg.targets.length, cooldownDays: cfg.searchCooldownDays }, act);
+    const act = cfg.campaign === 'acenook' ? undefined : summariseActivation(await repo.convertedWithFirstEntry().catch(() => []), now);
+    return statsText(await repo.funnel(), await repo.shopCount(), queries.length ? await repo.searchStats(queries) : [], { done: cfg.targets.filter((t) => done.has(t)).length, total: cfg.targets.length, cooldownDays: cfg.searchCooldownDays }, act, cfg.campaign);
   }
 
   if (cmd.t === 'sent') {
@@ -196,10 +211,10 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
     if (!cmd.key) return [`*${who}*: what did they say?`, ...REPLY_MENU.map((m) => m.replace('REPLY 3', `REPLY ${cmd.target}`))].join('\n');
     if (lead.status === 'opted_out') return `🛑 ${who} asked not to be messaged. Do not send them anything.`;
     if (lead.status === 'no_whatsapp') return `📵 ${who} is marked as not on WhatsApp.`;
-    const text = replyText(cmd.key, lead, cfg.botNumber);
+    const text = replyFor(cfg, cmd.key, lead);
     const nudgeAt = cmd.key !== 'nudge' && NUDGE_AFTER.has(cmd.key) ? dueMorning(now, NUDGE_DAYS) : null;
     const note = cmd.key === 'no' ? (await repo.setStatus([lead.id], 'opted_out', { opt_out_reason: 'not interested' }), 'Marked as opted out: they will never be messaged again.')
-      : lead.status === 'converted' ? 'They are already a Unbarmore shop.'
+      : lead.status === 'converted' ? (cfg.campaign === 'acenook' ? 'They already ordered.' : 'They are already a Unbarmore shop.')
       : cmd.key === 'nudge' ? (await repo.setStatus([lead.id], 'replied'), 'Check-in recorded: it will not come back.')
       : nudgeAt ? (await repo.setStatus([lead.id], 'replied', { next_followup_at: nudgeAt }), `Marked as replied. If they do not ask for the link, one gentle check-in comes back in your drop in ${NUDGE_DAYS} days.`)
       : (await repo.setStatus([lead.id], 'replied'), 'Marked as replied: no more follow-ups.');
@@ -213,6 +228,10 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
   const names = leads.slice(0, 3).map((l) => displayName(l.business_name)).join(', ');
   if (cmd.t === 'replied') { const n = await repo.setStatus(ids, 'replied'); return `💬 ${n} marked as replied (${names}). No more follow-ups for them.${nothing(missing)}${unclear}`; }
   if (cmd.t === 'nowa') { const n = await repo.setStatus(ids, 'no_whatsapp', { is_whatsapp_valid: false }); return `📵 ${n} marked as not on WhatsApp (${names}).${nothing(missing)}${unclear}`; }
+  if (cmd.t === 'ordered') {
+    const n = await repo.setStatus(ids, 'converted', { converted_at: now.toISOString() });
+    return `🛒 ${n} marked as ordered (${names}). No more follow-ups for them.${nothing(missing)}${unclear}`;
+  }
   if (cmd.t === 'bot') { const n = await repo.setStatus(ids, 'opted_out', { opt_out_reason: 'auto-reply bot' }); return `🤖 ${n} marked as auto-reply bot (${names}): no person to reach, so no more messages. They are counted in OUTREACH STATS.${nothing(missing)}${unclear}`; }
   const n = await repo.setStatus(ids, 'opted_out', { opt_out_reason: cmd.reason || 'asked to stop' });
   return `🛑 ${n} opted out (${names}). They will never be messaged again, even if the number is found again.${nothing(missing)}${unclear}`;

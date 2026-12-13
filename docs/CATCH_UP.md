@@ -490,3 +490,7 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Outreach: REPLY both (fix/outreach-reply-both)
 - `REPLY n both` (also `all`, `12`) for someone who answered "1 and 2": one message with both small tasks (a sale and an expense, who owes you) and the lead-coded link; lands on "tell me your last sale"; books the one check-in. No migration.
+
+### Outreach: a second campaign, Acenook (feat/outreach-acenook-campaign)
+- Oyin Ado honey and EPO palm oil on their own number, searches (each tagged honey / palm / both), $3 limit and stats. Migration `044_outreach_campaigns.sql` adds `campaign` (existing rows = `unbarmore`) and `segment`; the phone stays unique across campaigns. Campaign filters are only applied when `ACENOOK_OUTREACH_ENABLED=true`, so Unbarmore's outreach is untouched until then. New: `acenook.ts` (messages and facts), `messages.ts` (which voice), `ORDERED n`, per-campaign drop/stats/help, tap links answer in the lead's own campaign voice, an Unbarmore signup never converts an Acenook lead. See `docs/ACENOOK_OUTREACH.md`. Rollback: empty `ACENOOK_OUTREACH_ENABLED`; revert the merge commit (the migration can stay).
+

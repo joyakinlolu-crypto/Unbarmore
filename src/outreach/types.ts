@@ -1,5 +1,6 @@
 export type LeadStatus = 'queued' | 'active' | 'replied' | 'converted' | 'opted_out' | 'no_whatsapp' | 'completed';
 export type Step = 1 | 2 | 3;
+export type Segment = 'honey' | 'palm' | 'both';
 
 export interface Lead {
   id: string;
@@ -12,6 +13,10 @@ export interface Lead {
   source_ref: string | null;
   last_active_signal: string | null;
   search_query?: string | null;
+  /** Which brand this lead belongs to: 'unbarmore' (the default; column added by migration 044) or 'acenook'. */
+  campaign?: string;
+  /** Which product line to talk about ('honey' | 'palm' | 'both'); null for Unbarmore leads. */
+  segment?: Segment | null;
   is_whatsapp_valid: boolean | null;
   sequence_step: number;
   status: LeadStatus;
@@ -39,4 +44,4 @@ export interface RawLead {
   source_ref: string | null;
   last_active_signal: string | null;
 }
-export type NewLead = Omit<RawLead, 'raw_phone'> & { phone_e164: string; code: string; search_query?: string | null };
+export type NewLead = Omit<RawLead, 'raw_phone'> & { phone_e164: string; code: string; search_query?: string | null; campaign?: string; segment?: Segment | null };
