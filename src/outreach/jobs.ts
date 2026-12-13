@@ -1,7 +1,7 @@
 import { isInServiceWindow } from '../db/supabase.js';
 import { reply } from '../services/whatsapp.js';
 import { loadOutreachConfig } from './config.js';
-import { runOperatorCommand, parseOperatorCommand } from './commands.js';
+import { COMMAND_HINT, looksLikeCommandAttempt, runOperatorCommand, parseOperatorCommand } from './commands.js';
 import { runIngest, type IngestJobResult } from './ingest.js';
 import { buildDrop } from './queue.js';
 import { supabaseRepo } from './repo.js';
@@ -54,5 +54,6 @@ export async function maybeOperatorCommand(phone: string, text: string, env: Rec
   const cfg = loadOutreachConfig(env);
   if (!cfg.enabled || !cfg.operatorPhone || phone !== cfg.operatorPhone) return null;     // no database work for anyone else
   const cmd = parseOperatorCommand(text);
-  return cmd ? runOperatorCommand(cmd, supabaseRepo(), cfg, new Date(), { startSearch: () => startSearch(cfg, send) }) : null;
+  if (!cmd) return looksLikeCommandAttempt(text) ? COMMAND_HINT : null;
+  return runOperatorCommand(cmd, supabaseRepo(), cfg, new Date(), { startSearch: () => startSearch(cfg, send) });
 }

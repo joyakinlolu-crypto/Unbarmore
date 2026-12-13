@@ -156,7 +156,7 @@ describe('the daily drop', () => {
   });
   it('anyone who replied, signed up, opted out or is not on WhatsApp is never in a drop', async () => {
     await seed(6);
-    Object.assign(leads()[0]!, { status: 'replied', sequence_step: 1, next_followup_at: '2026-12-10T00:00:00Z' }); Object.assign(leads()[1]!, { status: 'converted', next_followup_at: '2026-12-10T00:00:00Z' });
+    Object.assign(leads()[0]!, { status: 'replied', sequence_step: 1, next_followup_at: null }); Object.assign(leads()[1]!, { status: 'converted', next_followup_at: '2026-12-10T00:00:00Z' });
     Object.assign(leads()[2]!, { status: 'opted_out' }); Object.assign(leads()[3]!, { status: 'no_whatsapp' }); Object.assign(leads()[4]!, { status: 'completed', sequence_step: 3 });
     const d = await buildDrop(repo, CFG(), NOW);
     expect(d.leads.map((l) => l.business_name)).toEqual([leads()[5]!.business_name]);

@@ -1,6 +1,6 @@
 import { PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import { sourceLink } from '../lib/source.js';
-import { displayName } from './scripts.js';
+import { displayName, OPT_OUT_LINE } from './scripts.js';
 import type { Lead } from './types.js';
 
 /**
@@ -8,7 +8,7 @@ import type { Lead } from './types.js';
  * PLAIN TEXT ONLY: no emoji and no naira sign. Some phones turn those into "?" boxes on the way into WhatsApp, so prices are written "N10,000".
  * Everything said here is true today; nothing invents a customer story, a result or a deadline. Pure.
  */
-export type ReplyKey = '1' | '2' | 'yes' | 'who' | 'how' | 'price' | 'no';
+export type ReplyKey = '1' | '2' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge';
 
 const ALIASES: Record<string, ReplyKey> = {
   '1': '1', profit: '1',
@@ -18,6 +18,7 @@ const ALIASES: Record<string, ReplyKey> = {
   how: 'how', number: 'how',
   price: 'price', cost: 'price', much: 'price',
   no: 'no', stop: 'no', later: 'no',
+  nudge: 'nudge', remind: 'nudge', checkin: 'nudge',
 };
 export const parseReplyKey = (w: string | undefined): ReplyKey | null => (w ? ALIASES[w.toLowerCase()] ?? null : null);
 
@@ -29,7 +30,12 @@ export const REPLY_MENU = [
   'REPLY 3 how: "how did you get my number?"',
   'REPLY 3 price: "how much?"',
   'REPLY 3 no: not interested (also stops all messages to them)',
+  'REPLY 3 nudge: the one gentle check-in for someone who answered but never asked for the link',
 ];
+
+/** Answers after which we wait: they have not asked for the link, so ONE gentle check-in comes back in the drop two days later. (After "how did you get my number" we do not nudge.) */
+export const NUDGE_AFTER: ReadonlySet<ReplyKey> = new Set(['1', '2', 'who', 'price']);
+export const NUDGE_DAYS = 2;
 
 const naira = (n: number) => `N${n.toLocaleString('en-NG')}`;
 
@@ -54,6 +60,7 @@ export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): 
     case 'how': return 'I found your business listing on Google Maps. I am sorry if this was unwelcome. Reply STOP and I will not message you again.';
     case 'price': return `It is free for ${TRIAL_DAYS} days. After that Starter is ${naira(starter.monthly)} a month, or ${naira(starter.annual)} a year (two months free).`;
     case 'no': return 'No problem, thank you for your time. I will not message you again.';
+    case 'nudge': return `Hi ${name}, just checking in. Do you still want the 2-minute setup link? You can try Unbarmore free for ${TRIAL_DAYS} days. ${OPT_OUT_LINE}`;
   }
 }
 

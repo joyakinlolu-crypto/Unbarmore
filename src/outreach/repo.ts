@@ -26,6 +26,8 @@ export interface OutreachRepo {
   todaysDrop(today: string): Promise<Lead[]>;
   freshQueue(limit: number): Promise<Lead[]>;
   dueFollowups(nowIso: string, limit: number): Promise<Lead[]>;
+  dueReplyNudges(nowIso: string, limit: number): Promise<Lead[]>;
+  clearNudge(ids: string[]): Promise<number>;
   assignDrop(items: { id: string; step: number; no: number }[], today: string): Promise<void>;
   latestDropDay(): Promise<string | null>;
   byCode(code: string): Promise<Lead | null>;
@@ -109,6 +111,12 @@ export function supabaseRepo(): OutreachRepo {
     async todaysDrop(today) { const { data } = await leads().select('*').eq('dropped_on', today).order('drop_no', { ascending: true }).limit(200); return (data ?? []) as Lead[]; },
     async freshQueue(limit) { const { data } = await leads().select('*').eq('status', 'queued').is('dropped_on', null).order('created_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
     async dueFollowups(nowIso, limit) { const { data } = await leads().select('*').eq('status', 'active').is('dropped_on', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
+    async dueReplyNudges(nowIso, limit) { const { data } = await leads().select('*').eq('status', 'replied').is('dropped_on', null).not('next_followup_at', 'is', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
+    async clearNudge(ids) {
+      if (!ids.length) return 0;
+      const r = await leads().update({ next_followup_at: null, updated_at: new Date().toISOString() }).in('id', ids).eq('status', 'replied').select('id');
+      return r.data?.length ?? 0;
+    },
     async assignDrop(items, today) { for (const i of items) await leads().update({ dropped_on: today, dropped_step: i.step, drop_no: i.no, updated_at: new Date().toISOString() }).eq('id', i.id); },
     async latestDropDay() { const { data } = await leads().select('dropped_on').not('dropped_on', 'is', null).order('dropped_on', { ascending: false }).limit(1); return ((data ?? [])[0] as { dropped_on: string } | undefined)?.dropped_on ?? null; },
     async byCode(code) { const { data } = await leads().select('*').eq('code', code).maybeSingle(); return (data as Lead | null) ?? null; },

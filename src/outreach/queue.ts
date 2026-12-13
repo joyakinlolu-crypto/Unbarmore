@@ -2,6 +2,7 @@ import { sourceLink } from '../lib/source.js';
 import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
 import type { ConvertedLead, Funnel, OutreachRepo, SearchStat } from './repo.js';
+import { chatLink, replyText } from './replies.js';
 import { cleanArea, displayName, waMeUrl } from './scripts.js';
 import type { Lead, Step } from './types.js';
 
@@ -12,6 +13,7 @@ import type { Lead, Step } from './types.js';
  */
 const MAX_CHARS = 3_700;
 const FOLLOWUP_CAP = 30;
+const NUDGE_CAP = 10;
 
 export const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '0%');
 const nice = (n: number) => n.toLocaleString('en-NG');
@@ -23,13 +25,15 @@ export function funnelLines(f: Funnel, shops: number): string[] {
   ];
 }
 
-const linkFor = (l: Lead, step: Step, cfg: OutreachConfig) => (cfg.linkBase ? `${cfg.linkBase}/o/${l.code}` : waMeUrl(l, step, cfg));
+/** A lead that answered but never asked for the link, now due its one check-in. */
+export const isNudge = (l: Lead) => l.status === 'replied';
+const linkFor = (l: Lead, step: Step, cfg: OutreachConfig) => (cfg.linkBase ? `${cfg.linkBase}/o/${l.code}` : isNudge(l) ? chatLink(l, replyText('nudge', l, cfg.botNumber)) : waMeUrl(l, step, cfg));
 const labelFor = (l: Lead) => `${displayName(l.business_name).slice(0, 30)}${cleanArea(l.city_area) ? ` · ${cleanArea(l.city_area)}` : ''}`;
 
 /** The step a lead is due for: what its drop asked for, else the next one. */
 export const stepFor = (l: Lead): Step => (Math.min(3, Math.max(1, l.dropped_step ?? l.sequence_step + 1)) as Step);
 
-export interface Drop { text: string; leads: Lead[]; fresh: number; followups: number }
+export interface Drop { text: string; leads: Lead[]; fresh: number; followups: number; nudges?: number }
 
 export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Date = new Date()): Promise<Drop> {
   const today = watDateKey(now);
@@ -38,27 +42,29 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
   if (!leads.length) {
     const due = await repo.dueFollowups(now.toISOString(), FOLLOWUP_CAP);
     const fresh = await repo.freshQueue(cfg.batchSize);
-    const picked: { lead: Lead; step: Step }[] = [...fresh.map((l) => ({ lead: l, step: 1 as Step })), ...due.map((l) => ({ lead: l, step: Math.min(3, l.sequence_step + 1) as Step }))];
+    const nudges = await repo.dueReplyNudges(now.toISOString(), NUDGE_CAP);      // warm people first: they already answered
+    const picked: { lead: Lead; step: Step }[] = [...nudges.map((l) => ({ lead: l, step: 1 as Step })), ...fresh.map((l) => ({ lead: l, step: 1 as Step })), ...due.map((l) => ({ lead: l, step: Math.min(3, l.sequence_step + 1) as Step }))];
     let used = 0; const take: typeof picked = [];
     for (const p of picked) { const len = labelFor(p.lead).length + (cfg.linkBase ? cfg.linkBase.length + 12 : 600) + 12; if (used + len > MAX_CHARS) break; used += len; take.push(p); }
     await repo.assignDrop(take.map((p, i) => ({ id: p.lead.id, step: p.step, no: i + 1 })), today);
     leads = await repo.todaysDrop(today);
   }
   const [f, shops] = await Promise.all([repo.funnel(), repo.shopCount()]);
-  const fresh = leads.filter((l) => stepFor(l) === 1), follow = leads.filter((l) => stepFor(l) > 1);
+  const nudge = leads.filter(isNudge), fresh = leads.filter((l) => !isNudge(l) && stepFor(l) === 1), follow = leads.filter((l) => !isNudge(l) && stepFor(l) > 1);
   const day = new Date(now.getTime() + 3_600_000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const line = (l: Lead) => `${l.drop_no}. ${stepFor(l) > 1 ? `↩ Step ${stepFor(l)} · ` : ''}${labelFor(l)} ${linkFor(l, stepFor(l), cfg)}`;
+  const line = (l: Lead) => `${l.drop_no}. ${isNudge(l) ? '' : stepFor(l) > 1 ? `↩ Step ${stepFor(l)} · ` : ''}${labelFor(l)} ${linkFor(l, stepFor(l), cfg)}`;
   const body = [
     `📣 *Outreach drop · ${day}*`,
     ...(cfg.linkBaseProblem ? [`⚠️ ${cfg.linkBaseProblem}, so these links are long. Set it in Railway to this server's real address (Settings → Networking → Public Domain) for short links.`] : []),
     ...funnelLines(f, shops), '',
+    ...(nudge.length ? [`*Answered but no link yet (${nudge.length}):* one gentle check-in each`, ...nudge.map(line), ''] : []),
     ...(fresh.length ? [`*New today (${fresh.length}):* tap, then send`, ...fresh.map(line), ''] : []),
     ...(follow.length ? [`*Follow-ups due (${follow.length}):*`, ...follow.map(line), ''] : []),
     ...(!leads.length ? ['Nothing to send today: no new leads are queued and no follow-up is due.', ''] : []),
     ...(cfg.botNumber ? ['When someone replies and wants to try it, send them this setup link:', sourceLink(cfg.botNumber, 'outreach'), ''] : []),
     'Then tell me: *SENT BATCH* (the ones you opened) · *REPLY 3 1* (they answered; I give you the next message) · *STOP 5* · *NOWA 7* · *OUTREACH STATS*',
   ].join('\n');
-  return { text: body, leads, fresh: fresh.length, followups: follow.length };
+  return { text: body, leads, fresh: fresh.length, followups: follow.length, nudges: nudge.length };
 }
 
 const WEEK = 7 * 86_400_000;
