@@ -92,10 +92,10 @@ describe('REPLY: the next message to send, ready to tap', () => {
   it('REPLY 1 gives the profit answer with their name, a one-tap chat link with that text typed, and stops follow-ups', async () => {
     await seed(2); await buildDrop(repo, CFG(), NOW); const lead = leads()[0]!;
     const out = await run('REPLY 1 1');
-    expect(out).toContain('Shop 1'); expect(out).toContain('what you really made today and this week after expenses'); expect(out).toContain(`free for ${TRIAL_DAYS} days`);
+    expect(out).toContain('Shop 1'); expect(out).toContain('send Unbarmore one sale and one expense'); expect(out).toContain('It tells you what you actually made'); expect(out).toContain(`free for ${TRIAL_DAYS} days`);
     const tap = out.match(/https:\/\/bot\.mybiz\.ng\/o\S+/)![0];
     expect(tap).toBe(`https://bot.mybiz.ng/o/${lead.code}/1`);      // short and clean, never the long encoded WhatsApp address
-    expect(out).not.toMatch(/%[0-9A-F]{2}|wa\.me/);
+    expect(out.split('\n').find((l) => l.startsWith('https://bot.mybiz.ng'))).toBe(tap);      // the TAP line is the short one (the setup link sits inside the message text itself)
     const hop = await tapRoute(`/o/${lead.code}/1`);
     expect(hop.statusCode).toBe(302); expect(String(hop.headers.location).startsWith(`https://wa.me/${lead.phone_e164}?text=`)).toBe(true);
     expect(decodedText(String(hop.headers.location))).toBe(replyText('1', lead, '2348000000000'));
@@ -106,7 +106,7 @@ describe('REPLY: the next message to send, ready to tap', () => {
   });
   it('REPLY 2 is about customers who owe; REPLY yes carries the lead\'s own code in the setup link; REPLY who / how / price answer those questions', async () => {
     await seed(1); await buildDrop(repo, CFG(), NOW); const lead = leads()[0]!;
-    expect(await run('REPLY 1 2')).toContain('who owes you');
+    expect(await run('REPLY 1 2')).toContain('Ngozi owes me 15k');
     const yes = await run('REPLY 1 yes');
     const setup = yes.match(/https:\/\/wa\.me\/2348000000000\?text=\S+/)![0];
     expect(extractOutreachCode(decodedText(setup))).toBe(lead.code);
@@ -239,9 +239,9 @@ describe('the check-in for someone who answered but never asked for the link', (
     expect((await buildDrop(repo, CFG(), new Date(NOW.getTime() + day))).leads.map((l) => l.status)).not.toContain('replied');   // the next day: not yet
     const d = await buildDrop(repo, CFG(), new Date(NOW.getTime() + 3 * day));
     expect(d.leads[0]).toMatchObject({ status: 'replied', drop_no: 1 }); expect(d.nudges).toBe(1);
-    expect(d.text).toContain('Answered but no link yet (1)'); expect(d.text).toContain(`https://bot.mybiz.ng/o/${leads()[0]!.code}`);
+    expect(d.text).toContain('Answered, not signed up yet (1)'); expect(d.text).toContain(`https://bot.mybiz.ng/o/${leads()[0]!.code}`);
     const t = replyText('nudge', leads()[0]!, '2348000000000');
-    expect(t).toContain('Do you still want the 2-minute setup link'); expect(t).toContain('Reply STOP and I won\'t message you again.'); expect(t).toContain(`free for ${TRIAL_DAYS} days`);
+    expect(t).toContain('Did you get a chance to try Unbarmore'); expect(t).toContain(`%23outreach%20${leads()[0]!.code}`); expect(t).toContain('Reply STOP and I won\'t message you again.'); expect(t).toContain(`free for ${TRIAL_DAYS} days`);
   });
   it('the short link opens their chat with the check-in typed (and counts as opened); a replied lead with no check-in pending gets no redirect', async () => {
     const lead = await answered('1');
@@ -351,7 +351,7 @@ describe('shops by NAME, and shops with an auto-reply bot', () => {
   });
   it('REPLY, STOP, NOWA and BOT all take a name', async () => {
     await dropped();
-    expect(await run('REPLY Mobeth 1')).toContain('what you really made'); expect(named('Mobeth Couture').status).toBe('replied');
+    expect(await run('REPLY Mobeth 1')).toContain('what you actually made'); expect(named('Mobeth Couture').status).toBe('replied');
     await run('Jady not interested'); expect(named("Jady's Cute Clothingline")).toMatchObject({ status: 'opted_out' });
     await run('Trends Fashion Hub no whatsapp'); expect(named('Trends Fashion Hub').status).toBe('no_whatsapp');
     await run('BOT Ade Fabrics'); expect(named('Ade Fabrics')).toMatchObject({ status: 'opted_out', opt_out_reason: 'auto-reply bot' });
@@ -379,5 +379,32 @@ describe('shops by NAME, and shops with an auto-reply bot', () => {
     expect(await hook('STOP Jady')).toContain('opted out');
     expect(await hook('No Mobeth replied')).toContain('marked as replied');
     expect(await hook('Nonexistent Shop replied')).toContain('could not find');          // a clear answer, not a silent pass-through
+  });
+});
+
+describe('the answers read as help, not as an advert', () => {
+  const lead = { code: 'k7m2p9xa', business_name: 'Jady Cute Clothingline', phone_e164: '2348031234567' } as Lead;
+  const link = (k: 'yes' | '1' | '2' = 'yes') => setupLinkFor(lead, '2348000000000', k)!;
+  it('REPLY 1, 2 and price put the link in the SAME message with one small thing to try, and no question that costs a round trip', () => {
+    for (const k of ['1', '2', 'price'] as const) {
+      const t = replyText(k, lead, '2348000000000');
+      expect(t, k).toContain(link(k === '2' ? '2' : k === '1' ? '1' : 'yes')); expect(t, k).toContain(`free for ${TRIAL_DAYS} days`); expect(t, k).not.toMatch(/Want the|Do you want|\?$/);
+      expect(t, k).not.toMatch(/Unbarmore helps|we help|our app|sign up now|limited|hurry|discount|best in/i);
+    }
+    expect(replyText('1', lead, '2348000000000')).toContain('"sold 2 bags 30k, bought fuel 4k"');
+    expect(replyText('2', lead, '2348000000000')).toContain('"Ngozi owes me 15k for the lace"');
+  });
+  it('the link in the owed-money answer carries the owed-money opener, so the new shop lands on the debt help; every link carries the lead code', () => {
+    expect(parseArrival(decodedText(link('2'))).hook).toBe('debt');
+    expect(parseArrival(decodedText(link('1'))).hook).toBe('clarity');      // the profit answer lands on "tell me your last sale", the very thing it asked them to try
+    expect(parseArrival(decodedText(link('yes'))).hook).toBe('generic');
+    for (const k of ['1', '2', 'price', 'nudge'] as const) expect(replyText(k, lead, '2348000000000'), k).toContain('%23outreach%20k7m2p9xa');
+  });
+  it('with no bot number set the answers still read well: they offer to send the link instead of showing a broken one', () => {
+    for (const k of ['1', '2', 'price'] as const) { const t = replyText(k, lead, null); expect(t, k).toContain('Reply YES and I will send you the 2-minute setup link'); expect(t, k).not.toContain('wa.me'); }
+  });
+  it('the check-in is a friendly "did you try it?" with the link again, and the STOP line', () => {
+    const t = replyText('nudge', lead, '2348000000000');
+    expect(t).toContain('Did you get a chance to try Unbarmore?'); expect(t).toContain(link()); expect(t).toContain("Reply STOP and I won't message you again.");
   });
 });

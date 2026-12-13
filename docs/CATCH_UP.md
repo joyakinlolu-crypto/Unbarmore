@@ -482,3 +482,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Outreach: BOT command and shop names (feat/outreach-bot-and-names)
 - `BOT n` flags a shop whose auto-reply bot answered: stopped for good, reason `auto-reply bot`, counted in OUTREACH STATS. Every command also accepts the shop NAME instead of a drop number (numbers expire with the day's drop): `Jady replied`, `REPLY Jady 1`, `BOT Mobeth`. Ambiguous names are listed, never guessed. No migration. Rollback: revert the merge commit.
 
+### Outreach: answers that help instead of pitch (fix/outreach-reply-wording)
+- REPLY 1 / 2 / price: the owner's problem, one small thing to try ("sold 2 bags 30k, bought fuel 4k" / "Ngozi owes me 15k for the lace") and the lead-coded setup link in the same message. The check-in is now "did you try it?" with the link again. Drop header: "Answered, not signed up yet". No migration. Rollback: revert the merge commit.
+

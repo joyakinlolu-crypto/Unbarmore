@@ -30,18 +30,20 @@ The texts are plain on purpose: no emoji, and prices are written N10,000, becaus
 ## After they sign up
 `OUTREACH STATS` now has an "After signup" block: how many signed-up shops logged a first confirmed entry within 7 days, how many are still inside their first week, and who went quiet (up to 5, with their number, to nudge by hand). A signup that never logs anything is a lead going cold, so this is the number to watch.
 
-## If they answered but never asked for the link
-When you use `REPLY 3 1`, `REPLY 3 2`, `REPLY 3 who` or `REPLY 3 price`, the bot remembers that they answered and have not asked for the link. If they stay quiet, **one** gentle check-in comes back in your drop two mornings later, at the top, under "Answered but no link yet". It is one tap, like the other links, and it ends with the STOP line. After you send it, `SENT BATCH` closes it for good: nobody is nudged twice.
+## If they answered but have not signed up
+The answers to 1 and 2 (and price) already contain the setup link, in the same message, with one small thing to try. When you use `REPLY 3 1`, `REPLY 3 2`, `REPLY 3 who` or `REPLY 3 price`, the bot remembers that they answered. If they have not signed up, **one** check-in ("did you get a chance to try it?", with the link again) comes back in your drop two mornings later, at the top, under "Answered, not signed up yet". It is one tap, like the other links, and it ends with the STOP line. After you send it, `SENT BATCH` closes it for good: nobody is nudged twice.
 - No check-in after `REPLY 3 yes` (they have the link), `REPLY 3 how`, `REPLY 3 no`, or the older `REPLIED 3`. Use `REPLIED 3` when you do NOT want them brought back.
 - It never goes to someone who signed up, opted out, or is not on WhatsApp.
 - You can also ask for the check-in text any time with `REPLY 3 nudge`.
 
+Why the answers are written this way: they open with the owner's problem, give ONE small thing to do with their own numbers, and put the link in the same message. No feature list, no "want the link?" question (that costs a round trip), nothing that sounds like an advert.
+
 ## Replies you can copy by hand (same texts the REPLY command gives)
 **They send 1 (cannot tell if they made profit):**
-> Thank you! That is very common. Unbarmore helps: you send each sale and each expense on WhatsApp (a voice note works), and it tells you what you really made today and this week after expenses. Want the 2-minute setup link? You can try it free for 14 days.
+> Thank you {name}! That is a real headache: money comes in and you cannot tell what is left. Try this now: send Unbarmore one sale and one expense from today, like "sold 2 bags 30k, bought fuel 4k". It tells you what you actually made. Takes 2 minutes, free for 14 days: {setup link}
 
 **They send 2 (customers owe them):**
-> Thank you! That one is very common. Unbarmore helps: you tell it who owes you (a voice note works), it keeps the list, and it gives you ready-to-send reminder messages for the ones who have not paid. Want the 2-minute setup link? You can try it free for 14 days.
+> Thank you {name}! Chasing money is stressful, and it is awkward to keep asking. Try this: tell Unbarmore who owes you, like "Ngozi owes me 15k for the lace". It keeps the list and writes a polite reminder you can forward. Takes 2 minutes, free for 14 days: {setup link}
 
 **They say yes / send the link (paste the setup link from the bottom of the drop):**
 > Here it is: {setup link}. Just send that message and I will guide you from there.

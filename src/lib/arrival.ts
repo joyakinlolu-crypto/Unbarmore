@@ -37,6 +37,7 @@ export function parseArrival(text: string): Arrival {
     /\bflyer|\bposter\b/.test(plain) ? 'flyer'
     : /\bdebt|\bowe[sd]?\b|\bwho owes/.test(plain) ? 'debt'
     : /\bquiet\b|\bwin ?back\b|\bcome back\b/.test(plain) ? 'quiet'
+    : /\bwhat i really made\b|\bmy profit\b/.test(plain) ? 'clarity'
     : 'generic';
   const hook: Hook = fromText !== 'generic' ? fromText : hookFromTag(source);
   return { source, hook };
