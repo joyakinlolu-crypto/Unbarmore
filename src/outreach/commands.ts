@@ -1,7 +1,9 @@
 import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
-import { buildDrop, statsText, stepFor } from './queue.js';
+import { buildDrop, statsText, stepFor, summariseActivation } from './queue.js';
+import { chatLink, parseReplyKey, replyText, REPLY_MENU, type ReplyKey } from './replies.js';
 import type { OutreachRepo } from './repo.js';
+import { cleanArea, displayName } from './scripts.js';
 import type { Lead } from './types.js';
 
 /**
@@ -18,7 +20,7 @@ export const dueMorning = (from: Date, days: number): string => { const w = new 
 export type OperatorCommand =
   | { t: 'drop' } | { t: 'stats' } | { t: 'help' } | { t: 'run' }
   | { t: 'sent'; mode: 'batch' | 'all' | 'targets'; targets: string[] }
-  | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] }
+  | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] } | { t: 'reply'; target: string; key: ReplyKey | null }
   | { t: 'stop'; targets: string[]; reason: string };
 
 const isTarget = (w: string) => /^\d{1,3}$/.test(w) || CODE.test(w);
@@ -37,6 +39,7 @@ export function parseOperatorCommand(textRaw: string): OperatorCommand | null {
     return null;
   }
   if ((head === 'replied' || head === 'nowa') && rest.length && rest.every(isTarget)) return head === 'replied' ? { t: 'replied', targets: rest } : { t: 'nowa', targets: rest };
+  if (head === 'reply' && rest.length >= 1 && rest.length <= 2 && isTarget(rest[0]!)) return { t: 'reply', target: rest[0]!, key: parseReplyKey(rest[1]) };
   if (head === 'stop' && rest.length && isTarget(rest[0]!)) {
     const i = rest.findIndex((w) => !isTarget(w));
     return { t: 'stop', targets: i < 0 ? rest : rest.slice(0, i), reason: (i < 0 ? [] : words.slice(1 + i)).join(' ').slice(0, 120) };
@@ -49,6 +52,7 @@ export const HELP_TEXT = [
   'DROP: today\'s batch (the same one if you ask twice)',
   'SENT BATCH: mark the ones you OPENED today as sent (the rest go back in the queue)',
   'SENT ALL · SENT 3 7 · SENT k7m2p9xa',
+  'REPLY 3 1 · REPLY 3 2 · REPLY 3 yes · REPLY 3 who · REPLY 3 how · REPLY 3 price · REPLY 3 no: they answered; I give you the next message to send (and mark them replied). Send just REPLY 3 to see the choices',
   'REPLIED 3: they answered, stop follow-ups',
   'STOP 5 (and why, if you like): they asked not to be messaged, never again',
   'NOWA 7: not on WhatsApp',
@@ -75,7 +79,8 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
   if (cmd.t === 'stats') {
     const done = await repo.lastRunByQuery();
     const queries = [...done.keys()].slice(0, 12);
-    return statsText(await repo.funnel(), await repo.shopCount(), queries.length ? await repo.searchStats(queries) : [], { done: cfg.targets.filter((t) => done.has(t)).length, total: cfg.targets.length, cooldownDays: cfg.searchCooldownDays });
+    const act = summariseActivation(await repo.convertedWithFirstEntry().catch(() => []), now);
+    return statsText(await repo.funnel(), await repo.shopCount(), queries.length ? await repo.searchStats(queries) : [], { done: cfg.targets.filter((t) => done.has(t)).length, total: cfg.targets.length, cooldownDays: cfg.searchCooldownDays }, act);
   }
 
   if (cmd.t === 'sent') {
@@ -93,6 +98,21 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
       marked += await repo.markSent(ids, step, now.toISOString(), step === 1 ? dueMorning(now, 2) : step === 2 ? dueMorning(now, 3) : null);
     }
     return `✅ Marked ${marked} as sent.${left ? ` ${left} you did not open stay in the queue for tomorrow (use SENT ALL if you sent them without opening the link).` : ''}${nothing(missing)}`;
+  }
+
+  if (cmd.t === 'reply') {
+    const { leads: found, missing: gone } = await resolve(repo, [cmd.target]);
+    const lead = found[0];
+    if (!lead) return `I could not find ${cmd.target}.`;
+    const who = `${displayName(lead.business_name)}${cleanArea(lead.city_area) ? ` · ${cleanArea(lead.city_area)}` : ''}`;
+    if (!cmd.key) return [`*${who}*: what did they say?`, ...REPLY_MENU.map((m) => m.replace('REPLY 3', `REPLY ${cmd.target}`))].join('\n');
+    if (lead.status === 'opted_out') return `🛑 ${who} asked not to be messaged. Do not send them anything.`;
+    if (lead.status === 'no_whatsapp') return `📵 ${who} is marked as not on WhatsApp.`;
+    const text = replyText(cmd.key, lead, cfg.botNumber);
+    const note = cmd.key === 'no' ? (await repo.setStatus([lead.id], 'opted_out', { opt_out_reason: 'not interested' }), 'Marked as opted out: they will never be messaged again.')
+      : lead.status === 'converted' ? 'They are already a Unbarmore shop.'
+      : (await repo.setStatus([lead.id], 'replied'), 'Marked as replied: no more follow-ups.');
+    return [`*${who}*`, '', text, '', `Tap to open their chat with this typed:`, chatLink(lead, text), '', note, nothing(gone)].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n').trim();
   }
 
   const { leads, missing } = await resolve(repo, cmd.targets);

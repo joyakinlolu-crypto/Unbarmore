@@ -27,11 +27,12 @@ See `docs/OUTREACH_REPLIES.md`: send between 9 and 11:30 AM or 4 and 6 PM, never
 | `DROP` | today's batch: new leads + follow-ups due |
 | `SENT BATCH` | mark the links you opened today as sent; unopened ones stay queued |
 | `SENT ALL` / `SENT 3 7` / `SENT k7m2p9xa` | mark everyone / those numbers / that code as sent |
+| `REPLY 3 1` (also `2`, `yes`, `who`, `how`, `price`, `no`) | they answered: the bot returns the next message to send (with a tap link to their chat) and marks them replied; `no` also opts them out. `REPLY 3` alone lists the choices |
 | `REPLIED 3` | they answered: stop follow-ups |
 | `STOP 5 said no thanks` | they asked not to be messaged: never again (kept on the list so a later scrape cannot re-add them) |
 | `NOWA 7` | not on WhatsApp |
 | `OUTREACH RUN` | run one search now (answers at once, then messages you what it found and what it cost; same $5 cap, one at a time) |
-| `OUTREACH STATS` | Road to 1,000 (total shops, how many from outreach) and the funnel: Queued / Sent / Opened / Replied / Converted / Opted out / No WhatsApp, with rates |
+| `OUTREACH STATS` | After-signup block (first confirmed entry within 7 days, still in first week, quiet), then Road to 1,000 (total shops, how many from outreach) and the funnel: Queued / Sent / Opened / Replied / Converted / Opted out / No WhatsApp, with rates |
 Numbers mean the latest drop; codes work for any lead. Anything else you send goes to the normal bot as usual.
 
 ## Conversion
@@ -70,3 +71,7 @@ Instagram scraping (its terms forbid it and it rarely has phone numbers), automa
 
 ## Rollback
 Set `OUTREACH_ENABLED` to empty and restart: everything stops. Revert the merge commit to remove the code; `DROP TABLE IF EXISTS outreach_runs; DROP TABLE IF EXISTS outreach_leads;` removes the data.
+
+
+## Matching a signup to a lead
+The setup link given by `REPLY n yes` is `wa.me/<bot>?text=Hi #outreach <code>`. `#outreach` counts the channel as before; the code ties the new shop to that lead even when the owner signs up from a different phone than the one on Google Maps (the phone match in `createBusiness` still runs first). The code is only read from a first message tagged `#outreach`; an unknown code, an opted-out lead or an already-converted lead is left alone.

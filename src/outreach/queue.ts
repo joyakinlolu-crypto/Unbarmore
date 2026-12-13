@@ -1,7 +1,7 @@
 import { sourceLink } from '../lib/source.js';
 import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
-import type { Funnel, OutreachRepo, SearchStat } from './repo.js';
+import type { ConvertedLead, Funnel, OutreachRepo, SearchStat } from './repo.js';
 import { cleanArea, displayName, waMeUrl } from './scripts.js';
 import type { Lead, Step } from './types.js';
 
@@ -56,12 +56,36 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
     ...(follow.length ? [`*Follow-ups due (${follow.length}):*`, ...follow.map(line), ''] : []),
     ...(!leads.length ? ['Nothing to send today: no new leads are queued and no follow-up is due.', ''] : []),
     ...(cfg.botNumber ? ['When someone replies and wants to try it, send them this setup link:', sourceLink(cfg.botNumber, 'outreach'), ''] : []),
-    'Then tell me: *SENT BATCH* (the ones you opened) · *REPLIED 3* · *STOP 5* · *NOWA 7* · *OUTREACH STATS*',
+    'Then tell me: *SENT BATCH* (the ones you opened) · *REPLY 3 1* (they answered; I give you the next message) · *STOP 5* · *NOWA 7* · *OUTREACH STATS*',
   ].join('\n');
   return { text: body, leads, fresh: fresh.length, followups: follow.length };
 }
 
-export function statsText(f: Funnel, shops: number, bySearch: SearchStat[] = [], searches?: { done: number; total: number; cooldownDays: number }): string {
+const WEEK = 7 * 86_400_000;
+export interface Activation { signedUp: number; activated: number; waiting: number; quiet: ConvertedLead[] }
+
+/** Of the shops that signed up from outreach: how many logged a first confirmed entry within 7 days (the habit), how many are still inside their first week, and who went quiet. Pure. */
+export function summariseActivation(rows: ConvertedLead[], now: Date): Activation {
+  const a: Activation = { signedUp: rows.length, activated: 0, waiting: 0, quiet: [] };
+  for (const r of rows) {
+    const end = new Date(r.convertedAt).getTime() + WEEK;
+    if (r.firstEntryAt && new Date(r.firstEntryAt).getTime() <= end) a.activated++;
+    else if (now.getTime() < end) a.waiting++;
+    else a.quiet.push(r);
+  }
+  return a;
+}
+
+export function activationLines(a: Activation): string[] {
+  if (!a.signedUp) return [];
+  return [
+    '', '*After signup* (a first confirmed entry within 7 days is the real win)',
+    `Signed up ${a.signedUp} · Logged a first entry ${a.activated} (${pct(a.activated, a.signedUp)}) · Still in their first week ${a.waiting} · Quiet after a week ${a.quiet.length}`,
+    ...(a.quiet.length ? ['Nudge these by hand:', ...a.quiet.slice(0, 5).map((q) => `• ${displayName(q.name)} (${q.phone})`)] : []),
+  ];
+}
+
+export function statsText(f: Funnel, shops: number, bySearch: SearchStat[] = [], searches?: { done: number; total: number; cooldownDays: number }, activation?: Activation): string {
   const sentPct = (n: number) => `${n} (${pct(n, f.sent)} of sent)`;
   const best = [...bySearch].filter((s) => s.leads > 0).sort((a, b) => b.converted - a.converted || b.replied - a.replied || b.leads - a.leads).slice(0, 10);
   return [
@@ -69,6 +93,7 @@ export function statsText(f: Funnel, shops: number, bySearch: SearchStat[] = [],
     `Leads in the system: ${nice(f.total)}`,
     `Sent (step 1 or later): ${nice(f.sent)} · Opened: ${nice(f.opened)} · Sequence finished: ${nice(f.completed)}`,
     `Replied: ${sentPct(f.replied)} · Converted: ${sentPct(f.converted)} · Opted out: ${sentPct(f.optedOut)}`,
+    ...(activation ? activationLines(activation) : []),
     ...(searches ? ['', `Searches run: ${searches.done} of ${searches.total} (each runs once, then rests ${searches.cooldownDays} days: the same search finds the same places)`] : []),
     ...(best.length ? ['', '*By search* (leads · sent · replied · signed up)', ...best.map((s) => `• ${s.query}: ${s.leads} · ${s.sent} · ${s.replied}${s.sent ? ` (${pct(s.replied, s.sent)})` : ''} · ${s.converted}`)] : []),
   ].join('\n');
