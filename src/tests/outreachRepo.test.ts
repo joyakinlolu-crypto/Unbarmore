@@ -151,7 +151,7 @@ describe('what happens to a lead', () => {
     Object.assign(ls[0]!, { status: 'active', sequence_step: 1, opened_at: 'x' }); Object.assign(ls[1]!, { status: 'replied', sequence_step: 1, opened_at: 'x' }); Object.assign(ls[2]!, { status: 'converted', sequence_step: 2, opened_at: 'x' });
     ls[3]!.status = 'opted_out'; ls[4]!.status = 'no_whatsapp';
     mem.tables.businesses = [{ id: 'b1' }, { id: 'b2' }, { id: 'b3' }];
-    expect(await repo.funnel()).toEqual({ queued: 1, active: 1, sent: 3, opened: 3, replied: 1, converted: 1, optedOut: 1, noWhatsapp: 1, completed: 0, total: 6 });
+    expect(await repo.funnel()).toEqual({ queued: 1, active: 1, sent: 3, opened: 3, replied: 1, converted: 1, optedOut: 1, noWhatsapp: 1, completed: 0, total: 6, autoBots: 0 });
     expect(await repo.shopCount()).toBe(3);
   });
 });

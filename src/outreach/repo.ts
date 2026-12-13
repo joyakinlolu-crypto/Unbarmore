@@ -6,7 +6,7 @@ import type { Lead, LeadStatus, NewLead } from './types.js';
  * ALL database access of the outreach engine, behind one interface. The logic modules (ingest, drop, commands) only know this interface, so they are tested
  * with an in-memory copy; this file is the only place that knows the table names. Nothing in the product reads these tables.
  */
-export interface Funnel { queued: number; active: number; sent: number; opened: number; replied: number; converted: number; optedOut: number; noWhatsapp: number; completed: number; total: number }
+export interface Funnel { autoBots?: number; queued: number; active: number; sent: number; opened: number; replied: number; converted: number; optedOut: number; noWhatsapp: number; completed: number; total: number }
 
 /** A lead that became a shop, and when that shop first confirmed an entry (null = never yet). */
 export interface ConvertedLead { name: string; phone: string; convertedAt: string; firstEntryAt: string | null }
@@ -31,6 +31,7 @@ export interface OutreachRepo {
   assignDrop(items: { id: string; step: number; no: number }[], today: string): Promise<void>;
   latestDropDay(): Promise<string | null>;
   byCode(code: string): Promise<Lead | null>;
+  messagedLeads(): Promise<Lead[]>;
   byDropNo(day: string, no: number): Promise<Lead | null>;
   markOpened(id: string, nowIso: string): Promise<void>;
   markSent(ids: string[], step: number, nowIso: string, nextFollowupIso: string | null): Promise<number>;
@@ -119,6 +120,13 @@ export function supabaseRepo(): OutreachRepo {
     },
     async assignDrop(items, today) { for (const i of items) await leads().update({ dropped_on: today, dropped_step: i.step, drop_no: i.no, updated_at: new Date().toISOString() }).eq('id', i.id); },
     async latestDropDay() { const { data } = await leads().select('dropped_on').not('dropped_on', 'is', null).order('dropped_on', { ascending: false }).limit(1); return ((data ?? [])[0] as { dropped_on: string } | undefined)?.dropped_on ?? null; },
+    /** Every lead that was ever dropped or sent: the only ones the founder can have messaged, so the only ones a name can refer to. */
+    async messagedLeads() {
+      const [sent, dropped] = await Promise.all([leads().select('*').gte('sequence_step', 1).order('last_contacted_at', { ascending: false }).limit(1000), leads().select('*').not('dropped_on', 'is', null).limit(500)]);
+      const seen = new Set<string>(); const out: Lead[] = [];
+      for (const l of [...((sent.data ?? []) as Lead[]), ...((dropped.data ?? []) as Lead[])]) if (!seen.has(l.id)) { seen.add(l.id); out.push(l); }
+      return out;
+    },
     async byCode(code) { const { data } = await leads().select('*').eq('code', code).maybeSingle(); return (data as Lead | null) ?? null; },
     async byDropNo(day, no) { const { data } = await leads().select('*').eq('dropped_on', day).eq('drop_no', no).maybeSingle(); return (data as Lead | null) ?? null; },
     async markOpened(id, nowIso) { await leads().update({ last_opened_at: nowIso }).eq('id', id); await leads().update({ opened_at: nowIso }).eq('id', id).is('opened_at', null); },
@@ -134,12 +142,12 @@ export function supabaseRepo(): OutreachRepo {
       return r.data?.length ?? 0;
     },
     async funnel() {
-      const [queued, active, sent, opened, replied, converted, optedOut, noWhatsapp, completed, total] = await Promise.all([
+      const [queued, active, sent, opened, replied, converted, optedOut, noWhatsapp, completed, total, autoBots] = await Promise.all([
         count((q) => q.eq('status', 'queued')), count((q) => q.eq('status', 'active')), count((q) => q.gte('sequence_step', 1)), count((q) => q.not('opened_at', 'is', null)),
         count((q) => q.eq('status', 'replied')), count((q) => q.eq('status', 'converted')), count((q) => q.eq('status', 'opted_out')), count((q) => q.eq('status', 'no_whatsapp')),
-        count((q) => q.eq('status', 'completed')), count((q) => q),
+        count((q) => q.eq('status', 'completed')), count((q) => q), count((q) => q.eq('opt_out_reason', 'auto-reply bot')),
       ]);
-      return { queued, active, sent, opened, replied, converted, optedOut, noWhatsapp, completed, total };
+      return { queued, active, sent, opened, replied, converted, optedOut, noWhatsapp, completed, total, autoBots };
     },
     async shopCount() { const r = await db.from('businesses').select('id', { count: 'exact', head: true }); return r.count ?? 0; },
     async convertByPhone(phone, businessId, userId) {

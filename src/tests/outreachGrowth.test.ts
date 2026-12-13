@@ -85,7 +85,7 @@ describe('REPLY: the next message to send, ready to tap', () => {
     expect(parseOperatorCommand('reply 3')).toEqual({ t: 'reply', target: '3', key: null });
     expect(parseOperatorCommand('reply 3 blah')).toEqual({ t: 'reply', target: '3', key: null });
     expect(parseOperatorCommand('reply k7m2p9xa 1')).toEqual({ t: 'reply', target: 'k7m2p9xa', key: '1' });
-    for (const t of ['reply', 'reply hello 1', 'reply 3 1 2', 'replying 3 1']) expect(parseOperatorCommand(t), t).toBeNull();
+    for (const t of ['reply', 'reply 3 1 2', 'replying 3 1', 'reply 12']) if (t !== 'reply 12') expect(parseOperatorCommand(t), t).toBeNull();
     expect(parseOperatorCommand('REPLIED 3')).toEqual({ t: 'replied', targets: ['3'] });
     expect(parseReplyKey('1')).toBe('1'); expect(parseReplyKey('nope')).toBeNull(); expect(parseReplyKey(undefined)).toBeNull();
   });
@@ -208,7 +208,7 @@ describe('commands typed loosely on a phone', () => {
     same('STOP 5 asked me to stop', { t: 'stop', targets: ['5'], reason: 'asked me to stop' });   // the exact form is unchanged
   });
   it('never guesses: other words, mixed actions, no number, codes and ordinary bookkeeping are not commands', () => {
-    for (const t of ['Customer 4 replied that she will pay tomorrow', '4 replied and 5 stop', 'replied', 'no replied', 'sent 5k to supplier', 'sold 3 shirts for 5000', 'I sent 5000', 'Hello', 'stop', '4 1000 replied', 'k7m2p9xa replied', '9999 replied']) expect(parseOperatorCommand(t), t).toBeNull();
+    for (const t of ['Customer 4 replied that she will pay tomorrow', '4 replied and 5 stop', 'replied', 'no replied', 'sent 5k to supplier', 'sold 3 shirts for 5000', 'I sent 5000', 'Hello', 'stop', '4 1000 replied', '9999 replied']) expect(parseOperatorCommand(t), t).toBeNull();
   });
   it('through the operator hook: "No 4 replied" marks lead 4 as replied; an attempt it cannot read gets a hint; chat and other phones are untouched', async () => {
     await seed(5); await buildDrop(repo, CFG(), NOW);
@@ -305,5 +305,79 @@ describe('the tap link REPLY gives you is short and clean', () => {
     expect((await tapRoute(`/o/${a.code}/yes`)).headers.location).toBeUndefined();
     expect((await tapRoute(`/o/${a.code}/no`)).statusCode).toBe(302);        // the polite goodbye to someone who just said no
     expect((await tapRoute(`/o/${b.code}/no`)).headers.location).toBeUndefined();
+  });
+});
+
+describe('shops by NAME, and shops with an auto-reply bot', () => {
+  const day = 86_400_000;
+  const NAMES = ["Jady's Cute Clothingline", 'Ade Fabrics', 'Ade', 'Mobeth Couture', 'Trends Fashion', 'Trends Fashion Hub'];
+  async function dropped(when = NOW) { await seed(6); leads().forEach((l, i) => { l.business_name = NAMES[i]!; }); await buildDrop(repo, CFG(), when); }
+  const named = (name: string) => leads().find((l) => l.business_name === name)!;
+  const hook = (text: string) => maybeOperatorCommand('2348090000001', text, { OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: '2348090000001', OUTREACH_LINK_BASE: 'https://bot.mybiz.ng', WHATSAPP_DISPLAY_NUMBER: '2348000000000' }, async () => undefined);
+
+  it('BOT is understood in its forms: BOT 6, BOT Jady, "6 bot", "6 auto reply bot", "Jady bot"', () => {
+    expect(parseOperatorCommand('BOT 6')).toEqual({ t: 'bot', targets: ['6'] });
+    expect(parseOperatorCommand('bot 6 7')).toEqual({ t: 'bot', targets: ['6', '7'] });
+    expect(parseOperatorCommand('BOT Jady')).toEqual({ t: 'bot', targets: ['n:jady'] });
+    for (const t of ['6 bot', '6 is an auto reply bot', '6 auto-reply bot', 'No 6 autoreply']) expect(parseOperatorCommand(t), t).toEqual({ t: 'bot', targets: ['6'] });
+    expect(parseOperatorCommand('Jady bot')).toEqual({ t: 'bot', targets: ['n:jady'] });
+    for (const t of ['bot', 'BOT 1000', 'bot 6 and 7 replied']) expect(parseOperatorCommand(t), t).toBeNull();
+  });
+  it('BOT stops that shop for good with the reason saved, and OUTREACH STATS counts them (the older STOP 6 auto-reply bot counts too)', async () => {
+    await dropped();
+    const out = await run('BOT 4'); expect(out).toContain('auto-reply bot'); expect(out).toContain('Mobeth Couture');
+    expect(leads()[3]).toMatchObject({ status: 'opted_out', opt_out_reason: 'auto-reply bot', next_followup_at: null });
+    await run('STOP 5 auto-reply bot');
+    const stats = await run('OUTREACH STATS');
+    expect(stats).toContain('auto-reply bot (no person to reach): 2');
+    expect((await buildDrop(repo, CFG(), new Date(NOW.getTime() + day))).leads.map((l) => l.business_name)).not.toContain('Mobeth Couture');
+    expect((await repo.knownPhones([leads()[3]!.phone_e164])).has(leads()[3]!.phone_e164)).toBe(true);        // never queued again
+  });
+  it('a name works weeks later, when the drop numbers mean other people', async () => {
+    await dropped(); await run('SENT ALL');
+    const later = new Date(NOW.getTime() + 20 * day);
+    await seed(3); await buildDrop(repo, CFG(), later);                                  // a new day: number 1 is somebody else now
+    const out = await runOperatorCommand(cmd('Jady replied'), repo, CFG(), later);
+    expect(out).toContain('marked as replied'); expect(out).toContain("Jady's Cute Clothingline");
+    expect(named("Jady's Cute Clothingline").status).toBe('replied');
+  });
+  it('finds the shop however it is typed: apostrophe or not, any case, part of the name; and by its code', async () => {
+    for (const t of ['Jady replied', "Jady's replied", 'jadys cute replied', 'JADYS CUTE CLOTHINGLINE replied', 'Cute Clothingline replied']) {
+      mem.reset(); n = 0; await dropped();
+      const out = await run(t); expect(out, t).toContain("Jady's Cute Clothingline"); expect(named("Jady's Cute Clothingline").status, t).toBe('replied');
+    }
+    mem.reset(); n = 0; await dropped(); const code = named('Mobeth Couture').code;
+    await run(`REPLIED ${code}`); expect(named('Mobeth Couture').status).toBe('replied');
+  });
+  it('REPLY, STOP, NOWA and BOT all take a name', async () => {
+    await dropped();
+    expect(await run('REPLY Mobeth 1')).toContain('what you really made'); expect(named('Mobeth Couture').status).toBe('replied');
+    await run('Jady not interested'); expect(named("Jady's Cute Clothingline")).toMatchObject({ status: 'opted_out' });
+    await run('Trends Fashion Hub no whatsapp'); expect(named('Trends Fashion Hub').status).toBe('no_whatsapp');
+    await run('BOT Ade Fabrics'); expect(named('Ade Fabrics')).toMatchObject({ status: 'opted_out', opt_out_reason: 'auto-reply bot' });
+    expect(named('Ade').status).toBe('queued');                                          // the shorter name was not touched
+  });
+  it('an exact name beats a longer one that contains it; two possible shops are asked about, never guessed', async () => {
+    await dropped();
+    await run('Ade replied'); expect(named('Ade').status).toBe('replied'); expect(named('Ade Fabrics').status).not.toBe('replied');
+    const out = await run('Trends replied');
+    expect(out).toContain('matches 2 shops'); expect(out).toContain('Use the code'); expect(out).toContain(named('Trends Fashion').code);
+    expect(named('Trends Fashion').status).not.toBe('replied'); expect(named('Trends Fashion Hub').status).not.toBe('replied');
+  });
+  it('a name nobody matches says so, changes nothing, and never touches a shop that was not messaged', async () => {
+    await dropped(); await seed(1);                                                      // one more lead that was never dropped or sent
+    const before = leads().map((l) => l.status);
+    const out = await run('Nonexistent Shop replied'); expect(out).toContain('could not find'); expect(out).toContain('nonexistent shop');
+    leads()[6]!.business_name = 'Never Messaged Ltd';
+    expect(await run('Never Messaged replied')).toContain('could not find');
+    expect(leads().map((l) => l.status)).toEqual(before);
+  });
+  it('"STOP reminders" and other ordinary words are not swallowed: with no shop of that name it goes on to the normal bot; "STOP Jady" is ours', async () => {
+    await dropped();
+    expect(await hook('STOP reminders')).toBeNull();
+    expect(await hook('stop')).toBeNull();
+    expect(await hook('STOP Jady')).toContain('opted out');
+    expect(await hook('No Mobeth replied')).toContain('marked as replied');
+    expect(await hook('Nonexistent Shop replied')).toContain('could not find');          // a clear answer, not a silent pass-through
   });
 });

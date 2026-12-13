@@ -1,7 +1,7 @@
 import { isInServiceWindow } from '../db/supabase.js';
 import { reply } from '../services/whatsapp.js';
 import { loadOutreachConfig } from './config.js';
-import { COMMAND_HINT, looksLikeCommandAttempt, runOperatorCommand, parseOperatorCommand } from './commands.js';
+import { COMMAND_HINT, isForOutreach, looksLikeCommandAttempt, runOperatorCommand, parseOperatorCommand } from './commands.js';
 import { runIngest, type IngestJobResult } from './ingest.js';
 import { buildDrop } from './queue.js';
 import { supabaseRepo } from './repo.js';
@@ -55,5 +55,7 @@ export async function maybeOperatorCommand(phone: string, text: string, env: Rec
   if (!cfg.enabled || !cfg.operatorPhone || phone !== cfg.operatorPhone) return null;     // no database work for anyone else
   const cmd = parseOperatorCommand(text);
   if (!cmd) return looksLikeCommandAttempt(text) ? COMMAND_HINT : null;
-  return runOperatorCommand(cmd, supabaseRepo(), cfg, new Date(), { startSearch: () => startSearch(cfg, send) });
+  const repo = supabaseRepo();
+  if (!(await isForOutreach(cmd, repo))) return null;      // "STOP reminders" and the like: not a shop name, so it is the normal bot's
+  return runOperatorCommand(cmd, repo, cfg, new Date(), { startSearch: () => startSearch(cfg, send) });
 }
