@@ -12,7 +12,7 @@ import type { Lead, Step } from './types.js';
 export const OPT_OUT_LINE = "Reply STOP and I won't message you again.";
 
 const hash = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
-const pick = <T,>(code: string, salt: number, xs: readonly T[]): T => xs[(hash(code) + salt) % xs.length]!;
+export const pick = <T,>(code: string, salt: number, xs: readonly T[]): T => xs[(hash(code) + salt) % xs.length]!;
 
 /**
  * A listing name tidied for a greeting: spaces collapsed, ALL CAPS made readable, a slogan in brackets or after a dash or bar removed

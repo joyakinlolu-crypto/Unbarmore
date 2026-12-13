@@ -31,6 +31,7 @@ export interface OutreachRepo {
   assignDrop(items: { id: string; step: number; no: number }[], today: string): Promise<void>;
   latestDropDay(): Promise<string | null>;
   byCode(code: string): Promise<Lead | null>;
+  byCodeAny(code: string): Promise<Lead | null>;
   messagedLeads(): Promise<Lead[]>;
   byDropNo(day: string, no: number): Promise<Lead | null>;
   markOpened(id: string, nowIso: string): Promise<void>;
@@ -49,9 +50,19 @@ const CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const newCode = (): string => Array.from({ length: 8 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join('').replace(/[^a-z2-9]/g, 'x');
 const chunk = <T,>(a: T[], n = 200): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_v, i) => a.slice(i * n, (i + 1) * n));
 
-export function supabaseRepo(): OutreachRepo {
+/** Campaigns other than the original one. Unbarmore's own view is "everything that is not another campaign", so its rows (all of them 'unbarmore') are never mixed with theirs. */
+export const OTHER_CAMPAIGNS = ['acenook'] as const;
+/** Campaign filters only exist once a second campaign is switched on (which needs migration 044). Until then the engine runs exactly as it always did. */
+export const campaignsScoped = (e: Record<string, string | undefined> = process.env): boolean => (e.ACENOOK_OUTREACH_ENABLED ?? '').toLowerCase() === 'true';
+
+/** `campaign` is the brand this repo works for: every list, count, drop and spend figure it returns is that campaign's only. `opts.scoped` is for tests. */
+export function supabaseRepo(campaign: string = 'unbarmore', opts: { scoped?: boolean } = {}): OutreachRepo {
+  const scoped = opts.scoped ?? campaignsScoped();
+  const scope = (q: any): any => (!scoped ? q : campaign === 'unbarmore' ? OTHER_CAMPAIGNS.reduce((qq, c) => qq.neq('campaign', c), q) : q.eq('campaign', campaign));
   const leads = () => db.from('outreach_leads');
-  const count = async (f: (q: any) => any): Promise<number> => { const r = await f(leads().select('id', { count: 'exact', head: true })); return r.count ?? 0; };
+  const sel = (cols: string, o?: any): any => scope(leads().select(cols, o));
+  const runsSel = (cols: string): any => scope(db.from('outreach_runs').select(cols));
+  const count = async (f: (q: any) => any): Promise<number> => { const r = await f(sel('id', { count: 'exact', head: true })); return r.count ?? 0; };
   return {
     async knownPhones(phones) {
       const out = new Set<string>();
@@ -69,7 +80,8 @@ export function supabaseRepo(): OutreachRepo {
       }
       return out;
     },
-    async insertLeads(rows) {
+    async insertLeads(rowsIn) {
+      const rows = scoped ? rowsIn.map((r) => ({ campaign, segment: null, ...r })) : rowsIn;      // each new lead is stamped with the brand that found it
       let added = 0;
       for (let part of chunk(rows, 100)) {
         let bulk = await leads().upsert(part, { onConflict: 'phone_e164', ignoreDuplicates: true }).select('id');
@@ -90,14 +102,14 @@ export function supabaseRepo(): OutreachRepo {
       }
       return added;
     },
-    async monthSpendUsd(since) { const { data } = await db.from('outreach_runs').select('usd').gte('started_at', since).limit(1000); return ((data ?? []) as { usd: number }[]).reduce((a, r) => a + Number(r.usd ?? 0), 0); },
+    async monthSpendUsd(since) { const { data } = await runsSel('usd').gte('started_at', since).limit(1000); return ((data ?? []) as { usd: number }[]).reduce((a, r) => a + Number(r.usd ?? 0), 0); },
     async lastRunByQuery() {
-      const { data } = await db.from('outreach_runs').select('query, started_at, status').order('started_at', { ascending: false }).limit(500);
+      const { data } = await runsSel('query, started_at, status').order('started_at', { ascending: false }).limit(500);
       const m = new Map<string, string>();
       for (const r of (data ?? []) as { query: string; started_at: string; status: string }[]) if (!/^ERROR|^started$/.test(r.status) && !m.has(r.query)) m.set(r.query, r.started_at);     // a search that failed to start can be tried again
       return m;
     },
-    async searchRunning(sinceIso) { const { data } = await db.from('outreach_runs').select('id').eq('status', 'started').gte('started_at', sinceIso).limit(1); return (data ?? []).length > 0; },
+    async searchRunning(sinceIso) { const { data } = await runsSel('id').eq('status', 'started').gte('started_at', sinceIso).limit(1); return (data ?? []).length > 0; },
     async searchStats(queries) {
       const out: SearchStat[] = [];
       for (const query of queries) {
@@ -106,29 +118,31 @@ export function supabaseRepo(): OutreachRepo {
       }
       return out;
     },
-    async startRun(query) { const r = await db.from('outreach_runs').insert({ query }).select('id'); return ((r.data ?? [])[0] as { id: string } | undefined)?.id ?? null; },
+    async startRun(query) { const r = await db.from('outreach_runs').insert(scoped ? { query, campaign } : { query }).select('id'); return ((r.data ?? [])[0] as { id: string } | undefined)?.id ?? null; },
     async finishRun(id, p) { await db.from('outreach_runs').update({ ...p, finished_at: new Date().toISOString() }).eq('id', id); },
-    async releaseOldDrops(today) { await leads().update({ dropped_on: null, dropped_step: null, drop_no: null }).lt('dropped_on', today); },
-    async todaysDrop(today) { const { data } = await leads().select('*').eq('dropped_on', today).order('drop_no', { ascending: true }).limit(200); return (data ?? []) as Lead[]; },
-    async freshQueue(limit) { const { data } = await leads().select('*').eq('status', 'queued').is('dropped_on', null).order('created_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
-    async dueFollowups(nowIso, limit) { const { data } = await leads().select('*').eq('status', 'active').is('dropped_on', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
-    async dueReplyNudges(nowIso, limit) { const { data } = await leads().select('*').eq('status', 'replied').is('dropped_on', null).not('next_followup_at', 'is', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
+    async releaseOldDrops(today) { await scope(leads().update({ dropped_on: null, dropped_step: null, drop_no: null }).lt('dropped_on', today)); },
+    async todaysDrop(today) { const { data } = await sel('*').eq('dropped_on', today).order('drop_no', { ascending: true }).limit(200); return (data ?? []) as Lead[]; },
+    async freshQueue(limit) { const { data } = await sel('*').eq('status', 'queued').is('dropped_on', null).order('created_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
+    async dueFollowups(nowIso, limit) { const { data } = await sel('*').eq('status', 'active').is('dropped_on', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
+    async dueReplyNudges(nowIso, limit) { const { data } = await sel('*').eq('status', 'replied').is('dropped_on', null).not('next_followup_at', 'is', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
     async clearNudge(ids) {
       if (!ids.length) return 0;
       const r = await leads().update({ next_followup_at: null, updated_at: new Date().toISOString() }).in('id', ids).eq('status', 'replied').select('id');
       return r.data?.length ?? 0;
     },
     async assignDrop(items, today) { for (const i of items) await leads().update({ dropped_on: today, dropped_step: i.step, drop_no: i.no, updated_at: new Date().toISOString() }).eq('id', i.id); },
-    async latestDropDay() { const { data } = await leads().select('dropped_on').not('dropped_on', 'is', null).order('dropped_on', { ascending: false }).limit(1); return ((data ?? [])[0] as { dropped_on: string } | undefined)?.dropped_on ?? null; },
+    async latestDropDay() { const { data } = await sel('dropped_on').not('dropped_on', 'is', null).order('dropped_on', { ascending: false }).limit(1); return ((data ?? [])[0] as { dropped_on: string } | undefined)?.dropped_on ?? null; },
     /** Every lead that was ever dropped or sent: the only ones the founder can have messaged, so the only ones a name can refer to. */
     async messagedLeads() {
-      const [sent, dropped] = await Promise.all([leads().select('*').gte('sequence_step', 1).order('last_contacted_at', { ascending: false }).limit(1000), leads().select('*').not('dropped_on', 'is', null).limit(500)]);
+      const [sent, dropped] = await Promise.all([sel('*').gte('sequence_step', 1).order('last_contacted_at', { ascending: false }).limit(1000), sel('*').not('dropped_on', 'is', null).limit(500)]);
       const seen = new Set<string>(); const out: Lead[] = [];
       for (const l of [...((sent.data ?? []) as Lead[]), ...((dropped.data ?? []) as Lead[])]) if (!seen.has(l.id)) { seen.add(l.id); out.push(l); }
       return out;
     },
-    async byCode(code) { const { data } = await leads().select('*').eq('code', code).maybeSingle(); return (data as Lead | null) ?? null; },
-    async byDropNo(day, no) { const { data } = await leads().select('*').eq('dropped_on', day).eq('drop_no', no).maybeSingle(); return (data as Lead | null) ?? null; },
+    async byCode(code) { const { data } = await sel('*').eq('code', code).maybeSingle(); return (data as Lead | null) ?? null; },
+    /** A lead by code, from ANY campaign: the tap links only know the code, and then look up which brand's messages to use. */
+    async byCodeAny(code) { const { data } = await leads().select('*').eq('code', code).maybeSingle(); return (data as Lead | null) ?? null; },
+    async byDropNo(day, no) { const { data } = await sel('*').eq('dropped_on', day).eq('drop_no', no).maybeSingle(); return (data as Lead | null) ?? null; },
     async markOpened(id, nowIso) { await leads().update({ last_opened_at: nowIso }).eq('id', id); await leads().update({ opened_at: nowIso }).eq('id', id).is('opened_at', null); },
     async markSent(ids, step, nowIso, next) {
       if (!ids.length) return 0;
@@ -152,18 +166,18 @@ export function supabaseRepo(): OutreachRepo {
     async shopCount() { const r = await db.from('businesses').select('id', { count: 'exact', head: true }); return r.count ?? 0; },
     async convertByPhone(phone, businessId, userId) {
       const now = new Date().toISOString();
-      const r = await leads().update({ status: 'converted', converted_business_id: businessId, converted_user_id: userId, converted_at: now, next_followup_at: null, updated_at: now })
-        .eq('phone_e164', phone).neq('status', 'opted_out').neq('status', 'converted').select('id');
+      const r = await scope(leads().update({ status: 'converted', converted_business_id: businessId, converted_user_id: userId, converted_at: now, next_followup_at: null, updated_at: now })
+        .eq('phone_e164', phone).neq('status', 'opted_out').neq('status', 'converted')).select('id');      // a signup to Unbarmore only ever converts an UNBARMORE lead
       return r.data?.length ?? 0;
     },
     async convertByCode(code, businessId, userId) {
       const now = new Date().toISOString();
-      const r = await leads().update({ status: 'converted', converted_business_id: businessId, converted_user_id: userId, converted_at: now, next_followup_at: null, updated_at: now })
-        .eq('code', code).neq('status', 'opted_out').neq('status', 'converted').select('id');
+      const r = await scope(leads().update({ status: 'converted', converted_business_id: businessId, converted_user_id: userId, converted_at: now, next_followup_at: null, updated_at: now })
+        .eq('code', code).neq('status', 'opted_out').neq('status', 'converted')).select('id');
       return r.data?.length ?? 0;
     },
     async convertedWithFirstEntry() {
-      const { data } = await leads().select('business_name, phone_e164, converted_business_id, converted_at').eq('status', 'converted').not('converted_business_id', 'is', null).limit(1000);
+      const { data } = await sel('business_name, phone_e164, converted_business_id, converted_at').eq('status', 'converted').not('converted_business_id', 'is', null).limit(1000);
       const rows = (data ?? []) as { business_name: string; phone_e164: string; converted_business_id: string; converted_at: string | null }[];
       const out: ConvertedLead[] = [];
       for (const part of chunk(rows, 20)) {
@@ -176,8 +190,8 @@ export function supabaseRepo(): OutreachRepo {
       return out;
     },
     async purge(cutoffIso) {
-      const gone = await leads().delete().in('status', ['queued', 'active', 'completed', 'no_whatsapp']).lt('created_at', cutoffIso).select('id');
-      await leads().update({ business_name: '(removed)', category: null, city_area: null, source_ref: null }).eq('status', 'opted_out').lt('created_at', cutoffIso).neq('business_name', '(removed)');
+      const gone = await scope(leads().delete().in('status', ['queued', 'active', 'completed', 'no_whatsapp']).lt('created_at', cutoffIso)).select('id');
+      await scope(leads().update({ business_name: '(removed)', category: null, city_area: null, source_ref: null }).eq('status', 'opted_out').lt('created_at', cutoffIso).neq('business_name', '(removed)'));
       return gone.data?.length ?? 0;
     },
   };

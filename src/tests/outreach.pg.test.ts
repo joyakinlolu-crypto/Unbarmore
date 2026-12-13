@@ -70,3 +70,22 @@ run('search_query (migration 043)', () => {
   });
   it('can be run twice', async () => { await q(fs.readFileSync(new URL('../../supabase/migrations/043_outreach_search_query.sql', import.meta.url), 'utf8')); });
 });
+
+run('campaigns (migration 044)', () => {
+  const sql044 = () => fs.readFileSync(new URL('../../supabase/migrations/044_outreach_campaigns.sql', import.meta.url), 'utf8');
+  it('every lead and run saved before it becomes "unbarmore"; a new lead can name its campaign and product line', async () => {
+    await lead({ code: 'cmpaaa22', phone: '2348031290001' });
+    await lead({ code: 'cmpaaa23', phone: '2348031290002', extraCols: 'campaign, segment', extraVals: "'acenook', 'honey'" });
+    expect(JSON.parse(await q(`SELECT json_agg(json_build_array(campaign, segment) ORDER BY code) FROM outreach_leads WHERE code IN ('cmpaaa22', 'cmpaaa23')`))).toEqual([['unbarmore', null], ['acenook', 'honey']]);
+    await q(`INSERT INTO outreach_runs (query, usd, status) VALUES ('old search', 0.1, 'SUCCEEDED')`);
+    expect(await q(`SELECT campaign FROM outreach_runs WHERE query = 'old search'`)).toBe('unbarmore');
+  });
+  it('accepts only honey, palm or both as a product line', async () => {
+    await expect(lead({ code: 'cmpaaa24', phone: '2348031290003', extraCols: 'segment', extraVals: "'cement'" })).rejects.toThrow(/check/i);
+    for (const [i, seg] of ['honey', 'palm', 'both'].entries()) await lead({ code: `cmpbbb2${i + 2}`, phone: `234803129010${i}`, extraCols: 'segment', extraVals: `'${seg}'` });
+  });
+  it('a phone number stays unique ACROSS campaigns', async () => {
+    await expect(lead({ code: 'cmpaaa25', phone: '2348031290002', extraCols: 'campaign', extraVals: "'unbarmore'" })).rejects.toThrow(/duplicate key|unique/i);
+  });
+  it('can be run twice', async () => { await q(sql044()); });
+});
