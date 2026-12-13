@@ -485,3 +485,5 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Outreach: answers that help instead of pitch (fix/outreach-reply-wording)
 - REPLY 1 / 2 / price: the owner's problem, one small thing to try ("sold 2 bags 30k, bought fuel 4k" / "Ngozi owes me 15k for the lace") and the lead-coded setup link in the same message. The check-in is now "did you try it?" with the link again. Drop header: "Answered, not signed up yet". No migration. Rollback: revert the merge commit.
 
+### Outreach: name-first reply (fix/outreach-name-first-reply)
+- "Jady's Cute Clothingline Reply 1" (name first, then Reply and the answer) is understood, and the hint for unreadable attempts now shows the name forms. No migration.
