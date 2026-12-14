@@ -3,6 +3,7 @@ import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
 import type { ConvertedLead, Funnel, OutreachRepo, SearchStat } from './repo.js';
 import { replyFor, waMeFor } from './messages.js';
+import { dueMorning } from './time.js';
 import { chatLink } from './replies.js';
 import { cleanArea, displayName } from './scripts.js';
 import type { Lead, Step } from './types.js';
@@ -35,10 +36,28 @@ const labelFor = (l: Lead) => `${displayName(l.business_name).slice(0, 30)}${cle
 /** The step a lead is due for: what its drop asked for, else the next one. */
 export const stepFor = (l: Lead): Step => (Math.min(3, Math.max(1, l.dropped_step ?? l.sequence_step + 1)) as Step);
 
-export interface Drop { text: string; leads: Lead[]; fresh: number; followups: number; nudges?: number }
+export interface Drop { text: string; leads: Lead[]; fresh: number; followups: number; nudges?: number; autoMarked?: Lead[] }
+
+/**
+ * The founder taps each link and sends the message in WhatsApp, but often forgets SENT BATCH. Without this, an earlier drop's opened leads went back into the queue and
+ * were dropped AGAIN (the same shop messaged twice), "Sent" stayed 0, and no follow-up was ever scheduled. So before an old drop is released, every lead whose link
+ * was opened on or after its drop day is counted as sent, dated to its drop day. A lead opened by mistake is put back with UNSENT.
+ */
+export async function autoMarkOpenedAsSent(repo: OutreachRepo, today: string): Promise<Lead[]> {
+  const opened = (await repo.openedNotMarked(today)).filter((l) => l.last_opened_at && l.dropped_on && watDateKey(new Date(l.last_opened_at)) >= l.dropped_on);
+  const groups = new Map<string, Lead[]>();
+  for (const l of opened) { const k = `${stepFor(l)}|${l.dropped_on}`; groups.set(k, [...(groups.get(k) ?? []), l]); }
+  for (const [k, ls] of groups) {
+    const [step, day] = [Number(k.split('|')[0]) as Step, k.split('|')[1]!];
+    const at = new Date(`${day}T12:00:00+01:00`);
+    await repo.markSent(ls.map((l) => l.id), step, at.toISOString(), step === 1 ? dueMorning(at, 2) : step === 2 ? dueMorning(at, 3) : null);
+  }
+  return opened;
+}
 
 export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Date = new Date()): Promise<Drop> {
   const today = watDateKey(now);
+  const autoMarked = await autoMarkOpenedAsSent(repo, today).catch(() => [] as Lead[]);
   await repo.releaseOldDrops(today);
   let leads = await repo.todaysDrop(today);
   if (!leads.length) {
@@ -59,7 +78,9 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
   const body = [
     `📣 *${acenook ? 'Acenook outreach drop' : 'Outreach drop'} · ${day}*`,
     ...(cfg.linkBaseProblem ? [`⚠️ ${cfg.linkBaseProblem}, so these links are long. Set it in Railway to this server's real address (Settings → Networking → Public Domain) for short links.`] : []),
-    ...funnelLines(f, shops, cfg.campaign), '',
+    ...funnelLines(f, shops, cfg.campaign),
+    ...(autoMarked.length ? [`✅ Counted ${autoMarked.length} as sent (you opened their links in an earlier drop): ${autoMarked.slice(0, 3).map((l) => displayName(l.business_name)).join(', ')}${autoMarked.length > 3 ? '…' : ''}. Opened one by mistake? Send UNSENT and the shop name.`] : []),
+    '',
     ...(nudge.length ? [`*Answered, not signed up yet (${nudge.length}):* one gentle check-in each`, ...nudge.map(line), ''] : []),
     ...(fresh.length ? [`*New today (${fresh.length}):* tap, then send`, ...fresh.map(line), ''] : []),
     ...(follow.length ? [`*Follow-ups due (${follow.length}):*`, ...follow.map(line), ''] : []),
@@ -67,7 +88,7 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
     ...(cfg.botNumber && !acenook ? ['When someone replies and wants to try it, send them this setup link:', sourceLink(cfg.botNumber, 'outreach'), ''] : []),
     acenook ? 'Then tell me: *SENT BATCH* (the ones you opened) · *REPLY 3 1* (they answered; I give you the price message) · *ORDERED 3* · *STOP 5* · *BOT 6* · *OUTREACH STATS*' : 'Then tell me: *SENT BATCH* (the ones you opened) · *REPLY 3 1* (they answered; I give you the next message) · *STOP 5* · *NOWA 7* · *OUTREACH STATS*',
   ].join('\n');
-  return { text: body, leads, fresh: fresh.length, followups: follow.length, nudges: nudge.length };
+  return { text: body, leads, fresh: fresh.length, followups: follow.length, nudges: nudge.length, autoMarked };
 }
 
 const WEEK = 7 * 86_400_000;

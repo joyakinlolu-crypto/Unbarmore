@@ -87,3 +87,6 @@ The setup link given by `REPLY n yes` is `wa.me/<bot>?text=Hi #outreach <code>`.
 ## How the answers are written
 `REPLY n 1|2|price` now give the problem, one small thing to try with their own numbers, and the tagged setup link in the SAME message (no "want the link?" question). The one check-in (two mornings later, only if they have not signed up) is "did you get a chance to try it?" with the link again.
 
+## Forgot SENT BATCH? Nobody is messaged twice
+Each drop link records when you OPEN it. When the next drop is built, every lead from an earlier drop whose link was opened on or after its drop day is counted as sent (dated to that drop day, so the day-3 and day-6 follow-ups are scheduled from when you really messaged them), and a line in the drop says so. Leads whose links were never opened go back in the queue as before. Opened one by mistake without sending? `UNSENT <name or number>` puts it back (its link-open is forgotten, so it is not counted again). Anyone you `REPLY` to, mark `REPLIED`, `STOP`, `BOT` or `ORDERED` is counted as sent too, so "Sent" is never smaller than "Replied". `SENT BATCH` still works and is still the cleaner habit.
+
