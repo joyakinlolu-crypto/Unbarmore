@@ -471,7 +471,7 @@ describe('"all is well" / "not now": a warm goodbye that keeps the door open', (
   });
   it('is friendly and plain: the free-receipt offer with the lead-coded link, but no price, no trial pitch, no deadline, and it does not say it will stop messaging (they did not ask)', () => {
     const t = replyText('fine', lead, '2348000000000');
-    expect(t).toContain('Glad to hear it'); expect(t).toContain('Ade Pharmacy'); expect(t).toContain('professional receipt or invoice'); expect(t).toContain('I will make it free');
+    expect(t).toContain('Glad to hear it'); expect(t).toContain('Ade Pharmacy'); expect(t).toContain('professional receipt or invoice'); expect(t).toContain('Unbarmore makes it for you, free'); expect(t).not.toMatch(/\bI (will )?(make|produce|create|do|write) /i);      // the PRODUCT does the work, not the founder
     expect(t).toContain(setupLinkFor(lead, '2348000000000', 'fine')!); expect(t).toContain('%23outreach%20k7m2p9xa');
     expect(t).not.toMatch(/N\d|free for|14 days|Unbarmore helps|STOP|never message|hurry|limited/i); expect(t).not.toMatch(/[^\x09\x0A\x20-\x7E]/);
     expect(replyText('fine', lead, null)).not.toMatch(/https?:|wa\.me/);                          // no bot number: the offer still reads well, without a broken link
@@ -487,5 +487,16 @@ describe('"all is well" / "not now": a warm goodbye that keeps the door open', (
     expect(leads()[0]).toMatchObject({ status: 'replied', next_followup_at: null });
     const hop = await tapRoute(`/o/${leads()[0]!.code}/fine`); expect(hop.statusCode).toBe(302);
     expect(await buildDrop(repo, CFG(), new Date(NOW.getTime() + 5 * 86_400_000))).toMatchObject({ nudges: 0 });
+  });
+});
+
+describe('the product does the work, not the founder', () => {
+  const lead = { code: 'k7m2p9xa', business_name: 'Ade Pharmacy', phone_e164: '2348031234567' } as Lead;
+  it('no Unbarmore answer says "I will make / produce / write / guide" for work the bot does; the founder only offers, sends links and answers', () => {
+    for (const k of ['1', '2', 'both', 'customers', 'fine', 'yes', 'price', 'nudge', 'who'] as const) {
+      const t = replyText(k, lead, '2348000000000');
+      expect(t, k).not.toMatch(/\bI (will |can )?(make|produce|create|generate|write|record|track|guide|help you track)\b/i);
+    }
+    expect(replyText('yes', lead, '2348000000000')).toContain('Unbarmore will guide you from there');
   });
 });

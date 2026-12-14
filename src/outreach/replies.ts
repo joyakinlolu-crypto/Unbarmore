@@ -60,12 +60,12 @@ export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): 
   switch (key) {
     case '1': return `Thank you ${name}! That is a real headache: money comes in and you cannot tell what is left. Try this now: send Unbarmore one sale and one expense from today, like "sold 2 bags 30k, bought fuel 4k". It tells you what you actually made. ${tryIt('1')}`;
     case 'both': return `Thank you ${name}! Money you cannot see and customers who owe you usually go together. Unbarmore handles both in one chat. Try this now: send one sale and one expense from today, like "sold 2 bags 30k, bought fuel 4k", then tell it who owes you, like "Ngozi owes me 15k for the lace". It shows what you actually made and keeps the list of who owes, with a polite reminder you can forward. ${tryIt('both')}`;
-    case 'fine': { const link = setupLinkFor(lead, botNumber, 'fine'); return `Glad to hear it, ${name}! If you ever want a clean, professional receipt or invoice to send a customer, I will make it free: just send me the sale here${link ? `: ${link}` : ''}. No pressure, and have a great week.`; }
+    case 'fine': { const link = setupLinkFor(lead, botNumber, 'fine'); return `Glad to hear it, ${name}! If you ever want a clean, professional receipt or invoice to send a customer, Unbarmore makes it for you, free: just tell Unbarmore the sale${link ? ` here: ${link}` : ''}. No pressure, and have a great week.`; }
     case 'customers': return `Thank you ${name}! Better customers start with looking after the ones you already have. Try this: tell Unbarmore a few customers who stopped buying, like "add my customers: Femi 08031234567, Kalu 08051234567". It writes the message to bring each one back, ready for you to send. ${tryIt('customers')}`;
     case '2': return `Thank you ${name}! Chasing money is stressful, and it is awkward to keep asking. Try this: tell Unbarmore who owes you, like "Ngozi owes me 15k for the lace". It keeps the list and writes a polite reminder you can forward. ${tryIt('2')}`;
     case 'yes': {
       const link = setupLinkFor(lead, botNumber);
-      return link ? `Here it is: ${link} Just send that message and I will guide you from there.` : 'Here it is. (The setup link is not available: WHATSAPP_DISPLAY_NUMBER is not set.)';
+      return link ? `Here it is: ${link} Just send that message and Unbarmore will guide you from there.` : 'Here it is. (The setup link is not available: WHATSAPP_DISPLAY_NUMBER is not set.)';
     }
     case 'who': return 'Sorry for the surprise! I am from Unbarmore. We make a WhatsApp assistant that helps small businesses track sales and profit, chase payments and make flyers. I found your business on Google Maps. If you would rather not hear from me, just say STOP.';
     case 'how': return 'I found your business listing on Google Maps. I am sorry if this was unwelcome. Reply STOP and I will not message you again.';
