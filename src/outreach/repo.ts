@@ -36,6 +36,9 @@ export interface OutreachRepo {
   byDropNo(day: string, no: number): Promise<Lead | null>;
   markOpened(id: string, nowIso: string): Promise<void>;
   markSent(ids: string[], step: number, nowIso: string, nextFollowupIso: string | null): Promise<number>;
+  openedNotMarked(today: string): Promise<Lead[]>;
+  ensureSent(ids: string[], nowIso: string): Promise<number>;
+  restoreUnsent(lead: Lead, nowIso: string): Promise<void>;
   setStatus(ids: string[], status: LeadStatus, patch?: Record<string, unknown>): Promise<number>;
   funnel(): Promise<Funnel>;
   shopCount(): Promise<number>;
@@ -149,6 +152,19 @@ export function supabaseRepo(campaign: string = 'unbarmore', opts: { scoped?: bo
       const r = await leads().update({ sequence_step: step, status: step >= 3 ? 'completed' : 'active', last_contacted_at: nowIso, next_followup_at: next, updated_at: nowIso })
         .in('id', ids).lt('sequence_step', step).in('status', ['queued', 'active']).select('id');
       return r.data?.length ?? 0;
+    },
+    /** Leads dropped on an EARLIER day that the founder tapped (opened) but never marked as sent: they are about to be released back into the queue. */
+    async openedNotMarked(today) { const { data } = await sel('*').not('dropped_on', 'is', null).lt('dropped_on', today).in('status', ['queued', 'active']).not('last_opened_at', 'is', null).limit(300); return (data ?? []) as Lead[]; },
+    /** Anyone who answered, ordered or opted out was certainly messaged: make sure they count as sent (step 1 at least). */
+    async ensureSent(ids, nowIso) {
+      if (!ids.length) return 0;
+      const r = await leads().update({ sequence_step: 1, last_contacted_at: nowIso, updated_at: nowIso }).in('id', ids).eq('sequence_step', 0).select('id');
+      return r.data?.length ?? 0;
+    },
+    /** UNSENT: put a lead back one step (never sent at step 1; the follow-up again due now at step 2 or 3), and forget that its link was opened so it is not counted as sent again. */
+    async restoreUnsent(lead, nowIso) {
+      const back = Math.max(0, lead.sequence_step - 1);
+      await leads().update({ sequence_step: back, status: back === 0 ? 'queued' : 'active', last_contacted_at: null, next_followup_at: back === 0 ? null : nowIso, last_opened_at: null, dropped_on: null, dropped_step: null, drop_no: null, updated_at: nowIso }).eq('id', lead.id);
     },
     async setStatus(ids, status, patch = {}) {
       if (!ids.length) return 0;
