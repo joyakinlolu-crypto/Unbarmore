@@ -43,7 +43,7 @@ export function describeSearch(r: IngestJobResult, capUsd: number, targetsName =
   if (!r.ran) return `⚠️ The search did not run: ${r.reason ?? 'unknown reason'}.`;
   return [
     `✅ Searched "${r.query}".`,
-    `Google Maps gave ${r.found} places: ${r.added} are NEW leads${r.noPhone ? `, ${r.noPhone} had no usable mobile number` : ''}${r.known ? `, ${r.known} were already known` : ''}${r.duplicates ? `, ${r.duplicates} repeated` : ''}.`,
+    `Google Maps gave ${r.found} places: ${r.added} are NEW leads${r.noPhone ? `, ${r.noPhone} had no usable mobile number` : ''}${r.blocked ? `, ${r.blocked} were the wrong kind of business (halls, event venues, caterers...) and were left out` : ''}${r.known ? `, ${r.known} were already known` : ''}${r.duplicates ? `, ${r.duplicates} repeated` : ''}.`,
     `Cost: $${(r.usd ?? 0).toFixed(2)}. This month: $${(r.spentThisMonth ?? r.usd ?? 0).toFixed(2)} of $${capUsd.toFixed(2)}.`,
     r.added ? 'Send DROP to get your list.' : `Nothing new from this search. Add more specific searches (an area, a trade) to ${targetsName}.`,
   ].join('\n');

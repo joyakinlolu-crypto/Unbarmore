@@ -224,3 +224,35 @@ describe('the tap links answer in the right voice', () => {
     expect((await a.inject({ method: 'GET', url: `/o/${named('Ade Pharmacy').code}`, headers: { 'user-agent': CHROME } })).statusCode).toBe(302);
   });
 });
+
+describe('the wrong market (event halls, planners, caterers) never becomes a lead', () => {
+  it('knows halls, venues, planners, caterers, restaurants and hotels by Maps category or by name, and keeps shops that sell the goods', async () => {
+    const { isWrongMarket } = await import('../outreach/acenook.js');
+    for (const [name, cat] of [['Grand Palace', 'Event venue'], ['Royal Banquet', 'Banquet hall'], ['Tola Events', null], ['Dee Planners', 'Event planner'], ['Mama Cee', 'Caterer'], ['Taste Hub', 'Restaurant'], ['Lakeview', 'Hotel'], ['Joy Decorations', 'Party decorator'], ['Mega Hall Ibadan', 'Store'], ['The Lounge', null]] as const) expect(isWrongMarket(name, cat), `${name} / ${cat}`).toBe(true);
+    for (const [name, cat] of [['Shoprite Ibadan', 'Supermarket'], ['Bola Provisions', 'Grocery store'], ['Green Life', 'Health food store'], ['Ade Gifts', 'Gift shop'], ['Herbal Care', 'Herbal medicine store'], ['Foodstuff Plaza', 'Wholesaler'], ['Challenge Mart', 'Convenience store'], ['Marshall Stores', 'Store'], ['Oyin Foods', 'Food products supplier']] as const) expect(isWrongMarket(name, cat), `${name} / ${cat}`).toBe(false);
+  });
+  it('a search result with halls in it saves only the right kind of business, and says how many it left out', async () => {
+    const mk = (title: string, categoryName: string, phone: string, placeId: string) => ({ title, categoryName, phone, placeId, city: 'Ibadan' });
+    const run = vi.fn(async () => ({ items: [mk('Grand Palace Hall', 'Event venue', '0803 111 0001', 'p1'), mk('Dee Planners', 'Event planner', '0803 111 0002', 'p2'), mk('Mama Cee Catering', 'Caterer', '0803 111 0003', 'p3'), mk('Bola Provisions', 'Grocery store', '0803 111 0004', 'p4'), mk('Green Life', 'Health food store', '0803 111 0005', 'p5')], status: 'SUCCEEDED', usd: 0.1, runId: 'r' }));
+    const r = await runIngest({ cfg: ACE(), repo: aceRepo(), now: NOW, run: run as never });
+    expect(r).toMatchObject({ ran: true, found: 5, added: 2, blocked: 3 });
+    expect(ofCampaign('acenook').map((l) => l.business_name).sort()).toEqual(['Bola Provisions', 'Green Life']);
+    const { describeSearch } = await import('../outreach/jobs.js');
+    expect(describeSearch(r, 3, 'ACENOOK_TARGETS')).toContain('3 were the wrong kind of business');
+  });
+  it('Unbarmore\'s searches are never filtered this way (a hall is a fine place to find a shop owner for a different product)', async () => {
+    const r = await ingestRaw([{ ...raw('Grand Palace Hall'), category: 'Event venue' }], unbRepo(), codes());
+    expect(r.added).toBe(1); expect(r.blocked).toBeUndefined(); expect(UNB().blockPattern).toBeNull();
+  });
+  it('ACENOOK_BLOCK_EXTRA adds more words to keep out', async () => {
+    const { isWrongMarket } = await import('../outreach/acenook.js');
+    const c = loadAcenookConfig({ ...ENV, ACENOOK_BLOCK_EXTRA: 'school, clinic' });
+    expect(isWrongMarket('Bright School', 'Primary school', c.blockPattern!)).toBe(true); expect(isWrongMarket('City Clinic', null, c.blockPattern!)).toBe(true); expect(isWrongMarket('Bola Provisions', 'Grocery store', c.blockPattern!)).toBe(false);
+  });
+  it('the Acenook drop shows each shop\'s Maps category, so a wrong kind is seen at a glance; the Unbarmore drop is unchanged', async () => {
+    await ingestRaw([{ ...raw('Bola Provisions'), category: 'Grocery store' }], aceRepo(), codes(), 'provision stores in Ibadan', 'palm');
+    await ingestRaw([{ ...raw('Ade Fabrics'), category: 'Fabric store' }], unbRepo(), codes());
+    expect((await buildDrop(aceRepo(), ACE(), NOW)).text).toMatch(/Bola Provisions · Grocery store · Bodija/);
+    expect((await buildDrop(unbRepo(), UNB(), NOW)).text).not.toContain('Fabric store');
+  });
+});

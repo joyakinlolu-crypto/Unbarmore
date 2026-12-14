@@ -518,3 +518,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Fair share per search (feat/outreach-reply-fine)
 - The daily drop's new leads now take turns between searches (`interleaveBySearch`), so a segment test across kinds of shop is possible. Note: drop numbers are no longer in creation order; use the shop NAME in commands.
 
+### Acenook: wrong market filter (feat/outreach-reply-fine)
+- Halls, event planners, caterers, restaurants, hotels etc. are dropped when a search is read (by Maps category or name) and the search report says how many; the Acenook drop shows the Maps category. `ACENOOK_BLOCK_EXTRA` adds words. Found on the first real drop: the wedding and event searches returned halls. No migration.
+

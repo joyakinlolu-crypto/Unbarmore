@@ -7,6 +7,8 @@ export interface OutreachConfig {
   campaign: 'unbarmore' | 'acenook';
   /** For a product campaign: which product line each search is for (search text -> 'honey' | 'palm' | 'both'). Empty for Unbarmore. */
   segments: Record<string, 'honey' | 'palm' | 'both'>;
+  /** Listings whose Google Maps category or name matches this are the wrong kind of business and are dropped when a search is read (Acenook only). */
+  blockPattern: RegExp | null;
   enabled: boolean;
   operatorPhone: string | null;
   linkBase: string | null;
@@ -46,6 +48,7 @@ export function loadOutreachConfig(e: Env = process.env): OutreachConfig {
   return {
     campaign: 'unbarmore',
     segments: {},
+    blockPattern: null,
     enabled: (e.OUTREACH_ENABLED ?? '').toLowerCase() === 'true',
     operatorPhone: /^234\d{10}$/.test(op) ? op : null,
     ...linkBaseFrom(e.OUTREACH_LINK_BASE),
@@ -64,6 +67,8 @@ export function loadOutreachConfig(e: Env = process.env): OutreachConfig {
     extraInput: extra,
   };
 }
+
+import { blockPatternFrom } from './acenook.js';
 
 /**
  * The Acenook campaign (Oyin Ado honey, EPO palm oil), from its OWN settings so it never shares a number, a search list, a spending limit or stats with Unbarmore:
@@ -90,7 +95,7 @@ export function loadAcenookConfig(e: Env = process.env): OutreachConfig {
   }
   const unbarmorePhone = loadOutreachConfig(e).operatorPhone;
   const sameNumber = !!base.operatorPhone && base.operatorPhone === unbarmorePhone;
-  return { ...base, campaign: 'acenook', segments, targets, enabled: base.enabled && !sameNumber, operatorPhone: sameNumber ? null : base.operatorPhone };
+  return { ...base, campaign: 'acenook', segments, targets, blockPattern: blockPatternFrom(e.ACENOOK_BLOCK_EXTRA), enabled: base.enabled && !sameNumber, operatorPhone: sameNumber ? null : base.operatorPhone };
 }
 
 /** Every campaign that is switched on and has its own operator number. */
