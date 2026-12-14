@@ -500,6 +500,9 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Repeat-entry note at save time (feat/duplicate-entry-warning)
 - When the owner is about to Confirm an entry that repeats one already saved (or waiting) in the last 24 hours (same kind, same amount, and the same words or saved within 15 minutes), the proposal carries one note: "Looks like a repeat... nothing is saved until you tap Confirm". It never blocks and never changes the entry. New `flows/duplicateWarning.ts`, one line in `proposeBatch`. No migration. Rollback: revert the merge commit.
 
+### JOURNEY command (feat/journey-command)
+- `JOURNEY` from the outreach numbers: Road to 1,000 numbers counted from the database plus draft daily and weekly posts (see `docs/OUTREACH_ENGINE.md`). New `outreach/journey.ts`. No migration. Rollback: revert the merge commit.
+
 ### Outreach: no shop messaged twice (fix/outreach-repetition)
 - Found on the live drop: "Sent 0 · Opened 38 · Replied 7", because SENT BATCH was never typed, so opened shops went back in the queue and were dropped again, and no follow-up was ever scheduled. Now opened links count as sent when the next drop is built (dated to their drop day), `UNSENT` undoes one, and any answer counts the lead as sent. New `outreach/time.ts` (dueMorning moved). No migration. Rollback: revert the merge commit.
 
