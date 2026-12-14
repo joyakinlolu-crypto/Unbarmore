@@ -469,10 +469,16 @@ describe('"all is well" / "not now": a warm goodbye that keeps the door open', (
     for (const w of ['fine', 'notnow', 'cool', 'okay']) expect(parseOperatorCommand(`REPLY 3 ${w}`), w).toEqual({ t: 'reply', target: '3', key: 'fine' });
     expect(parseOperatorCommand('Ade Pharmacy reply fine')).toEqual({ t: 'reply', target: 'n:ade pharmacy', key: 'fine' });
   });
-  it('is friendly and plain: no pitch, no link, no price, no deadline, and it does not say it will stop messaging (they did not ask)', () => {
-    for (const t of [replyText('fine', lead, '2348000000000'), acenookReply('fine', lead)]) {
-      expect(t).toContain('Glad to hear it'); expect(t).toContain('Ade Pharmacy'); expect(t).not.toMatch(/https?:|wa\.me|N\d|free for|14 days|Unbarmore helps|STOP|never message/i); expect(t).not.toMatch(/[^\x09\x0A\x20-\x7E]/);
-    }
+  it('is friendly and plain: the free-receipt offer with the lead-coded link, but no price, no trial pitch, no deadline, and it does not say it will stop messaging (they did not ask)', () => {
+    const t = replyText('fine', lead, '2348000000000');
+    expect(t).toContain('Glad to hear it'); expect(t).toContain('Ade Pharmacy'); expect(t).toContain('professional receipt or invoice'); expect(t).toContain('I will make it free');
+    expect(t).toContain(setupLinkFor(lead, '2348000000000', 'fine')!); expect(t).toContain('%23outreach%20k7m2p9xa');
+    expect(t).not.toMatch(/N\d|free for|14 days|Unbarmore helps|STOP|never message|hurry|limited/i); expect(t).not.toMatch(/[^\x09\x0A\x20-\x7E]/);
+    expect(replyText('fine', lead, null)).not.toMatch(/https?:|wa\.me/);                          // no bot number: the offer still reads well, without a broken link
+    const a = acenookReply('fine', lead); expect(a).toContain('Glad to hear it'); expect(a).not.toMatch(/https?:|wa\.me|receipt|N\d|free|STOP/i);
+  });
+  it('the link lands on the receipt task, carries the lead code, and counts as the outreach channel', () => {
+    expect(parseArrival(decodedText(setupLinkFor(lead, '2348000000000', 'fine')!))).toMatchObject({ source: 'outreach', hook: 'receipt' });
   });
   it('marks them replied, books NO check-in, and does not opt them out (they can be asked again in a later season)', async () => {
     await seed(1); await buildDrop(repo, CFG(), NOW);

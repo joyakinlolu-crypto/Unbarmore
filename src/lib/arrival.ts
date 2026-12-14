@@ -7,7 +7,7 @@
 import { extractSource } from './source.js';
 import { TRIAL_DAYS } from '../config/plans.js';
 
-export type Hook = 'flyer' | 'debt' | 'quiet' | 'clarity' | 'generic';
+export type Hook = 'flyer' | 'debt' | 'quiet' | 'clarity' | 'receipt' | 'generic';
 export interface Arrival { source: string | null; hook: Hook }
 
 /**
@@ -20,6 +20,7 @@ const TAG_HOOKS: [RegExp, Hook][] = [
   [/(^|[-_])(flyer|flyers|poster|posters|promo)([-_]|$)/, 'flyer'],
   [/(^|[-_])(quiet|winback|comeback|followup)([-_]|$)/, 'quiet'],
   [/(^|[-_])(sales|sale|profit|clarity|numbers)([-_]|$)/, 'clarity'],
+  [/(^|[-_])(receipt|receipts|invoice|invoices)([-_]|$)/, 'receipt'],
 ];
 export function hookFromTag(tag: string | null): Hook {
   if (!tag) return 'generic';
@@ -38,6 +39,7 @@ export function parseArrival(text: string): Arrival {
     : /\bdebt|\bowe[sd]?\b|\bwho owes/.test(plain) ? 'debt'
     : /\bquiet\b|\bwin ?back\b|\bcome back\b/.test(plain) ? 'quiet'
     : /\bwhat i really made\b|\bmy profit\b/.test(plain) ? 'clarity'
+    : /\breceipts?\b|\binvoices?\b/.test(plain) ? 'receipt'
     : 'generic';
   const hook: Hook = fromText !== 'generic' ? fromText : hookFromTag(source);
   return { source, hook };
@@ -91,6 +93,7 @@ export function firstWinLines(hook: Hook, name: string | null, about: string | n
   if (hook === 'debt') return [hi, '', '💸 *Let\'s get your debts on the record, now.* Send a voice note or type who owes you:', '_Femi owes me 14k, Kalu 28k, Mama Tunde 9k_', '', 'Then say *CHASE* and I write a polite reminder for each one. You review it and press send.', '', 'No debts to record right now? Just tell me your last sale instead, like _Sold 2 lace 40k_.'];
   if (hook === 'quiet') return [hi, '', '📞 *Let\'s bring quiet customers back, now.* Send me 3 customers who stopped buying, with their numbers:', '_add my customers: Femi 08031234567, Kalu 08051234567, Ada 08091234567_', '', 'Then say *WIN BACK* and I write a come-back message for each one. You tap send.', '', 'Not ready with names? Just tell me your last sale instead, like _Sold 2 lace 40k_.'];
   if (hook === 'flyer') return [hi, '', '🖼️ *Your first flyer, in about 30 seconds.* Send ONE product photo with this as the caption:', '_flyer Ankara gown 15k_', '', 'Got a debt on your mind instead? Just tell me: _Femi owes me 14k_.'];
+  if (hook === 'receipt') return [hi, '', '🧾 *Your first customer receipt, in about a minute.* Tell me a sale with the customer\'s name, like _Sold 2 lace 40k to Ada_. Tap *Confirm*, then tap *Customer Receipt*. I make a clean PDF receipt you can send to Ada on WhatsApp.', '', 'Does a customer still owe you a balance? Just say it: _Ada owes me 20k_, and I keep track.'];
   if (hook === 'clarity') return [hi, '', '📊 *Let\'s see what you really made, in about a minute.* Tell me your last sale, like ' + (kind === 'services' ? '_Did braids for Ada 15k_.' : '_Sold 2 lace 40k_.'), '', 'Then tell me what it cost you, like _lace costs me 25k_, and I will show your profit.', '', 'Someone owes you instead? Just say it: _Femi owes me 14k_.'];
   return [hi, '', '*What do you forget most in your business?* Pick one and I\'ll start helping you remember it. Not sure? Just tell me your last sale, like ' + (kind === 'products' ? '_Sold 2 lace 40k_.' : kind === 'services' ? '_Did braids for Ada 15k_.' : '_Sold 2 lace 40k_ or _Did braids for Ada 15k_.')];
 }

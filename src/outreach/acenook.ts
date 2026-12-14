@@ -57,7 +57,7 @@ export function acenookReply(key: ReplyKey, lead: Lead): string {
     case 'yes': return `Lovely. Tell me what you would like and where to deliver, and I will confirm the total and how to pay.`;
     case 'who': return `Sorry for the surprise! I am from ${ACENOOK.brand}. We supply ${products('both')}. I found your business on Google Maps. If you would rather not hear from me, just say STOP.`;
     case 'how': return 'I found your business listing on Google Maps. I am sorry if this was unwelcome. Reply STOP and I will not message you again.';
-    case 'fine': return `Glad to hear it, thank you ${name}! If you ever need honey or palm oil for your customers, just message me here. Have a great week.`;
+    case 'fine': return `Glad to hear it, thank you ${name}! If you ever need honey or palm oil for your customers, just message me here. Have a great week.`;      // (no receipt offer: that is Unbarmore's)
     case 'no': return 'No problem, thank you for your time. I will not message you again.';
     case 'nudge': return `Hi ${name}, just checking in from ${ACENOOK.brand}. Would you like me to send the price for ${products(seg)}? ${OPT_OUT_LINE}`;
   }

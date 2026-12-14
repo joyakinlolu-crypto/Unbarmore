@@ -511,3 +511,7 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Outreach: REPLY fine (feat/outreach-reply-fine)
 - `REPLY n fine` (also `notnow`, `cool`, `okay`) for "all is well / no headache / not now": a warm goodbye, no pitch, replied, no check-in, not opted out. Both campaigns. No migration.
+
+### Receipt hook and FIT report (feat/outreach-reply-fine)
+- New first win `receipt` (tag #receipt / #invoice, or a message mentioning a receipt or invoice): log a sale with the customer's name, Confirm, tap Customer Receipt. `REPLY n fine` uses it. New `FIT` command (`outreach/fit.ts`): which kinds of shop log and keep using it. No migration.
+
