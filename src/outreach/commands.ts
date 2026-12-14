@@ -17,14 +17,14 @@ import type { Lead } from './types.js';
 const DAY = 86_400_000;
 const CODE = /^[a-z2-9]{8}$/;
 
-/** Midnight at the start of the (Nigerian) day `days` days after `from`, as an instant: follow-ups are due on a DAY, in the morning drop, not at a clock time. */
-export const dueMorning = (from: Date, days: number): string => { const w = new Date(from.getTime() + 3_600_000 + days * DAY); return new Date(Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate()) - 3_600_000).toISOString(); };
+export { dueMorning } from './time.js';
+import { dueMorning } from './time.js';
 
 export type OperatorCommand =
   | { t: 'drop' } | { t: 'stats' } | { t: 'help' } | { t: 'run' } | { t: 'journey' }
   | { t: 'sent'; mode: 'batch' | 'all' | 'targets'; targets: string[] }
   | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] } | { t: 'reply'; target: string; key: ReplyKey | null }
-  | { t: 'stop'; targets: string[]; reason: string } | { t: 'bot'; targets: string[] } | { t: 'ordered'; targets: string[] };
+  | { t: 'stop'; targets: string[]; reason: string } | { t: 'bot'; targets: string[] } | { t: 'ordered'; targets: string[] } | { t: 'unsent'; targets: string[] };
 
 const isTarget = (w: string) => /^\d{1,3}$/.test(w) || CODE.test(w);
 
@@ -49,6 +49,10 @@ function strictCommand(textRaw: string): OperatorCommand | null {
     const nameWords = key ? rest.slice(0, -1) : rest;
     if (nameQueryOk(nameWords)) return { t: 'reply', target: `n:${nameWords.join(' ')}`, key };
     return null;
+  }
+  if (head === 'unsent' && rest.length) {
+    if (rest.every(isTarget)) return { t: 'unsent', targets: rest };
+    return nameQueryOk(rest) ? { t: 'unsent', targets: [`n:${rest.join(' ')}`] } : null;
   }
   if (head === 'bot' && rest.length) {
     if (rest.every(isTarget)) return { t: 'bot', targets: rest };
@@ -149,6 +153,7 @@ export const HELP_TEXT = [
   'REPLY 3 1 · REPLY 3 2 · REPLY 3 yes · REPLY 3 who · REPLY 3 how · REPLY 3 price · REPLY 3 no: they answered; I give you the next message to send (and mark them replied). Send just REPLY 3 to see the choices',
   'BOT 3: their auto-reply bot answered, no person to reach: stop for good, and I count how many shops have one',
   'Instead of the number you can type the shop name: REPLY Jady 1 · Jady replied · BOT Jady · STOP Jady (the number only works on the day of the drop; a name works any time)',
+  'UNSENT 3 (or the shop name): I counted a shop as sent because you opened its link, but you did not send it: put it back in the queue',
   'REPLIED 3: they answered, stop follow-ups (use REPLY 3 1 instead when you want me to bring them back once if they never ask for the link)',
   'STOP 5 (and why, if you like): they asked not to be messaged, never again',
   'NOWA 7: not on WhatsApp',
@@ -215,6 +220,7 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
     if (!cmd.key) return [`*${who}*: what did they say?`, ...REPLY_MENU.map((m) => m.replace('REPLY 3', `REPLY ${cmd.target}`))].join('\n');
     if (lead.status === 'opted_out') return `🛑 ${who} asked not to be messaged. Do not send them anything.`;
     if (lead.status === 'no_whatsapp') return `📵 ${who} is marked as not on WhatsApp.`;
+    await repo.ensureSent([lead.id], now.toISOString());          // an answer means the first message was sent, even if SENT BATCH was forgotten
     const text = replyFor(cfg, cmd.key, lead);
     const nudgeAt = cmd.key !== 'nudge' && NUDGE_AFTER.has(cmd.key) ? dueMorning(now, NUDGE_DAYS) : null;
     const note = cmd.key === 'no' ? (await repo.setStatus([lead.id], 'opted_out', { opt_out_reason: 'not interested' }), 'Marked as opted out: they will never be messaged again.')
@@ -230,8 +236,14 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
   const unclear = ambiguous.length ? `\n${which(ambiguous)}` : '';
   if (!ids.length) return `Nothing changed.${nothing(missing)}${unclear}`;
   const names = leads.slice(0, 3).map((l) => displayName(l.business_name)).join(', ');
+  if (cmd.t === 'replied' || cmd.t === 'stop' || cmd.t === 'bot' || cmd.t === 'ordered') await repo.ensureSent(ids, now.toISOString());      // they answered, asked to stop or ordered: they were certainly messaged
   if (cmd.t === 'replied') { const n = await repo.setStatus(ids, 'replied'); return `💬 ${n} marked as replied (${names}). No more follow-ups for them.${nothing(missing)}${unclear}`; }
   if (cmd.t === 'nowa') { const n = await repo.setStatus(ids, 'no_whatsapp', { is_whatsapp_valid: false }); return `📵 ${n} marked as not on WhatsApp (${names}).${nothing(missing)}${unclear}`; }
+  if (cmd.t === 'unsent') {
+    const back = leads.filter((l) => ['queued', 'active'].includes(l.status) && l.sequence_step >= 1), stuck = leads.filter((l) => !back.includes(l));
+    for (const l of back) await repo.restoreUnsent(l, now.toISOString());
+    return `${back.length ? `↩️ ${back.length} put back (${back.slice(0, 3).map((l) => displayName(l.business_name)).join(', ')}): they will come in a later drop.` : 'Nothing was put back.'}${stuck.length ? ` ${stuck.map((l) => displayName(l.business_name)).join(', ')}: not counted as sent (or already answered), so nothing to undo.` : ''}${nothing(missing)}${unclear}`;
+  }
   if (cmd.t === 'ordered') {
     const n = await repo.setStatus(ids, 'converted', { converted_at: now.toISOString() });
     return `🛒 ${n} marked as ordered (${names}). No more follow-ups for them.${nothing(missing)}${unclear}`;
