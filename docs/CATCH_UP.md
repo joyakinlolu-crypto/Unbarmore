@@ -506,3 +506,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Outreach: no shop messaged twice (fix/outreach-repetition)
 - Found on the live drop: "Sent 0 · Opened 38 · Replied 7", because SENT BATCH was never typed, so opened shops went back in the queue and were dropped again, and no follow-up was ever scheduled. Now opened links count as sent when the next drop is built (dated to their drop day), `UNSENT` undoes one, and any answer counts the lead as sent. New `outreach/time.ts` (dueMorning moved). No migration. Rollback: revert the merge commit.
 
+### Outreach arrivals: the promised task first (feat/outreach-short-welcome)
+- A first message tagged `#outreach` gets a two-line welcome and the first win for that link at once; the "what do you sell / products or services" questions are not asked first (the business name is still asked after the first result). `about_business` and `business_kind` stay empty for these shops (the product already copes: it is the same path as someone who starts logging a sale mid-questions). Everyone else is unchanged. No migration. Rollback: revert the merge commit.
+

@@ -65,6 +65,14 @@ export function introLines(firstName: string | null, referralSaved: boolean, que
   ];
 }
 
+/**
+ * For someone who tapped a link from the founder's own message (source "outreach"): they were promised ONE small thing to try, so the welcome is two lines and the very
+ * next message is that task (the questions about the shop come after their first result, as the business name already does). Pure.
+ */
+export function shortWelcomeLines(firstName: string | null, referralSaved: boolean): string[] {
+  return [`👋 Welcome to *Unbarmore*${firstName ? `, ${firstName}` : ''}! You get *${TRIAL_DAYS} days free*, no card.${referralSaved ? ' 🎁 Your friend\'s referral is saved.' : ''}`, 'No long forms: let us do the one thing you came for. It takes about a minute.', ''];
+}
+
 /** Question 3: one tap, so nobody has to type. Tells us whether this business has stock (products), not (services), or both. */
 export const kindQuestion = (): string[] => [
   '*2. Do you sell products, offer services, or both?*',

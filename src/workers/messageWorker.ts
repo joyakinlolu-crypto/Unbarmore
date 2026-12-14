@@ -85,7 +85,7 @@ import { brandColourReply } from '../flows/brandColour.js';
 import { recordLimitHit } from '../lib/limitHits.js';
 import { shopKind, isServiceShop } from '../lib/shopKind.js';
 import { paidByDefault } from '../lib/paidByDefault.js';
-import { aboutQuestion, firstWinLines, introLines, kindQuestion, parseArrival, type Hook } from '../lib/arrival.js';
+import { aboutQuestion, firstWinLines, introLines, kindQuestion, parseArrival, shortWelcomeLines, type Hook } from '../lib/arrival.js';
 import { isSkip, parseAbout, parseHeard, parseKind, type Heard, type Kind } from '../lib/onboardingAnswers.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
 import { deliverHeldVideos } from '../flows/videoDelivery.js';
@@ -501,6 +501,13 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
     // They already told us how they heard (a tagged link or a referral code): do not ask again. Otherwise it is question 3.
     const heardKnown = !!arrival.source || !!referrer || !!code;
     if (arrival.source) await updateBusiness(biz.id, { heard_from: arrival.source }).catch(() => undefined);   // migration 030 not run yet: skip quietly
+    // From the founder's own outreach link: they were promised one small task, so give it NOW (a two-line welcome, then the first win for that link). The shop questions are not
+    // asked first; the business name is still asked softly after their first result. A voice note cannot be used before setup, so it keeps the full questions below.
+    if (arrival.source === 'outreach' && msg.type !== 'audio') {
+      await setSession(phone, 'IDLE', {}, biz.id);
+      await redis.del(UNNAMED_COUNT_KEY(phone)); await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400);
+      return welcomeDone(phone, biz.name, referrer, arrival.hook, null, null, shortWelcomeLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code));
+    }
     // The business NAME is asked after the first result, not before it (the shop stays "My Business" until then; see askNameAfterFirstWin).
     await setSession(phone, 'ONBOARDING_ABOUT', { hook: arrival.hook, skipHeard: heardKnown }, biz.id);
     const intro = introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 2 : 3, arrival.source);
@@ -652,8 +659,8 @@ async function finishOnboarding(actor: Actor, referredBy: string | null, p: Reco
 }
 
 /** Last onboarding message: the first win for where they came from, or ONE question that decides what we help them remember first. */
-function welcomeDone(phone: string, name: string, referredBy: string | null, hook: Hook = 'generic', about: string | null = null, kind: Kind | null = null): Reply {
-  const r = reply(phone).text(...firstWinLines(hook, isUnnamed(name) ? null : name, about, kind), ...(referredBy ? ['', `🎁 *${referredBy}* will be thanked for sending you.`] : []));
+function welcomeDone(phone: string, name: string, referredBy: string | null, hook: Hook = 'generic', about: string | null = null, kind: Kind | null = null, before: string[] = []): Reply {
+  const r = reply(phone).text(...before, ...firstWinLines(hook, isUnnamed(name) ? null : name, about, kind), ...(referredBy ? ['', `🎁 *${referredBy}* will be thanked for sending you.`] : []));
   if (hook === 'generic') r.button('PAIN_OWE', '💸 Who owes me').button(kind === 'services' ? 'PAIN_PROFIT' : 'PAIN_STOCK', kind === 'services' ? '📊 My profit' : '📦 Stock & prices').button('PAIN_FOLLOW', '📞 Who to follow up');
   return r;
 }

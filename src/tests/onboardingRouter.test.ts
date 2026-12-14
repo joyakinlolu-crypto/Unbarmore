@@ -196,6 +196,37 @@ describe('a shop that signs up from an outreach lead\'s own link', () => {
   });
 });
 
+describe('arriving from the founder\'s outreach link: the promised task comes first, in two lines of welcome', () => {
+  const arrive = async (body: string) => { h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })]; return say(NEWBIE, body); };
+  it('the profit link: a short welcome, then "tell me your last sale", with NO shop questions in front of it', async () => {
+    const r = await arrive('Help me see what I really made #outreach k7m2p9xa');
+    expect(r).toContain('Welcome to *Unbarmore*'); expect(r).toContain('14 days free'); expect(r).toContain('No long forms');
+    expect(r).toContain('Let\'s see what you really made'); expect(r).toContain('Sold 2 lace 40k');
+    expect(r).not.toMatch(/quick questions|1\. What do you sell or do\?/);
+    expect(r).not.toContain('record your sales and expenses, so you know');       // the long list of benefits is not repeated
+    expect(lastState()).toBe('IDLE'); expect(bizUpdates().some((u) => u.signup_source === 'outreach')).toBe(true);
+    expect([...h.state.redis.keys()].some((k) => k.startsWith('unnamed:'))).toBe(true);           // the business name is still asked softly after the first result
+  });
+  it('the owed-money link lands on the debt task, the quiet-customers link on the win-back task, the plain link on the pick-one menu', async () => {
+    expect(await arrive('Help me track who owes me #outreach k7m2p9xa')).toContain('get your debts on the record');
+    h.state.redis.clear(); session();
+    expect(await arrive('Remind my quiet customers #outreach k7m2p9xa')).toContain('bring quiet customers back');
+    h.state.redis.clear(); session();
+    const plain = await arrive('Hi #outreach k7m2p9xa');
+    expect(plain).toContain('What do you forget most'); expect(buttonIds(plain)).toContain('PAIN_OWE');
+    expect(plain).not.toMatch(/quick questions/);
+  });
+  it('anyone else still gets the full welcome and the questions', async () => {
+    const other = await arrive('Hi #fb'); expect(other).toContain('2 quick questions'); expect(lastState()).toBe('ONBOARDING_ABOUT');
+    h.state.redis.clear(); session(); h.state.log = [];
+    const plain = await arrive('Hi'); expect(plain).toContain('3 quick questions'); expect(lastState()).toBe('ONBOARDING_ABOUT');
+  });
+  it('their answer to the task is handled normally: they are an ordinary shop now, not mid-questions', async () => {
+    await arrive('Help me see what I really made #outreach k7m2p9xa');
+    expect(sessionWrites().every((w) => w.current_state !== 'ONBOARDING_ABOUT')).toBe(true);
+  });
+});
+
 describe('question 1: business name', () => {
   it('saves the name (even from a sentence) and asks question 2', async () => {
     midway('ONBOARDING_NAME');
