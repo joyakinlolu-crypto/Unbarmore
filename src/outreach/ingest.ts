@@ -1,17 +1,20 @@
 import { googleMapsInput, normaliseGoogleMapsItem, pickTarget, planRun, runActor, type ApifyRun } from './apify.js';
 import type { OutreachConfig } from './config.js';
+import { isWrongMarket } from './acenook.js';
 import { firstNgMobile } from './phone.js';
 import { newCode, type OutreachRepo } from './repo.js';
 import type { NewLead, RawLead, Segment } from './types.js';
 
-export interface IngestResult { found: number; noPhone: number; known: number; duplicateInBatch: number; added: number }
+export interface IngestResult { found: number; noPhone: number; known: number; duplicateInBatch: number; added: number; blocked?: number }
 
 /** Clean the numbers, drop everything that is not a Nigerian mobile, drop everyone we already know (owners, staff, anyone who has messaged the bot, earlier leads), keep the rest. */
-export async function ingestRaw(raws: RawLead[], repo: OutreachRepo, makeCode: () => string = newCode, searchQuery: string | null = null, segment: Segment | null = null): Promise<IngestResult> {
+export async function ingestRaw(raws: RawLead[], repo: OutreachRepo, makeCode: () => string = newCode, searchQuery: string | null = null, segment: Segment | null = null, block: RegExp | null = null): Promise<IngestResult> {
   const r: IngestResult = { found: raws.length, noPhone: 0, known: 0, duplicateInBatch: 0, added: 0 };
+  if (block) r.blocked = 0;
   const byPhone = new Map<string, NewLead>();
   const usedRefs = new Set<string>();
   for (const raw of raws) {
+    if (block && isWrongMarket(raw.business_name, raw.category, block)) { r.blocked!++; continue; }          // halls, event planners, caterers... never become leads
     const phone = firstNgMobile(raw.raw_phone);
     if (!phone) { r.noPhone++; continue; }
     if (byPhone.has(phone) || (raw.source_ref && usedRefs.has(raw.source_ref))) { r.duplicateInBatch++; continue; }
@@ -31,7 +34,7 @@ export const monthStartWat = (now: Date): string => { const w = new Date(now.get
 /** The Railway variable that holds this campaign's searches (named in messages so the founder knows where to add one). */
 export const targetsVar = (cfg: Pick<OutreachConfig, 'campaign'>): string => (cfg.campaign === 'acenook' ? 'ACENOOK_TARGETS' : 'OUTREACH_TARGETS');
 
-export interface IngestJobResult { ran: boolean; reason?: string; query?: string; found?: number; added?: number; usd?: number; purged?: number; noPhone?: number; known?: number; duplicates?: number; spentThisMonth?: number }
+export interface IngestJobResult { blocked?: number; ran: boolean; reason?: string; query?: string; found?: number; added?: number; usd?: number; purged?: number; noPhone?: number; known?: number; duplicates?: number; spentThisMonth?: number }
 
 /**
  * One scheduled search: pick the target searched longest ago, check the month's spend, run Apify with a hard ceiling, clean and save what came back, record what it cost.
@@ -52,10 +55,10 @@ export async function runIngest(deps: { cfg: OutreachConfig; repo: OutreachRepo;
   try {
     const out = await run({ token: cfg.apifyToken, actorId: cfg.actorId, input: googleMapsInput(target, cfg.maxPlacesPerRun, cfg.extraInput), maxChargeUsd: plan.maxChargeUsd });
     const raws = out.items.map(normaliseGoogleMapsItem).filter((x): x is RawLead => !!x);
-    const res = await ingestRaw(raws, repo, undefined, target, cfg.segments?.[target] ?? null);
+    const res = await ingestRaw(raws, repo, undefined, target, cfg.segments?.[target] ?? null, cfg.blockPattern ?? null);
     const usd = out.usd ?? plan.maxChargeUsd;
     if (id) await repo.finishRun(id, { status: out.status, items_found: out.items.length, leads_added: res.added, usd, apify_run_id: out.runId });
-    return { ran: true, query: target, found: out.items.length, added: res.added, usd, purged, noPhone: res.noPhone, known: res.known, duplicates: res.duplicateInBatch, spentThisMonth: (await repo.monthSpendUsd(monthStartWat(now)).catch(() => 0)) };
+    return { ran: true, query: target, found: out.items.length, added: res.added, usd, purged, noPhone: res.noPhone, known: res.known, duplicates: res.duplicateInBatch, blocked: res.blocked, spentThisMonth: (await repo.monthSpendUsd(monthStartWat(now)).catch(() => 0)) };
   } catch (err) {
     if (id) await repo.finishRun(id, { status: `ERROR: ${String((err as Error)?.message ?? err).slice(0, 80)}`, items_found: 0, leads_added: 0, usd: 0, apify_run_id: null }).catch(() => undefined);
     return { ran: false, reason: `run failed: ${String((err as Error)?.message ?? err).slice(0, 120)}`, query: target, purged };

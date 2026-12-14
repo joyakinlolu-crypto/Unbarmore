@@ -509,3 +509,15 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Outreach arrivals: the promised task first (feat/outreach-short-welcome)
 - A first message tagged `#outreach` gets a two-line welcome and the first win for that link at once; the "what do you sell / products or services" questions are not asked first (the business name is still asked after the first result). `about_business` and `business_kind` stay empty for these shops (the product already copes: it is the same path as someone who starts logging a sale mid-questions). Everyone else is unchanged. No migration. Rollback: revert the merge commit.
 
+### Outreach: REPLY fine (feat/outreach-reply-fine)
+- `REPLY n fine` (also `notnow`, `cool`, `okay`) for "all is well / no headache / not now": a warm goodbye, no pitch, replied, no check-in, not opted out. Both campaigns. No migration.
+
+### Receipt hook and FIT report (feat/outreach-reply-fine)
+- New first win `receipt` (tag #receipt / #invoice, or a message mentioning a receipt or invoice): log a sale with the customer's name, Confirm, tap Customer Receipt. `REPLY n fine` uses it. New `FIT` command (`outreach/fit.ts`): which kinds of shop log and keep using it. No migration.
+
+### Fair share per search (feat/outreach-reply-fine)
+- The daily drop's new leads now take turns between searches (`interleaveBySearch`), so a segment test across kinds of shop is possible. Note: drop numbers are no longer in creation order; use the shop NAME in commands.
+
+### Acenook: wrong market filter (feat/outreach-reply-fine)
+- Halls, event planners, caterers, restaurants, hotels etc. are dropped when a search is read (by Maps category or name) and the search report says how many; the Acenook drop shows the Maps category. `ACENOOK_BLOCK_EXTRA` adds words. Found on the first real drop: the wedding and event searches returned halls. No migration.
+

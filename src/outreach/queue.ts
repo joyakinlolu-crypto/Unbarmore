@@ -31,10 +31,22 @@ export function funnelLines(f: Funnel, shops: number, campaign: string = 'unbarm
 /** A lead that answered but has not signed up, now due its one check-in. */
 export const isNudge = (l: Lead) => l.status === 'replied';
 const linkFor = (l: Lead, step: Step, cfg: OutreachConfig) => (cfg.linkBase ? `${cfg.linkBase}/o/${l.code}` : isNudge(l) ? chatLink(l, replyFor(cfg, 'nudge', l)) : waMeFor(cfg, l, step));
-const labelFor = (l: Lead) => `${displayName(l.business_name).slice(0, 30)}${cleanArea(l.city_area) ? ` · ${cleanArea(l.city_area)}` : ''}`;
+const labelFor = (l: Lead, kind = false) => `${displayName(l.business_name).slice(0, 30)}${kind && l.category ? ` · ${String(l.category).slice(0, 24)}` : ''}${cleanArea(l.city_area) ? ` · ${cleanArea(l.city_area)}` : ''}`;      // Acenook shows the Maps category too, so a wrong kind of business is seen at a glance
 
 /** The step a lead is due for: what its drop asked for, else the next one. */
 export const stepFor = (l: Lead): Step => (Math.min(3, Math.max(1, l.dropped_step ?? l.sequence_step + 1)) as Step);
+
+/**
+ * Today's new leads, a fair share from each search instead of strictly oldest-first. Oldest-first meant one big search (100 fashion shops) used up every drop for a
+ * week before a newer search (pharmacies) got a single message, so no kinds of shop could be compared. Within a search the oldest still go first. Pure.
+ */
+export function interleaveBySearch(pool: Lead[], take: number): Lead[] {
+  const groups = new Map<string, Lead[]>();
+  for (const l of pool) { const k = l.search_query ?? ''; groups.set(k, [...(groups.get(k) ?? []), l]); }
+  const lists = [...groups.values()], out: Lead[] = [];
+  for (let i = 0; out.length < take && lists.some((g) => i < g.length); i++) for (const g of lists) if (i < g.length && out.length < take) out.push(g[i]!);
+  return out;
+}
 
 export interface Drop { text: string; leads: Lead[]; fresh: number; followups: number; nudges?: number; autoMarked?: Lead[] }
 
@@ -62,11 +74,11 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
   let leads = await repo.todaysDrop(today);
   if (!leads.length) {
     const due = await repo.dueFollowups(now.toISOString(), FOLLOWUP_CAP);
-    const fresh = await repo.freshQueue(cfg.batchSize);
+    const fresh = interleaveBySearch(await repo.freshQueue(Math.max(cfg.batchSize, 300)), cfg.batchSize);      // a fair share from each search, oldest first within it
     const nudges = await repo.dueReplyNudges(now.toISOString(), NUDGE_CAP);      // warm people first: they already answered
     const picked: { lead: Lead; step: Step }[] = [...nudges.map((l) => ({ lead: l, step: 1 as Step })), ...fresh.map((l) => ({ lead: l, step: 1 as Step })), ...due.map((l) => ({ lead: l, step: Math.min(3, l.sequence_step + 1) as Step }))];
     let used = 0; const take: typeof picked = [];
-    for (const p of picked) { const len = labelFor(p.lead).length + (cfg.linkBase ? cfg.linkBase.length + 12 : 600) + 12; if (used + len > MAX_CHARS) break; used += len; take.push(p); }
+    for (const p of picked) { const len = labelFor(p.lead, cfg.campaign === 'acenook').length + (cfg.linkBase ? cfg.linkBase.length + 12 : 600) + 12; if (used + len > MAX_CHARS) break; used += len; take.push(p); }
     await repo.assignDrop(take.map((p, i) => ({ id: p.lead.id, step: p.step, no: i + 1 })), today);
     leads = await repo.todaysDrop(today);
   }
@@ -74,7 +86,7 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
   const acenook = cfg.campaign === 'acenook';
   const nudge = leads.filter(isNudge), fresh = leads.filter((l) => !isNudge(l) && stepFor(l) === 1), follow = leads.filter((l) => !isNudge(l) && stepFor(l) > 1);
   const day = new Date(now.getTime() + 3_600_000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const line = (l: Lead) => `${l.drop_no}. ${isNudge(l) ? '' : stepFor(l) > 1 ? `↩ Step ${stepFor(l)} · ` : ''}${labelFor(l)} ${linkFor(l, stepFor(l), cfg)}`;
+  const line = (l: Lead) => `${l.drop_no}. ${isNudge(l) ? '' : stepFor(l) > 1 ? `↩ Step ${stepFor(l)} · ` : ''}${labelFor(l, cfg.campaign === 'acenook')} ${linkFor(l, stepFor(l), cfg)}`;
   const body = [
     `📣 *${acenook ? 'Acenook outreach drop' : 'Outreach drop'} · ${day}*`,
     ...(cfg.linkBaseProblem ? [`⚠️ ${cfg.linkBaseProblem}, so these links are long. Set it in Railway to this server's real address (Settings → Networking → Public Domain) for short links.`] : []),

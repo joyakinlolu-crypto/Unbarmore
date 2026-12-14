@@ -3,6 +3,7 @@ import type { OutreachConfig } from './config.js';
 import { buildDrop, statsText, stepFor, summariseActivation } from './queue.js';
 import { replyFor } from './messages.js';
 import { NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, REPLY_MENU, tapLink, type ReplyKey } from './replies.js';
+import { fitReply } from './fit.js';
 import { journeyReply } from './journey.js';
 import { matchByName, nameQueryOk } from './names.js';
 import type { OutreachRepo } from './repo.js';
@@ -21,7 +22,7 @@ export { dueMorning } from './time.js';
 import { dueMorning } from './time.js';
 
 export type OperatorCommand =
-  | { t: 'drop' } | { t: 'stats' } | { t: 'help' } | { t: 'run' } | { t: 'journey' }
+  | { t: 'drop' } | { t: 'stats' } | { t: 'help' } | { t: 'run' } | { t: 'journey' } | { t: 'fit' }
   | { t: 'sent'; mode: 'batch' | 'all' | 'targets'; targets: string[] }
   | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] } | { t: 'reply'; target: string; key: ReplyKey | null }
   | { t: 'stop'; targets: string[]; reason: string } | { t: 'bot'; targets: string[] } | { t: 'ordered'; targets: string[] } | { t: 'unsent'; targets: string[] };
@@ -33,6 +34,7 @@ function strictCommand(textRaw: string): OperatorCommand | null {
   const head = (words[0] ?? '').toLowerCase(), rest = words.slice(1).map((w) => w.toLowerCase());
   if (words.length === 1 && head === 'drop') return { t: 'drop' };
   if (words.length === 1 && head === 'journey') return { t: 'journey' };
+  if (words.length === 1 && head === 'fit') return { t: 'fit' };
   if (head === 'outreach' && rest[0] === 'stats' && words.length === 2) return { t: 'stats' };
   if (head === 'outreach' && rest[0] === 'help' && words.length === 2) return { t: 'help' };
   if (head === 'outreach' && rest[0] === 'run' && words.length === 2) return { t: 'run' };
@@ -159,6 +161,7 @@ export const HELP_TEXT = [
   'NOWA 7: not on WhatsApp',
   'OUTREACH RUN: search now (one search, a few cents, then your list is ready)',
   'OUTREACH STATS: the funnel, and which searches work best',
+  'FIT: which kinds of shop actually use it (logged, steady on 3+ days, paying), so you aim at the right shops',
   'JOURNEY: Road to 1,000 (day count, new shops, where they came from) with a draft daily post and weekly recap',
 ].join('\n');
 
@@ -186,6 +189,7 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
   if (cmd.t === 'drop') return (await buildDrop(repo, cfg, now)).text;
   if (cmd.t === 'ordered' && cfg.campaign !== 'acenook') return 'ORDERED is for the Acenook number. For Unbarmore, a signup is counted automatically.';
   if (cmd.t === 'help') return cfg.campaign === 'acenook' ? ACENOOK_HELP_TEXT : HELP_TEXT;
+  if (cmd.t === 'fit') return cfg.campaign === 'acenook' ? 'FIT is about Unbarmore shops. Send it from the Unbarmore number. For Acenook, send JOURNEY or OUTREACH STATS.' : fitReply();
   if (cmd.t === 'journey') return journeyReply(repo, cfg, now, ctx.env);
   if (cmd.t === 'run') return ctx.startSearch ? ctx.startSearch() : 'Searching is not available here.';
   if (cmd.t === 'stats') {

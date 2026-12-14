@@ -17,6 +17,19 @@ export const ACENOOK = {
   delivery: { ibadan: 2_000, lagosDoor: 10_000, lagosPark: 5_000 },
 } as const;
 
+/**
+ * Kinds of business that are the WRONG market for honey and palm oil, found by their Google Maps category or their name: event halls and venues, event planners and
+ * decorators, caterers and restaurants (they buy palm oil in kegs from market traders), hotels, lounges and clubs. A search like "wedding list packers" or "event planners"
+ * mostly returns halls, so these are dropped when a search is read and never reach a drop. Extra words can be added in ACENOOK_BLOCK_EXTRA (comma separated).
+ */
+export const WRONG_MARKET = /\b(events?|halls?|venues?|banquets?|receptions?|conference|parties|party|planners?|planning|decorat\w*|caterers?|catering|restaurants?|eateries|eatery|buka|canteen|lounges?|clubs?|hotels?|hostels?|resorts?|dj|rentals?)\b/i;
+export const blockPatternFrom = (extra: string | undefined): RegExp => {
+  const words = (extra ?? '').split(',').map((w) => w.trim().replace(/[^a-z0-9 -]/gi, '')).filter(Boolean);
+  return words.length ? new RegExp(`${WRONG_MARKET.source}|\\b(${words.join('|')})\\b`, 'i') : WRONG_MARKET;
+};
+/** Pure. Is this Maps listing the wrong kind of business for Acenook? */
+export const isWrongMarket = (name: string | null | undefined, category: string | null | undefined, pattern: RegExp = WRONG_MARKET): boolean => pattern.test(`${category ?? ''} | ${name ?? ''}`);
+
 const naira = (n: number) => `N${n.toLocaleString('en-NG')}`;
 const segOf = (l: Pick<Lead, 'segment'>): Segment => (l.segment === 'honey' || l.segment === 'palm' ? l.segment : 'both');
 const products = (s: Segment) => (s === 'honey' ? 'Oyin Ado premium honey, straight from our beehives with nothing mixed in' : s === 'palm' ? 'NAFDAC approved EPO palm oil in ready packs, with no foul smell' : 'Oyin Ado premium honey, straight from our beehives with nothing mixed in, and NAFDAC approved EPO palm oil with no foul smell');
@@ -57,6 +70,7 @@ export function acenookReply(key: ReplyKey, lead: Lead): string {
     case 'yes': return `Lovely. Tell me what you would like and where to deliver, and I will confirm the total and how to pay.`;
     case 'who': return `Sorry for the surprise! I am from ${ACENOOK.brand}. We supply ${products('both')}. I found your business on Google Maps. If you would rather not hear from me, just say STOP.`;
     case 'how': return 'I found your business listing on Google Maps. I am sorry if this was unwelcome. Reply STOP and I will not message you again.';
+    case 'fine': return `Glad to hear it, thank you ${name}! If you ever need honey or palm oil for your customers, just message me here. Have a great week.`;      // (no receipt offer: that is Unbarmore's)
     case 'no': return 'No problem, thank you for your time. I will not message you again.';
     case 'nudge': return `Hi ${name}, just checking in from ${ACENOOK.brand}. Would you like me to send the price for ${products(seg)}? ${OPT_OUT_LINE}`;
   }

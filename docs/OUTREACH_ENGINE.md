@@ -97,3 +97,12 @@ Each drop link records when you OPEN it. When the next drop is built, every lead
 ## What a person sees after tapping an outreach link
 A first message tagged `#outreach` (every setup link we hand out) skips the long welcome and the shop questions: two lines of welcome, then the task the link promised (profit link: "tell me your last sale"; owed-money link: "tell me who owes you"; quiet-customers link: "send me 3 customers who stopped buying"; the plain link: the pick-one menu). The shop questions are not asked first; the business name is still asked softly after their first result, as for everyone else. Every other first message (plain "Hi", `#fb`, LCCI, radio, a referral code) keeps the full welcome and its questions. Code: `shortWelcomeLines` in `lib/arrival.ts`, one branch in `onboarding()` in `workers/messageWorker.ts`.
 
+## FIT: which shops actually use it
+`FIT` (Unbarmore number) groups signed-up shops by what they sell (their own words, or for outreach shops the search and Google Maps category that found them) and counts real behaviour per group: shops that logged a confirmed entry, the average entries in their first 7 days, and how many were "steady" (used it on 3 or more different days in the first week). Judge by "steady", not by replies, and only once a group has about 10 shops.
+
+## The free-receipt offer
+`REPLY n fine` (for "all is well / not now") now offers a free professional receipt or invoice with a link that lands on "your first customer receipt" (log a sale, Confirm, then tap Customer Receipt). That first win is also reachable with a `#receipt` or `#invoice` tag.
+
+## A fair share from every search
+Today's new leads take turns between searches (oldest first within each), instead of strictly oldest-first. Without this, one big search used every drop for days before a newer search got a message, so kinds of shop could not be compared. With one search (or none recorded) it is plain oldest-first, as before.
+

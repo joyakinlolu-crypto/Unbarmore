@@ -107,3 +107,25 @@ describe('an answer proves the shop was messaged, so the numbers agree', () => {
     named('Zotenna Designs').sequence_step = 2; await run('Zotenna replied', D1); expect(named('Zotenna Designs').sequence_step).toBe(2);
   });
 });
+
+describe('a fair share from every search, so kinds of shop can be compared', () => {
+  const lead = (id: string, q: string | null): Lead => ({ id, search_query: q }) as Lead;
+  it('takes turns between searches, oldest first within each, and uses a search that has fewer leads up first', async () => {
+    const { interleaveBySearch } = await import('../outreach/queue.js');
+    const pool = [lead('f1', 'fashion'), lead('f2', 'fashion'), lead('f3', 'fashion'), lead('f4', 'fashion'), lead('p1', 'pharmacy'), lead('p2', 'pharmacy'), lead('h1', 'hardware')];
+    expect(interleaveBySearch(pool, 5).map((l) => l.id)).toEqual(['f1', 'p1', 'h1', 'f2', 'p2']);
+    expect(interleaveBySearch(pool, 20).map((l) => l.id)).toEqual(['f1', 'p1', 'h1', 'f2', 'p2', 'f3', 'f4']);
+    expect(interleaveBySearch(pool, 0)).toEqual([]);
+    expect(interleaveBySearch([lead('a', null), lead('b', null), lead('c', null)], 2).map((l) => l.id)).toEqual(['a', 'b']);          // one search (or none recorded): plain oldest-first, as before
+  });
+  it('the real drop gives each search its share instead of letting the biggest one use every slot', async () => {
+    let i = 0; const mk = (k: string) => ({ ...raw(`${k} ${++i}`) });
+    const code = () => `${'abcdefghjkmnpqrstuvwxyz'[n % 23]}${'abcdefghjkmnpqrstuvwxyz'[(n * 7) % 23]}${String(++i + n * 1000).replace(/[01]/g, '2').slice(-6).padStart(6, '2')}`;
+    await ingestRaw(Array.from({ length: 30 }, () => mk('Tailor')), repo, code, 'fashion designers in Ibadan');
+    await ingestRaw(Array.from({ length: 10 }, () => mk('Pharmacy')), repo, code, 'pharmacies in Ibadan');
+    await ingestRaw(Array.from({ length: 10 }, () => mk('Hardware')), repo, code, 'hardware shops in Ibadan');
+    const d = await buildDrop(repo, CFG({ batchSize: 12 }), D1);
+    const by = (q: string) => d.leads.filter((l) => l.search_query === q).length;
+    expect([by('fashion designers in Ibadan'), by('pharmacies in Ibadan'), by('hardware shops in Ibadan')]).toEqual([4, 4, 4]);
+  });
+});

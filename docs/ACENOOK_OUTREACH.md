@@ -29,3 +29,9 @@ Start with 10 to 15 messages a day (the default is 15), 9 to 11:30 AM or 4 to 6 
 
 ## Switching off
 Set `ACENOOK_OUTREACH_ENABLED` to empty. Unbarmore's outreach is unaffected either way.
+
+## Keeping the wrong market out
+Searches like "wedding list packers" or "event planners" mostly return event halls and venues, which are the wrong market. When a search is read, any Google Maps listing whose category or name matches halls, venues, banquets, event planners, decorators, caterers, restaurants, hotels, lounges, clubs and similar is dropped, and the search report says how many were left out. Add more words in `ACENOOK_BLOCK_EXTRA` (comma separated, for example `school, clinic`). The Acenook drop shows each shop's Google Maps category beside its name so a wrong kind is seen at once.
+
+Better searches (the shops that actually sell or pack these goods): supermarkets, provision stores, foodstuff stores, mini marts, health food stores, herbal medicine shops, gift shops, gift hamper shops.
+

@@ -216,6 +216,13 @@ describe('arriving from the founder\'s outreach link: the promised task comes fi
     expect(plain).toContain('What do you forget most'); expect(buttonIds(plain)).toContain('PAIN_OWE');
     expect(plain).not.toMatch(/quick questions/);
   });
+  it('the free-receipt link lands on "your first customer receipt" (Confirm, then Customer Receipt), and a receipt tag does the same', async () => {
+    const r = await arrive('Make a receipt for my customer #outreach k7m2p9xa');
+    expect(r).toContain('Welcome to *Unbarmore*'); expect(r).toContain('Your first customer receipt'); expect(r).toContain('then tap *Customer Receipt*'); expect(r).not.toMatch(/quick questions/);
+    h.state.redis.clear(); session();
+    await arrive('Hi #receipt-fb');                                                                 // not an outreach link: the usual welcome and questions, with the receipt win remembered for AFTER them
+    expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'receipt', skipHeard: true }); expect(lastState()).toBe('ONBOARDING_ABOUT');
+  });
   it('anyone else still gets the full welcome and the questions', async () => {
     const other = await arrive('Hi #fb'); expect(other).toContain('2 quick questions'); expect(lastState()).toBe('ONBOARDING_ABOUT');
     h.state.redis.clear(); session(); h.state.log = [];
