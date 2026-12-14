@@ -509,3 +509,5 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Outreach arrivals: the promised task first (feat/outreach-short-welcome)
 - A first message tagged `#outreach` gets a two-line welcome and the first win for that link at once; the "what do you sell / products or services" questions are not asked first (the business name is still asked after the first result). `about_business` and `business_kind` stay empty for these shops (the product already copes: it is the same path as someone who starts logging a sale mid-questions). Everyone else is unchanged. No migration. Rollback: revert the merge commit.
 
+### Outreach: REPLY fine (feat/outreach-reply-fine)
+- `REPLY n fine` (also `notnow`, `cool`, `okay`) for "all is well / no headache / not now": a warm goodbye, no pitch, replied, no check-in, not opted out. Both campaigns. No migration.

@@ -89,7 +89,7 @@ describe('the Acenook messages', () => {
   it('plain text only, and only what the owner stated: no emoji, no naira sign, no "best" or discount or deadline, no place of origin, palm oil may say it has no foul smell and nothing stronger, and each product carries only ITS own claim', () => {
     for (const seg of ['honey', 'palm', 'both', null] as const) {
       const texts = [1, 2, 3].map((s) => renderAcenookMessage(lead(seg), s as 1 | 2 | 3));
-      for (const k of ['1', '2', 'both', 'customers', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) texts.push(acenookReply(k, lead(seg)));
+      for (const k of ['1', '2', 'both', 'customers', 'fine', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) texts.push(acenookReply(k, lead(seg)));
       for (const t of texts) { expect(t).not.toMatch(/[^\x09\x0A\x20-\x7E]/); expect(t).not.toMatch(/100%|best |guarantee|limited|hurry|discount|only \d+ left|from Ibadan|made in|organic|certified|lab[- ]tested|odou?r[- ]free|smell[- ]free|scent|fragran|fresh/i); }
       for (const t of [renderAcenookMessage(lead('honey'), 1), acenookReply('1', lead('honey')), acenookReply('nudge', lead('honey')), renderAcenookMessage(lead('honey'), 2)]) expect(t).not.toMatch(/smell|odou?r/i);                                      // the smell claim belongs to the palm oil only
       for (const t of [renderAcenookMessage(lead('palm'), 1), acenookReply('1', lead('palm')), acenookReply('nudge', lead('palm'))]) expect(t).not.toMatch(/honey|unadulterated|premium|beehive/i);

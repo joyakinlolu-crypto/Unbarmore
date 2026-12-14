@@ -8,6 +8,7 @@ vi.mock('bullmq', () => ({ Queue: class { add = vi.fn(); upsertJobScheduler = vi
 import { mem } from './helpers/memDbSingleton.js';
 import { PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import { parseArrival } from '../lib/arrival.js';
+import { acenookReply } from '../outreach/acenook.js';
 import { loadOutreachConfig, type OutreachConfig } from '../outreach/config.js';
 import { ingestRaw } from '../outreach/ingest.js';
 import { buildDrop, statsText, summariseActivation, activationLines } from '../outreach/queue.js';
@@ -137,7 +138,7 @@ describe('REPLY: the next message to send, ready to tap', () => {
   });
   it('the texts are plain: no emoji, no symbols that some phones turn into "?" boxes, no invented claims', () => {
     const lead = { code: 'k7m2p9xa', business_name: 'Ade Pharmacy', phone_e164: '2348031234567' } as Lead;
-    for (const k of ['1', '2', 'both', 'customers', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) {
+    for (const k of ['1', '2', 'both', 'customers', 'fine', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) {
       const t = replyText(k, lead, '2348000000000');
       expect(t, k).not.toMatch(/[^\x09\x0A\x20-\x7E]/);
       expect(t, k).not.toMatch(/most owners|testimonial|guarantee|closing (?:this|soon)|only \d+ (?:spots|slots)/i);
@@ -459,5 +460,26 @@ describe('"getting new customers" (the OLD question): a lead can still answer wh
     expect(out).toContain('Better customers start'); expect(out).toContain('/o/' + leads()[0]!.code + '/customers');
     expect(leads()[0]).toMatchObject({ status: 'replied', next_followup_at: dueMorning(NOW, 2) });
     const hop = await tapRoute(`/o/${leads()[0]!.code}/customers`); expect(hop.statusCode).toBe(302);
+  });
+});
+
+describe('"all is well" / "not now": a warm goodbye that keeps the door open', () => {
+  const lead = { code: 'k7m2p9xa', business_name: 'Ade Pharmacy', phone_e164: '2348031234567' } as Lead;
+  it('REPLY fine (also notnow, cool, okay) is understood by number or name, in both word orders', () => {
+    for (const w of ['fine', 'notnow', 'cool', 'okay']) expect(parseOperatorCommand(`REPLY 3 ${w}`), w).toEqual({ t: 'reply', target: '3', key: 'fine' });
+    expect(parseOperatorCommand('Ade Pharmacy reply fine')).toEqual({ t: 'reply', target: 'n:ade pharmacy', key: 'fine' });
+  });
+  it('is friendly and plain: no pitch, no link, no price, no deadline, and it does not say it will stop messaging (they did not ask)', () => {
+    for (const t of [replyText('fine', lead, '2348000000000'), acenookReply('fine', lead)]) {
+      expect(t).toContain('Glad to hear it'); expect(t).toContain('Ade Pharmacy'); expect(t).not.toMatch(/https?:|wa\.me|N\d|free for|14 days|Unbarmore helps|STOP|never message/i); expect(t).not.toMatch(/[^\x09\x0A\x20-\x7E]/);
+    }
+  });
+  it('marks them replied, books NO check-in, and does not opt them out (they can be asked again in a later season)', async () => {
+    await seed(1); await buildDrop(repo, CFG(), NOW);
+    const out = await run('REPLY 1 fine');
+    expect(out).toContain('Glad to hear it'); expect(out).toContain(`/o/${leads()[0]!.code}/fine`);
+    expect(leads()[0]).toMatchObject({ status: 'replied', next_followup_at: null });
+    const hop = await tapRoute(`/o/${leads()[0]!.code}/fine`); expect(hop.statusCode).toBe(302);
+    expect(await buildDrop(repo, CFG(), new Date(NOW.getTime() + 5 * 86_400_000))).toMatchObject({ nudges: 0 });
   });
 });

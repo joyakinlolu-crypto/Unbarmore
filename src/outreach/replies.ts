@@ -8,12 +8,13 @@ import type { Lead } from './types.js';
  * PLAIN TEXT ONLY: no emoji and no naira sign. Some phones turn those into "?" boxes on the way into WhatsApp, so prices are written "N10,000".
  * Everything said here is true today; nothing invents a customer story, a result or a deadline. Pure.
  */
-export type ReplyKey = '1' | '2' | 'both' | 'customers' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge';
+export type ReplyKey = '1' | '2' | 'both' | 'customers' | 'fine' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge';
 
 const ALIASES: Record<string, ReplyKey> = {
   '1': '1', profit: '1',
   '2': '2', owe: '2', owed: '2', debt: '2',
   both: 'both', all: 'both', '12': 'both',
+  fine: 'fine', notnow: 'fine', cool: 'fine', okay: 'fine',
   customers: 'customers', customer: 'customers', new: 'customers', quiet: 'customers', winback: 'customers',
   yes: 'yes', y: 'yes', link: 'yes', setup: 'yes',
   who: 'who',
@@ -28,6 +29,7 @@ export const REPLY_MENU = [
   'REPLY 3 1: they chose 1 (profit)',
   'REPLY 3 2: they chose 2 (customers who owe)',
   'REPLY 3 both: they answered "1 and 2"',
+  'REPLY 3 fine: they said all is well or not now (a warm goodbye, no pitch, no check-in, NOT opted out)',
   'REPLY 3 customers: they answered the OLD question ("getting new customers"), or want better or returning customers',
   'REPLY 3 yes: they want the setup link',
   'REPLY 3 who: "who is this?"',
@@ -58,6 +60,7 @@ export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): 
   switch (key) {
     case '1': return `Thank you ${name}! That is a real headache: money comes in and you cannot tell what is left. Try this now: send Unbarmore one sale and one expense from today, like "sold 2 bags 30k, bought fuel 4k". It tells you what you actually made. ${tryIt('1')}`;
     case 'both': return `Thank you ${name}! Money you cannot see and customers who owe you usually go together. Unbarmore handles both in one chat. Try this now: send one sale and one expense from today, like "sold 2 bags 30k, bought fuel 4k", then tell it who owes you, like "Ngozi owes me 15k for the lace". It shows what you actually made and keeps the list of who owes, with a polite reminder you can forward. ${tryIt('both')}`;
+    case 'fine': return `Glad to hear it, ${name}! If money or customers ever start giving you a headache, just message me here and I will show you a simple way. Have a great week.`;
     case 'customers': return `Thank you ${name}! Better customers start with looking after the ones you already have. Try this: tell Unbarmore a few customers who stopped buying, like "add my customers: Femi 08031234567, Kalu 08051234567". It writes the message to bring each one back, ready for you to send. ${tryIt('customers')}`;
     case '2': return `Thank you ${name}! Chasing money is stressful, and it is awkward to keep asking. Try this: tell Unbarmore who owes you, like "Ngozi owes me 15k for the lace". It keeps the list and writes a polite reminder you can forward. ${tryIt('2')}`;
     case 'yes': {
