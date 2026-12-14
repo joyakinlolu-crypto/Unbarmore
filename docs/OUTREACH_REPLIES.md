@@ -49,7 +49,7 @@ Why the answers are written this way: they open with the owner's problem, give O
 > Thank you {name}! Chasing money is stressful, and it is awkward to keep asking. Try this: tell Unbarmore who owes you, like "Ngozi owes me 15k for the lace". It keeps the list and writes a polite reminder you can forward. Takes 2 minutes, free for 14 days: {setup link}
 
 **They say yes / send the link (paste the setup link from the bottom of the drop):**
-> Here it is: {setup link}. Just send that message and I will guide you from there.
+> Here it is: {setup link}. Just send that message and Unbarmore will guide you from there.
 
 **"Who is this?"**
 > Sorry for the surprise! I am {your name} from Unbarmore. We make a WhatsApp assistant that helps small businesses track sales, chase payments and make flyers. I found your business on Google Maps. If you would rather not hear from me, just say STOP.

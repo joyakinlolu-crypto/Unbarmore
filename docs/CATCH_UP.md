@@ -521,3 +521,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Acenook: wrong market filter (feat/outreach-reply-fine)
 - Halls, event planners, caterers, restaurants, hotels etc. are dropped when a search is read (by Maps category or name) and the search report says how many; the Acenook drop shows the Maps category. `ACENOOK_BLOCK_EXTRA` adds words. Found on the first real drop: the wedding and event searches returned halls. No migration.
 
+### Replies: the product does the work (fix/reply-who-does-the-work)
+- "I will make it free" / "I will guide you" made it sound like the founder does the work. Now "Unbarmore makes it for you, free" and "Unbarmore will guide you from there"; a test keeps every Unbarmore answer from saying "I will make/write/track/guide".
+
