@@ -103,3 +103,6 @@ A first message tagged `#outreach` (every setup link we hand out) skips the long
 ## The free-receipt offer
 `REPLY n fine` (for "all is well / not now") now offers a free professional receipt or invoice with a link that lands on "your first customer receipt" (log a sale, Confirm, then tap Customer Receipt). That first win is also reachable with a `#receipt` or `#invoice` tag.
 
+## A fair share from every search
+Today's new leads take turns between searches (oldest first within each), instead of strictly oldest-first. Without this, one big search used every drop for days before a newer search got a message, so kinds of shop could not be compared. With one search (or none recorded) it is plain oldest-first, as before.
+

@@ -178,14 +178,14 @@ describe('the Acenook operator commands', () => {
   const as = (cfg: OutreachConfig, text: string) => runOperatorCommand(parseOperatorCommand(text)!, cfg.campaign === 'acenook' ? aceRepo() : unbRepo(), cfg, NOW);
   it('REPLY 1 gives the price message for that lead\'s product line, with a short tap link, and marks them replied', async () => {
     await seedBoth(); await buildDrop(aceRepo(), ACE(), NOW);
-    const out = await as(ACE(), 'REPLY 3 1');          // drop number 3 = Super Save Mart (palm)
+    const out = await as(ACE(), 'REPLY Super Save 1');          // by name: the drop is a fair share from each search, so numbers are not in creation order
     expect(out).toContain('Super Save Mart'); expect(out).toContain('NAFDAC approved (No: SWZ-OG-01-1221-387L)'); expect(out).not.toMatch(/honey/i);
     expect(out).toContain(`https://bot.mybiz.ng/o/${named('Super Save Mart').code}/1`);
     expect(named('Super Save Mart').status).toBe('replied');
   });
   it('ORDERED counts an order and stops follow-ups; it is for the Acenook number only', async () => {
     await seedBoth(); await buildDrop(aceRepo(), ACE(), NOW);
-    expect(await as(ACE(), 'ORDERED 2')).toContain('marked as ordered'); expect(await as(ACE(), 'Herbal Hub ordered')).toContain('marked as ordered');
+    expect(await as(ACE(), 'ORDERED Mobeth')).toContain('marked as ordered'); expect(await as(ACE(), 'Herbal Hub ordered')).toContain('marked as ordered');
     expect(ofCampaign('acenook').filter((l) => l.status === 'converted').map((l) => l.business_name).sort()).toEqual(['Herbal Hub', 'Mobeth Packers']);
     expect(await as(UNB(), 'ORDERED 1')).toContain('for the Acenook number'); expect(ofCampaign('unbarmore').every((l) => l.status === 'queued')).toBe(true);
     const stats = await as(ACE(), 'OUTREACH STATS');

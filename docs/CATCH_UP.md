@@ -515,3 +515,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Receipt hook and FIT report (feat/outreach-reply-fine)
 - New first win `receipt` (tag #receipt / #invoice, or a message mentioning a receipt or invoice): log a sale with the customer's name, Confirm, tap Customer Receipt. `REPLY n fine` uses it. New `FIT` command (`outreach/fit.ts`): which kinds of shop log and keep using it. No migration.
 
+### Fair share per search (feat/outreach-reply-fine)
+- The daily drop's new leads now take turns between searches (`interleaveBySearch`), so a segment test across kinds of shop is possible. Note: drop numbers are no longer in creation order; use the shop NAME in commands.
+
