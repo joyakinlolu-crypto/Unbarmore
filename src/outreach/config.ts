@@ -9,6 +9,8 @@ export interface OutreachConfig {
   segments: Record<string, 'honey' | 'palm' | 'both'>;
   /** Listings whose Google Maps category or name matches this are the wrong kind of business and are dropped when a search is read (Acenook only). */
   blockPattern: RegExp | null;
+  /** The first name that signs the first message ("This is Joy from Unbarmore"). */
+  senderName: string;
   enabled: boolean;
   operatorPhone: string | null;
   linkBase: string | null;
@@ -49,6 +51,7 @@ export function loadOutreachConfig(e: Env = process.env): OutreachConfig {
     campaign: 'unbarmore',
     segments: {},
     blockPattern: null,
+    senderName: (e.OUTREACH_SENDER_NAME ?? '').trim().slice(0, 30) || 'Joy',
     enabled: (e.OUTREACH_ENABLED ?? '').toLowerCase() === 'true',
     operatorPhone: /^234\d{10}$/.test(op) ? op : null,
     ...linkBaseFrom(e.OUTREACH_LINK_BASE),

@@ -45,13 +45,13 @@ describe('attribution: the lead code inside the first message', () => {
     for (const t of ['Hi #outreach', 'Hi #outreach abc', 'Hi #fb k7m2p9xa', 'Hi k7m2p9xa', 'Hi #outreach k7m2p9x1', 'Hi #outreach k7m2p9xabc', '']) expect(extractOutreachCode(t), t).toBeNull();
   });
   it('every setup link we hand out is read back as the outreach channel AND the lead code; the owed-money link also picks the debt hook', () => {
-    for (const key of ['yes', '1', '2'] as const) {
+    for (const key of ['yes', 'profit', 'debts', 'alert', 'prices', 'asked', 'receipt'] as const) {
       const link = setupLinkFor({ code: 'k7m2p9xa' }, '2348000000000', key)!;
       expect(link.startsWith('https://wa.me/2348000000000?text=')).toBe(true);
       const text = decodedText(link);
       expect(extractOutreachCode(text)).toBe('k7m2p9xa');
       expect(parseArrival(text).source).toBe('outreach');
-      if (key === '2') expect(parseArrival(text).hook).toBe('debt');
+      expect(parseArrival(text).hook).toBe({ yes: 'generic', profit: 'clarity', debts: 'debt', alert: 'alert', prices: 'prices', asked: 'asked', receipt: 'receipt' }[key]);
     }
     expect(setupLinkFor({ code: 'k7m2p9xa' }, null)).toBeNull();
   });
@@ -92,14 +92,14 @@ describe('REPLY: the next message to send, ready to tap', () => {
   });
   it('REPLY 1 gives the profit answer with their name, a one-tap chat link with that text typed, and stops follow-ups', async () => {
     await seed(2); await buildDrop(repo, CFG(), NOW); const lead = leads()[0]!;
-    const out = await run('REPLY 1 1');
+    const out = await run('REPLY 1 profit');
     expect(out).toContain('Shop 1'); expect(out).toContain('send Unbarmore one sale and one expense'); expect(out).toContain('It tells you what you actually made'); expect(out).toContain(`free for ${TRIAL_DAYS} days`);
     const tap = out.match(/https:\/\/bot\.mybiz\.ng\/o\S+/)![0];
-    expect(tap).toBe(`https://bot.mybiz.ng/o/${lead.code}/1`);      // short and clean, never the long encoded WhatsApp address
+    expect(tap).toBe(`https://bot.mybiz.ng/o/${lead.code}/profit`);      // short and clean, never the long encoded WhatsApp address
     expect(out.split('\n').find((l) => l.startsWith('https://bot.mybiz.ng'))).toBe(tap);      // the TAP line is the short one (the setup link sits inside the message text itself)
-    const hop = await tapRoute(`/o/${lead.code}/1`);
+    const hop = await tapRoute(`/o/${lead.code}/profit`);
     expect(hop.statusCode).toBe(302); expect(String(hop.headers.location).startsWith(`https://wa.me/${lead.phone_e164}?text=`)).toBe(true);
-    expect(decodedText(String(hop.headers.location))).toBe(replyText('1', lead, '2348000000000'));
+    expect(decodedText(String(hop.headers.location))).toBe(replyText('profit', lead, '2348000000000'));
     expect(out).toContain('Marked as replied');
     expect(leads()[0]!.status).toBe('replied'); expect(leads()[0]!.next_followup_at).toBe(dueMorning(NOW, 2));      // one check-in, two mornings later, if they never ask for the link
     expect(out).toContain('one gentle check-in comes back');
@@ -107,7 +107,7 @@ describe('REPLY: the next message to send, ready to tap', () => {
   });
   it('REPLY 2 is about customers who owe; REPLY yes carries the lead\'s own code in the setup link; REPLY who / how / price answer those questions', async () => {
     await seed(1); await buildDrop(repo, CFG(), NOW); const lead = leads()[0]!;
-    expect(await run('REPLY 1 2')).toContain('Ngozi owes me 15k');
+    expect(await run('REPLY 1 debts')).toContain('Ngozi owes me 15k');
     const yes = await run('REPLY 1 yes');
     const setup = yes.match(/https:\/\/wa\.me\/2348000000000\?text=\S+/)![0];
     expect(extractOutreachCode(decodedText(setup))).toBe(lead.code);
@@ -138,7 +138,7 @@ describe('REPLY: the next message to send, ready to tap', () => {
   });
   it('the texts are plain: no emoji, no symbols that some phones turn into "?" boxes, no invented claims', () => {
     const lead = { code: 'k7m2p9xa', business_name: 'Ade Pharmacy', phone_e164: '2348031234567' } as Lead;
-    for (const k of ['1', '2', 'both', 'customers', 'fine', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) {
+    for (const k of ['1', '2', '3', 'profit', 'debts', 'alert', 'prices', 'balance', 'asked', 'receipt', 'both', 'customers', 'fine', 'yes', 'who', 'how', 'price', 'no', 'nudge'] as const) {
       const t = replyText(k, lead, '2348000000000');
       expect(t, k).not.toMatch(/[^\x09\x0A\x20-\x7E]/);
       expect(t, k).not.toMatch(/most owners|testimonial|guarantee|closing (?:this|soon)|only \d+ (?:spots|slots)/i);
@@ -352,7 +352,7 @@ describe('shops by NAME, and shops with an auto-reply bot', () => {
   });
   it('REPLY, STOP, NOWA and BOT all take a name', async () => {
     await dropped();
-    expect(await run('REPLY Mobeth 1')).toContain('what you actually made'); expect(named('Mobeth Couture').status).toBe('replied');
+    expect(await run('REPLY Mobeth profit')).toContain('what you actually made'); expect(named('Mobeth Couture').status).toBe('replied');
     await run('Jady not interested'); expect(named("Jady's Cute Clothingline")).toMatchObject({ status: 'opted_out' });
     await run('Trends Fashion Hub no whatsapp'); expect(named('Trends Fashion Hub').status).toBe('no_whatsapp');
     await run('BOT Ade Fabrics'); expect(named('Ade Fabrics')).toMatchObject({ status: 'opted_out', opt_out_reason: 'auto-reply bot' });
@@ -385,21 +385,21 @@ describe('shops by NAME, and shops with an auto-reply bot', () => {
 
 describe('the answers read as help, not as an advert', () => {
   const lead = { code: 'k7m2p9xa', business_name: 'Jady Cute Clothingline', phone_e164: '2348031234567' } as Lead;
-  const link = (k: 'yes' | '1' | '2' | 'customers' = 'yes') => setupLinkFor(lead, '2348000000000', k)!;
+  const link = (k: 'yes' | 'profit' | 'debts' | 'alert' | 'prices' | 'balance' | 'asked' | 'receipt' | 'customers' = 'yes') => setupLinkFor(lead, '2348000000000', k)!;
   it('REPLY 1, 2 and price put the link in the SAME message with one small thing to try, and no question that costs a round trip', () => {
-    for (const k of ['1', '2', 'both', 'customers', 'price'] as const) {
+    for (const k of ['profit', 'debts', 'alert', 'prices', 'balance', 'asked', 'receipt', 'both', 'customers', 'price'] as const) {
       const t = replyText(k, lead, '2348000000000');
-      expect(t, k).toContain(link(k === '2' ? '2' : k === '1' || k === 'both' ? '1' : k === 'customers' ? 'customers' : 'yes')); expect(t, k).toContain(`free for ${TRIAL_DAYS} days`); expect(t, k).not.toMatch(/Want the|Do you want|\?$/);
+      expect(t, k).toContain(link(k === 'both' ? 'profit' : k === 'price' ? 'yes' : k)); expect(t, k).toContain(`free for ${TRIAL_DAYS} days`); expect(t, k).not.toMatch(/Want the|Do you want|\?$/);
       expect(t, k).not.toMatch(/Unbarmore helps|we help|our app|sign up now|limited|hurry|discount|best in/i);
     }
-    expect(replyText('1', lead, '2348000000000')).toContain('"sold 2 bags 30k, bought fuel 4k"');
-    expect(replyText('2', lead, '2348000000000')).toContain('"Ngozi owes me 15k for the lace"');
+    expect(replyText('profit', lead, '2348000000000')).toContain('"sold 2 bags 30k, bought fuel 4k"');
+    expect(replyText('debts', lead, '2348000000000')).toContain('"Ngozi owes me 15k for the lace"');
   });
   it('the link in the owed-money answer carries the owed-money opener, so the new shop lands on the debt help; every link carries the lead code', () => {
-    expect(parseArrival(decodedText(link('2'))).hook).toBe('debt');
-    expect(parseArrival(decodedText(link('1'))).hook).toBe('clarity');      // the profit answer lands on "tell me your last sale", the very thing it asked them to try
+    expect(parseArrival(decodedText(link('debts'))).hook).toBe('debt');
+    expect(parseArrival(decodedText(link('profit'))).hook).toBe('clarity');      // the profit answer lands on "tell me your last sale", the very thing it asked them to try
     expect(parseArrival(decodedText(link('yes'))).hook).toBe('generic');
-    for (const k of ['1', '2', 'price', 'nudge'] as const) expect(replyText(k, lead, '2348000000000'), k).toContain('%23outreach%20k7m2p9xa');
+    for (const k of ['profit', 'debts', 'alert', 'prices', 'balance', 'asked', 'receipt', 'price', 'nudge'] as const) expect(replyText(k, lead, '2348000000000'), k).toContain('%23outreach%20k7m2p9xa');
   });
   it('with no bot number set the answers still read well: they offer to send the link instead of showing a broken one', () => {
     for (const k of ['1', '2', 'both', 'customers', 'price'] as const) { const t = replyText(k, lead, null); expect(t, k).toContain('Reply YES and I will send you the 2-minute setup link'); expect(t, k).not.toContain('wa.me'); }
@@ -420,7 +420,7 @@ describe('the shop name first, then "Reply 1" (as typed from a screenshot)', () 
   });
   it('replies to the right shop from that wording', async () => {
     await seed(2); await buildDrop(repo, CFG(), NOW); leads()[0]!.business_name = "Jady's Cute Clothingline";
-    const out = await run("Jady's Cute Clothingline Reply 1");
+    const out = await run("Jady's Cute Clothingline Reply profit");
     expect(out).toContain('send Unbarmore one sale and one expense'); expect(leads()[0]!.status).toBe('replied'); expect(leads()[1]!.status).toBe('queued');
   });
   it('the hint for an unreadable attempt shows the name forms', () => { expect(COMMAND_HINT).toContain('REPLY Jady 1'); });
@@ -493,7 +493,7 @@ describe('"all is well" / "not now": a warm goodbye that keeps the door open', (
 describe('the product does the work, not the founder', () => {
   const lead = { code: 'k7m2p9xa', business_name: 'Ade Pharmacy', phone_e164: '2348031234567' } as Lead;
   it('no Unbarmore answer says "I will make / produce / write / guide" for work the bot does; the founder only offers, sends links and answers', () => {
-    for (const k of ['1', '2', 'both', 'customers', 'fine', 'yes', 'price', 'nudge', 'who'] as const) {
+    for (const k of ['1', '2', '3', 'profit', 'debts', 'alert', 'prices', 'balance', 'asked', 'receipt', 'both', 'customers', 'fine', 'yes', 'price', 'nudge', 'who'] as const) {
       const t = replyText(k, lead, '2348000000000');
       expect(t, k).not.toMatch(/\bI (will |can )?(make|produce|create|generate|write|record|track|guide|help you track)\b/i);
     }
@@ -510,5 +510,57 @@ describe('the "1 and 2" answer reads like a person, not an advert', () => {
     expect(t).toContain('Thank you La Maison Noah! Those two usually go together.'); expect(t).toContain('writes the reminder for Ngozi');
     expect(t).not.toMatch(/you cannot see|handles both|in one chat|Unbarmore helps|solution|powerful|revolution/i);
     expect(t.endsWith(setupLinkFor(lead, '2348000000000', 'both')!)).toBe(true);                        // the link comes last, on its own after the offer
+  });
+});
+
+describe('three pains, asked for the kind of shop it is, answered for the question it was sent', () => {
+  const mk = (over: Partial<Lead> = {}) => ({ code: 'k7m2p9xa', business_name: 'Ade Pharmacy', phone_e164: '2348031234567', search_query: 'pharmacies in Ibadan', category: 'Pharmacy', city_area: 'Bodija', sequence_step: 0, last_contacted_at: null, ...over }) as Lead;
+  it('the first message is signed "Joy from Unbarmore" (changeable), keeps the intro, and asks 3 troubles: daily ones for shops that sell all day, balances and receipts for shops that work on orders', async () => {
+    const { renderMessage } = await import('../outreach/scripts.js');
+    const none = { verifiedWinClaim: '', batchDeadlineClaim: '' };
+    const retail = renderMessage(mk(), 1, none), orders = renderMessage(mk({ business_name: 'Ada Stitches', search_query: 'fashion designers in Ibadan', category: 'Tailor' }), 1, none);
+    for (const m of [retail, orders]) { expect(m).toContain('This is Joy from Unbarmore. I found your business on Google Maps in Bodija. Quick question, from one business builder to another:'); expect(m).toContain('In this economy, what is the bigger headache right now?'); expect(m).toMatch(/reply 1, 2 or 3, thank you/i); expect(m).not.toMatch(/[^\x09\x0A\x20-\x7E]/); }
+    expect(retail).toContain('1) A customer shows a transfer alert that turns out to be fake\n2) Prices keep going up and you only notice after you sold at the old price\n3) Customers who owe you and are slow to pay');
+    expect(orders).toContain('1) Customers who take their work and do not pay the balance\n2) Customers who ask your price and never come back\n3) No proper receipt or invoice to give a customer');
+    expect(renderMessage(mk(), 1, { ...none, senderName: 'Tola' })).toContain('This is Tola from Unbarmore.');
+    expect(loadOutreachConfig({ OUTREACH_SENDER_NAME: ' Bisi ' }).senderName).toBe('Bisi'); expect(loadOutreachConfig({}).senderName).toBe('Joy');
+    expect(renderMessage(mk({ search_query: null, category: null }), 1, none)).toContain('1) A customer shows a transfer alert');      // no search or category recorded: the daily troubles
+  });
+  it('what 1, 2 and 3 mean depends on the kind of shop it was asked of', async () => {
+    const { contentFor } = await import('../outreach/replies.js');
+    expect(['1', '2', '3'].map((k) => contentFor(k as '1', mk()))).toEqual(['alert', 'prices', 'debts']);
+    expect(['1', '2', '3'].map((k) => contentFor(k as '1', mk({ search_query: 'cake makers in Ikeja', category: 'Bakery' })))).toEqual(['balance', 'asked', 'receipt']);
+  });
+  it('a shop messaged BEFORE the new question keeps its old meaning (1 profit, 2 owed); a lead not yet sent, or sent after, gets the new one; the date can be set', async () => {
+    const { contentFor, questionVersion, questionFromIso } = await import('../outreach/replies.js');
+    const before = mk({ sequence_step: 1, last_contacted_at: '2026-12-14T12:00:00Z' }), after = mk({ sequence_step: 1, last_contacted_at: '2026-12-16T12:00:00Z' });
+    expect(questionVersion(before)).toBe('old'); expect(questionVersion(after)).toBe('three'); expect(questionVersion(mk())).toBe('three');
+    expect(['1', '2'].map((k) => contentFor(k as '1', before))).toEqual(['profit', 'debts']); expect(contentFor('1', after)).toBe('alert');
+    expect(questionFromIso({})).toBe(new Date('2026-12-16T00:00:00+01:00').toISOString()); expect(questionFromIso({ OUTREACH_QUESTION_FROM: '2026-12-20' })).toBe(new Date('2026-12-20T00:00:00+01:00').toISOString());
+    expect(questionFromIso({ OUTREACH_QUESTION_FROM: 'soon' })).toBe(new Date('2026-12-16T00:00:00+01:00').toISOString());
+  });
+  it('each answer says the true thing for that pain and links to its own first win; none promises more than the bot does', () => {
+    const t = (k: 'alert' | 'prices' | 'balance' | 'asked' | 'receipt') => replyText(k, mk(), '2348000000000');
+    expect(t('alert')).toContain('send Unbarmore a photo or screenshot of a transfer alert'); expect(t('alert')).toContain('confirm in your bank app first');
+    expect(t('prices')).toContain('"I have 50 lace, cost 15k, selling 20k"'); expect(t('prices')).toContain('warns you if your selling price is now too low');
+    expect(t('balance')).toContain('"Ngozi owes me 20k for the gown"'); expect(t('asked')).toContain('"Chinedu asked for 3 bags of rice, I told him 30k each"'); expect(t('asked')).toContain('follow up two days later');
+    expect(t('receipt')).toContain('"Sold gown 40k to Ada"'); expect(t('receipt')).toContain('tap Customer Receipt');
+    for (const k of ['alert', 'prices', 'balance', 'asked', 'receipt'] as const) expect(t(k), k).not.toMatch(/guarantee|never again|100%|stops? (all )?fraud|no more fake|always catches/i);
+  });
+  it('REPLY 1 / 2 / 3 gives the answer for the question that shop was sent, by number or by name', async () => {
+    await seed(3); await buildDrop(repo, CFG(), NOW);
+    leads()[0]!.search_query = 'pharmacies in Ibadan'; leads()[1]!.search_query = 'fashion designers in Ibadan'; leads()[1]!.category = 'Tailor';
+    leads()[2]!.sequence_step = 1; leads()[2]!.last_contacted_at = '2026-12-14T12:00:00Z'; leads()[2]!.status = 'active';
+    expect(await run('REPLY 1 1')).toContain('transfer alert');
+    expect(await run('REPLY 2 2')).toContain('Chinedu asked for 3 bags of rice');
+    expect(await run('REPLY 3 1')).toContain('what you actually made');
+    expect(parseOperatorCommand('REPLY 3 alert')).toEqual({ t: 'reply', target: '3', key: 'alert' });
+    expect(parseOperatorCommand('Ade reply receipt')).toEqual({ t: 'reply', target: 'n:ade', key: 'receipt' });
+  });
+  it('the three new first wins are real tasks the bot does: alert check, price warning, price-asked follow-up', async () => {
+    const { firstWinLines } = await import('../lib/arrival.js');
+    expect(firstWinLines('alert', null, null).join('\n')).toContain('Send me a photo or screenshot of a bank transfer alert'); expect(firstWinLines('alert', null, null).join('\n')).toContain('confirm the credit in your bank app');
+    expect(firstWinLines('prices', null, null).join('\n')).toContain('_bought 10 lace 17k each_'); expect(firstWinLines('asked', null, null).join('\n')).toContain('Send *INQUIRIES*');
+    for (const h of ['alert', 'prices', 'asked'] as const) expect(firstWinLines(h, null, null).join('\n'), h).not.toMatch(/guarantee|never again|100%/i);
   });
 });

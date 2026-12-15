@@ -69,3 +69,10 @@ Then send `STOP <number>` to the outreach bot so they are never contacted again.
 
 ## Rules for these replies
 Say only what is true. Do not promise results, do not invent a customer story, and do not claim a deadline that is not real. If they ask something you do not know, say you will check.
+
+## The three-pains question (from 16 December)
+The first message is signed "This is Joy from Unbarmore" (change the name with `OUTREACH_SENDER_NAME`) and keeps the intro. It asks 3 troubles, by the kind of shop:
+- **Shops that sell all day** (pharmacies, provisions, phones, building, cosmetics...): 1 a customer shows a transfer alert that turns out fake, 2 prices keep going up and you sell at the old price, 3 customers who owe you.
+- **Shops that work on orders** (tailors, cake makers, print shops): 1 customers who take the work and do not pay the balance, 2 customers who ask your price and never come back, 3 no proper receipt or invoice.
+`REPLY <shop> 1`, `2` or `3` gives the answer for the question THAT shop was sent (the bot knows the kind). You can also name the answer: `REPLY <shop> alert`, `prices`, `debts`, `balance`, `asked`, `receipt`, `profit`. Each answer has one small thing to try and a link that lands on that pain's first win (check a transfer alert; add stock and costs so price rises are flagged; tell it who asked your price; make a customer receipt; list who owes you).
+Shops messaged BEFORE this question (profit / customers who owe) keep their old meaning for 1 and 2. The changeover date is `OUTREACH_QUESTION_FROM` (default 2026-12-16): set it to the first day you send the NEW wording.

@@ -98,7 +98,7 @@ describe('the Acenook messages', () => {
   });
   it('the dispatch gives each campaign its own voice', () => {
     const l = lead('palm'); expect(messageText(ACE(), l, 1)).toContain('Acenook'); expect(messageText(UNB(), l, 1)).toContain('bigger headache');
-    expect(replyFor(ACE(), '1', l)).toContain('N40,000'); expect(replyFor(UNB(), '1', l)).toContain('send Unbarmore one sale');
+    expect(replyFor(ACE(), '1', l)).toContain('N40,000'); expect(replyFor(UNB(), 'profit', l)).toContain('send Unbarmore one sale');
   });
 });
 

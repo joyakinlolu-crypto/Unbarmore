@@ -7,7 +7,7 @@
 import { extractSource } from './source.js';
 import { TRIAL_DAYS } from '../config/plans.js';
 
-export type Hook = 'flyer' | 'debt' | 'quiet' | 'clarity' | 'receipt' | 'generic';
+export type Hook = 'flyer' | 'debt' | 'quiet' | 'clarity' | 'receipt' | 'alert' | 'prices' | 'asked' | 'generic';
 export interface Arrival { source: string | null; hook: Hook }
 
 /**
@@ -40,6 +40,9 @@ export function parseArrival(text: string): Arrival {
     : /\bquiet\b|\bwin ?back\b|\bcome back\b/.test(plain) ? 'quiet'
     : /\bwhat i really made\b|\bmy profit\b/.test(plain) ? 'clarity'
     : /\breceipts?\b|\binvoices?\b/.test(plain) ? 'receipt'
+    : /\btransfer alert|\bfake alert|\bcheck (?:an? )?alert/.test(plain) ? 'alert'
+    : /\bnever sell too cheap|\bright price for my stock/.test(plain) ? 'prices'
+    : /\bwho asked my price|\basked my price/.test(plain) ? 'asked'
     : 'generic';
   const hook: Hook = fromText !== 'generic' ? fromText : hookFromTag(source);
   return { source, hook };
@@ -93,6 +96,9 @@ export function firstWinLines(hook: Hook, name: string | null, about: string | n
   if (hook === 'debt') return [hi, '', '💸 *Let\'s get your debts on the record, now.* Send a voice note or type who owes you:', '_Femi owes me 14k, Kalu 28k, Mama Tunde 9k_', '', 'Then say *CHASE* and I write a polite reminder for each one. You review it and press send.', '', 'No debts to record right now? Just tell me your last sale instead, like _Sold 2 lace 40k_.'];
   if (hook === 'quiet') return [hi, '', '📞 *Let\'s bring quiet customers back, now.* Send me 3 customers who stopped buying, with their numbers:', '_add my customers: Femi 08031234567, Kalu 08051234567, Ada 08091234567_', '', 'Then say *WIN BACK* and I write a come-back message for each one. You tap send.', '', 'Not ready with names? Just tell me your last sale instead, like _Sold 2 lace 40k_.'];
   if (hook === 'flyer') return [hi, '', '🖼️ *Your first flyer, in about 30 seconds.* Send ONE product photo with this as the caption:', '_flyer Ankara gown 15k_', '', 'Got a debt on your mind instead? Just tell me: _Femi owes me 14k_.'];
+  if (hook === 'alert') return [hi, '', '🛡️ *Let\'s check a transfer alert, now.* Send me a photo or screenshot of a bank transfer alert, one a customer showed you or any you have.', 'I look for signs that something is wrong, like an old transfer, an odd layout or a transfer ID already used, and I tell you plainly. A screenshot is not money, so always confirm the credit in your bank app before you release goods.', '', 'Prefer to log a sale first? Just tell me: _Sold 2 lace 40k_.'];
+  if (hook === 'prices') return [hi, '', '📦 *Let\'s make sure you never sell too cheap.* Tell me what you have, what it cost you and what you sell it for:', '_I have 50 lace, cost 15k, selling 20k_', '', 'When you buy more at a new price, say _bought 10 lace 17k each_. I will warn you when your selling price is now too low, and offer to update it.'];
+  if (hook === 'asked') return [hi, '', '📞 *Let\'s make sure a customer who asked your price does not go cold.* Tell me, the way you would tell a friend:', '_Chinedu asked for 3 bags of rice, I told him 30k each_', '', 'A name is optional. I remind you to follow up, two days later, then again. Send *INQUIRIES* any time to see who is waiting.'];
   if (hook === 'receipt') return [hi, '', '🧾 *Your first customer receipt, in about a minute.* Tell me a sale with the customer\'s name, like _Sold 2 lace 40k to Ada_. Tap *Confirm*, then tap *Customer Receipt*. I make a clean PDF receipt you can send to Ada on WhatsApp.', '', 'Does a customer still owe you a balance? Just say it: _Ada owes me 20k_, and I keep track.'];
   if (hook === 'clarity') return [hi, '', '📊 *Let\'s see what you really made, in about a minute.* Tell me your last sale, like ' + (kind === 'services' ? '_Did braids for Ada 15k_.' : '_Sold 2 lace 40k_.'), '', 'Then tell me what it cost you, like _lace costs me 25k_, and I will show your profit.', '', 'Someone owes you instead? Just say it: _Femi owes me 14k_.'];
   return [hi, '', '*What do you forget most in your business?* Pick one and I\'ll start helping you remember it. Not sure? Just tell me your last sale, like ' + (kind === 'products' ? '_Sold 2 lace 40k_.' : kind === 'services' ? '_Did braids for Ada 15k_.' : '_Sold 2 lace 40k_ or _Did braids for Ada 15k_.')];

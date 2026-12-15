@@ -5,18 +5,8 @@ import { db } from '../db/supabase.js';
  * category), and for each group we count real behaviour: shops that logged a confirmed entry, how many entries in their first 7 days, and how many used it on 3 or more
  * different days. This answers "are we aiming at the right shops" with what people DO, not what they reply. It only reads. Pure parts first.
  */
-const GROUPS: [string, RegExp][] = [
-  ['fashion and tailoring', /tailor|fashion|designer|seamstress|sewing|ankara|lace|cloth|boutique|aso.?ebi|fabric|textile/i],
-  ['pharmacy and health', /pharmac|chemist|drug|patent medicine|clinic|health store|herbal/i],
-  ['provisions and supermarket', /provision|supermarket|mini.?mart|grocery|groceries/i],
-  ['phones and electronics', /phone|gsm|electronic|laptop|gadget|accessor|computer/i],
-  ['beauty and cosmetics', /cosmetic|beauty|makeup|make-up|hair|salon|barb|spa\b|perfume|skincare/i],
-  ['building and hardware', /building|hardware|cement|plumb|electrical|tile|roof|paint|iron|steel|spare ?part|auto/i],
-  ['food and catering', /cake|bake|food|cater|restaurant|chops|kitchen|snack|drink|juice|pastry|buka/i],
-  ['water, gas and distribution', /pure water|water|gas|distribut|wholesale|egg|poultry|fish|farm|honey|palm|oil/i],
-  ['printing and services', /print|photo|graphic|laundry|clean|repair|logistic|delivery|event/i],
-];
-export const fitGroup = (...texts: (string | null | undefined)[]): string => { const t = texts.filter(Boolean).join(' | '); for (const [g, re] of GROUPS) if (re.test(t)) return g; return t ? 'other' : 'not known'; };
+import { fitGroup } from './segments.js';
+export { fitGroup };
 
 export interface FitShop { group: string; paid: boolean; entriesWeek1: number; activeDaysWeek1: number; loggedEver: boolean }
 export interface FitLine { group: string; shops: number; logged: number; avgEntries: number; steady: number; paying: number }
