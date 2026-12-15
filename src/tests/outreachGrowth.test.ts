@@ -433,7 +433,7 @@ describe('"1 and 2": they have both problems', () => {
   it('gives ONE answer for both problems with both small tasks and the link in the same message, and books the one check-in', async () => {
     await seed(1); await buildDrop(repo, CFG(), NOW); const lead = leads()[0]!;
     const out = await run('REPLY 1 both');
-    expect(out).toContain('one sale and one expense'); expect(out).toContain('Ngozi owes me 15k'); expect(out).toContain(`%23outreach%20${lead.code}`); expect(out).toContain(`/o/${lead.code}/both`);
+    expect(out).toContain('a sale, an expense and someone who owes you'); expect(out).toContain('Ngozi owes me 15k'); expect(out).toContain(`%23outreach%20${lead.code}`); expect(out).toContain(`/o/${lead.code}/both`);
     expect(lead.status).toBe('replied'); expect(lead.next_followup_at).toBe(dueMorning(NOW, 2));
     const hop = await tapRoute(`/o/${lead.code}/both`); expect(hop.statusCode).toBe(302); expect(decodedText(String(hop.headers.location))).toBe(replyText('both', lead, '2348000000000'));
     expect(parseArrival(decodedText(setupLinkFor(lead, '2348000000000', 'both')!)).hook).toBe('clarity');
@@ -498,5 +498,17 @@ describe('the product does the work, not the founder', () => {
       expect(t, k).not.toMatch(/\bI (will |can )?(make|produce|create|generate|write|record|track|guide|help you track)\b/i);
     }
     expect(replyText('yes', lead, '2348000000000')).toContain('Unbarmore will guide you from there');
+  });
+});
+
+describe('the "1 and 2" answer reads like a person, not an advert', () => {
+  const lead = { code: 'k7m2p9xa', business_name: 'La Maison Noah', phone_e164: '2348031234567' } as Lead;
+  it('is short, asks for ONE thing with ONE example, opens warmly, and has no abstract claim or sales line', () => {
+    const t = replyText('both', lead, '2348000000000');
+    const body = t.split('Takes 2 minutes')[0]!;
+    expect(body.length).toBeLessThan(330); expect((body.match(/"/g) ?? []).length).toBe(2);              // one quoted example
+    expect(t).toContain('Thank you La Maison Noah! Those two usually go together.'); expect(t).toContain('writes the reminder for Ngozi');
+    expect(t).not.toMatch(/you cannot see|handles both|in one chat|Unbarmore helps|solution|powerful|revolution/i);
+    expect(t.endsWith(setupLinkFor(lead, '2348000000000', 'both')!)).toBe(true);                        // the link comes last, on its own after the offer
   });
 });
