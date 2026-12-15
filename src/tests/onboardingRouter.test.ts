@@ -223,6 +223,11 @@ describe('arriving from the founder\'s outreach link: the promised task comes fi
     await arrive('Hi #receipt-fb');                                                                 // not an outreach link: the usual welcome and questions, with the receipt win remembered for AFTER them
     expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'receipt', skipHeard: true }); expect(lastState()).toBe('ONBOARDING_ABOUT');
   });
+  it('the three new pain links land on their own first win, with no questions first', async () => {
+    const alert = await arrive('Help me check a transfer alert #outreach k7m2p9xa'); expect(alert).toContain('Welcome to *Unbarmore*'); expect(alert).toContain('check a transfer alert'); expect(alert).not.toMatch(/quick questions/);
+    h.state.redis.clear(); session(); const prices = await arrive('Help me never sell too cheap #outreach k7m2p9xa'); expect(prices).toContain('never sell too cheap'); expect(prices).not.toMatch(/quick questions/);
+    h.state.redis.clear(); session(); const asked = await arrive('Remind me who asked my price #outreach k7m2p9xa'); expect(asked).toContain('does not go cold'); expect(asked).not.toMatch(/quick questions/);
+  });
   it('anyone else still gets the full welcome and the questions', async () => {
     const other = await arrive('Hi #fb'); expect(other).toContain('2 quick questions'); expect(lastState()).toBe('ONBOARDING_ABOUT');
     h.state.redis.clear(); session(); h.state.log = [];

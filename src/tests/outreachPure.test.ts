@@ -64,7 +64,7 @@ describe('the three messages', () => {
   });
   it('step 1: the opener, with the business name and area, no link', () => {
     const m = renderMessage(lead(), 1, none);
-    expect(m).toMatch(/Ade Pharmacy!/); expect(m).toMatch(/I found your business on Google Maps in Bodija\./); expect(m).toContain('1) Money going out and you cannot tell if you really made profit'); expect(m).toContain('2) Customers who owe you and are slow to pay'); expect(m).toMatch(/(?:Just reply|Reply with) 1 or 2/);
+    expect(m).toMatch(/Ade Pharmacy!/); expect(m).toMatch(/I found your business on Google Maps in Bodija\./); expect(m).toContain('This is Joy from Unbarmore. I found your business on Google Maps'); expect(m).toContain('1) A customer shows a transfer alert that turns out to be fake'); expect(m).toContain('3) Customers who owe you and are slow to pay'); expect(m).toMatch(/(?:Just reply|Reply with) 1, 2 or 3/);
     expect(m).not.toMatch(/STOP/);                                                       // the opener asks a question; the opt-out line starts at step 2
   });
   it('NO message ever contains a web address, and every message stays a short chat message', () => {
@@ -104,10 +104,10 @@ describe('the three messages', () => {
       const m = renderMessage(lead(), step, none); const parts = m.split('\n\n');
       expect(parts.length, `${step}`).toBeGreaterThanOrEqual(3); for (const p of parts) expect(p.length, `${step}: ${p}`).toBeLessThan(330);
     }
-    const one = renderMessage(lead(), 1, none).split('\n\n'); expect(one[3]!.split('\n')).toHaveLength(2);
+    const one = renderMessage(lead(), 1, none).split('\n\n'); expect(one[3]!.split('\n')).toHaveLength(3);
   });
   it('step 1 is easy to answer: the owner can reply with a single digit, and it says where the number came from (Google Maps)', () => {
-    const m = renderMessage(lead(), 1, none); expect(m).toMatch(/reply 1 or 2|Reply with 1 or 2/i); expect(m).toContain('Google Maps'); expect(m.length).toBeLessThan(420);
+    const m = renderMessage(lead(), 1, none); expect(m).toMatch(/reply 1, 2 or 3|Reply with 1, 2 or 3/i); expect(m).toContain('Google Maps'); expect(m.length).toBeLessThan(520);
   });
   it('line breaks survive in the tap-to-send link (WhatsApp shows them as separate lines)', () => {
     const u = waMeUrl(lead(), 1, none); expect(u).toContain('%0A%0A'); expect(new URL(u).searchParams.get('text')).toBe(renderMessage(lead(), 1, none));

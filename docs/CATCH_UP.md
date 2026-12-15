@@ -524,3 +524,8 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 ### Replies: the product does the work (fix/reply-who-does-the-work)
 - "I will make it free" / "I will guide you" made it sound like the founder does the work. Now "Unbarmore makes it for you, free" and "Unbarmore will guide you from there"; a test keeps every Unbarmore answer from saying "I will make/write/track/guide".
 
+### REPLY both reads like a person (fix/reply-both-wording)
+- The "1 and 2" answer was long, abstract and advert-like. Now: warm opening, ONE example line (a sale, an expense and someone who owes you), what it does in one sentence, then the link last. A test keeps it short and free of sales lines. No migration.
+
+### Three-pains question (feat/outreach-three-pains)
+- First message signed by Joy, intro kept, 3 options by shop kind (daily troubles vs order-based troubles). New first wins `alert`, `prices`, `asked`; replies by number depend on the question the shop was sent (old leads keep profit/debts, changeover `OUTREACH_QUESTION_FROM`). `segments.ts` holds the shop-kind grouping shared with FIT. No migration. Includes the "1 and 2" wording from fix/reply-both-wording.

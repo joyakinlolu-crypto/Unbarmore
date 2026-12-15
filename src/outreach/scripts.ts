@@ -1,5 +1,6 @@
 import { TRIAL_DAYS } from '../config/plans.js';
 import type { OutreachConfig } from './config.js';
+import { isOrderBased } from './segments.js';
 import type { Lead, Step } from './types.js';
 
 /**
@@ -44,18 +45,25 @@ export const stripUrls = (t: string) => t.replace(/\bhttps?:\/\/\S+|\bwww\.\S+/g
 
 const fill = (t: string, l: Lead) => t.replace(/\{business_name\}/g, displayName(l.business_name)).replace(/\{category\}/g, (l.category ?? 'business').toLowerCase()).replace(/\{city_area\}/g, cleanArea(l.city_area) ?? 'your area');
 
-export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 'verifiedWinClaim' | 'batchDeadlineClaim'>): string {
+/** Shops that sell over the counter all day get the daily troubles; shops that work on orders and balances (tailors, cake makers, print shops) get theirs. */
+export const questionKind = (lead: Pick<Lead, 'search_query' | 'category'>): 'orders' | 'retail' => (isOrderBased(lead.search_query, lead.category) ? 'orders' : 'retail');
+export const QUESTION_OPTIONS = {
+  retail: ['A customer shows a transfer alert that turns out to be fake', 'Prices keep going up and you only notice after you sold at the old price', 'Customers who owe you and are slow to pay'],
+  orders: ['Customers who take their work and do not pay the balance', 'Customers who ask your price and never come back', 'No proper receipt or invoice to give a customer'],
+} as const;
+
+export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 'verifiedWinClaim' | 'batchDeadlineClaim'> & { senderName?: string }): string {
   const name = displayName(lead.business_name);
   const area = cleanArea(lead.city_area);
   const paragraphs = (...p: string[]) => p.filter(Boolean).join('\n\n');
   if (step === 1) {
     const hello = pick(lead.code, 0, ['Good morning', 'Hello', 'Hi'] as const);
-    const ask = pick(lead.code, 1, ['Just reply 1 or 2, thank you', 'Reply with 1 or 2, thank you'] as const);
+    const ask = pick(lead.code, 1, ['Just reply 1, 2 or 3, thank you', 'Reply with 1, 2 or 3, thank you'] as const);
     return paragraphs(
       `${hello} ${name}!`,
-      `I found your business on Google Maps${area ? ` in ${area}` : ''}. Quick question, from one business builder to another:`,
+      `This is ${cfg.senderName || 'Joy'} from Unbarmore. I found your business on Google Maps${area ? ` in ${area}` : ''}. Quick question, from one business builder to another:`,
       'In this economy, what is the bigger headache right now?',
-      ['1) Money going out and you cannot tell if you really made profit', '2) Customers who owe you and are slow to pay'].join('\n'),
+      QUESTION_OPTIONS[questionKind(lead)].map((o, i) => `${i + 1}) ${o}`).join('\n'),
       ask,
     );
   }
