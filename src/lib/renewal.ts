@@ -4,6 +4,7 @@
  * Why: nothing warned a shop before day 14, and a renewal that did not go through lapsed the plan silently. A card or a bank mandate can fail for reasons
  * nobody controls, so we do not depend on the debit: we tell the owner in time and hand them a one-tap way to pay.
  */
+import { isPaidTierId, PLAN_NAME } from '../config/plans.js';
 import { PLANS, PRICES_NGN } from '../config/plans.js';
 import { ngn } from './money.js';
 
@@ -23,7 +24,7 @@ export const daysLeft = (endIso: string, now: number): number => Math.ceil((Date
  * - paid: 3 days or less before the end → renew_3; past the end and still on the paid tier (the grace days) → grace.
  */
 export function stageFor(s: Subject, now: number): { stage: Stage; end: string; days: number } | null {
-  const paid = s.tier === 'starter_5k' || s.tier === 'growth_15k';
+  const paid = isPaidTierId(s.tier);
   if (s.tier === 'trial' || (paid && !s.hasPaid)) {
     const end = s.tier === 'trial' ? s.trial_ends_at : s.subscription_expires_at;
     if (!end) return null;
@@ -47,7 +48,8 @@ export interface RenewalFacts {
   entries: number; sales: number; owed: number; owedCount: number; waiting: number;
 }
 const when = (iso: string) => new Date(Date.parse(iso) + 3_600_000).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
-const planName = (tier: string) => (tier === 'growth_15k' ? 'Growth' : 'Starter');
+const planName = (tier: string) => (isPaidTierId(tier) ? PLAN_NAME[tier] : 'Starter');
+const annualOf = (tier: string): number => (isPaidTierId(tier) ? PRICES_NGN[tier].annual : PRICES_NGN.starter_5k.annual);
 
 const prices = (): string[] => [
   `⭐ *Starter* ${ngn(PRICES_NGN.starter_5k.monthly)}/month, about ${ngn(Math.round(PRICES_NGN.starter_5k.monthly / 30))} a day: unlimited logging by text or voice, debt reminders, the 7 AM and 9 PM notes, ${PLANS.starter_5k.videos_used_this_month} videos, and your own brand colour on receipts, invoices and flyers.`,
@@ -78,11 +80,11 @@ export function composeRenewal(stage: Stage, f: RenewalFacts): string[] {
   if (stage === 'renew_3') return f.byCard ? [
     `🔄 *Your ${planName(f.tier)} plan renews ${day}* (${left}).`,
     'It is taken from your card automatically. Banks sometimes decline these, and if that happens I will tell you at once and give you a link to pay, so you never lose your plan by accident.',
-    `💡 Tired of monthly debits? *Yearly* gives 2 months free: ${planName(f.tier)} ${ngn(f.tier === 'growth_15k' ? PRICES_NGN.growth_15k.annual : PRICES_NGN.starter_5k.annual)}.`,
+    `💡 Tired of monthly debits? *Yearly* gives 2 months free: ${planName(f.tier)} ${ngn(annualOf(f.tier))}.`,
   ] : [
     `🔄 *Your ${planName(f.tier)} plan ends ${day}* (${left}).`,
     'Tap below to renew in one step, so nothing stops.',
-    `💡 *Yearly* gives 2 months free: ${planName(f.tier)} ${ngn(f.tier === 'growth_15k' ? PRICES_NGN.growth_15k.annual : PRICES_NGN.starter_5k.annual)}.`,
+    `💡 *Yearly* gives 2 months free: ${planName(f.tier)} ${ngn(annualOf(f.tier))}.`,
   ];
   return [   // grace
     `⚠️ *${f.name}, your ${planName(f.tier)} plan has run out and your renewal did not go through.*`,

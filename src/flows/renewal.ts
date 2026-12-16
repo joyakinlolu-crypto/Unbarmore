@@ -1,3 +1,4 @@
+import { isPaidTierId, PAID_TIERS } from '../config/plans.js';
 import { claimOutbound, db, debtors, isInServiceWindow, ledgerSummary, releaseOutbound, type Business } from '../db/supabase.js';
 import { composeRenewal, stageFor, type RenewalFacts, type Stage } from '../lib/renewal.js';
 import { isTestNumber } from '../lib/weekly.js';
@@ -34,13 +35,13 @@ export async function runRenewalReminders(now = Date.now(), adminPhone?: string 
   const horizon = new Date(now + 3 * DAY).toISOString(), floor = new Date(now - 3 * DAY).toISOString(), nowIso = new Date(now).toISOString();
   const [trials, paid] = await Promise.all([
     db.from('businesses').select('*').eq('subscription_tier', 'trial').gt('trial_ends_at', nowIso).lte('trial_ends_at', horizon),
-    db.from('businesses').select('*').in('subscription_tier', ['starter_5k', 'growth_15k']).gte('subscription_expires_at', floor).lte('subscription_expires_at', horizon),
+    db.from('businesses').select('*').in('subscription_tier', [...PAID_TIERS]).gte('subscription_expires_at', floor).lte('subscription_expires_at', horizon),
   ]);
   const shops = [...((trials.data ?? []) as Business[]), ...((paid.data ?? []) as Business[])].filter((b) => !isTestNumber(b.owner_phone, adminPhone));
   const out = { checked: shops.length, sent: 0, skippedWindow: 0 };
   for (const b of shops) {
     try {
-      const paidTier = b.subscription_tier === 'starter_5k' || b.subscription_tier === 'growth_15k';
+      const paidTier = isPaidTierId(b.subscription_tier);
       const due = stageFor({ tier: b.subscription_tier, trial_ends_at: b.trial_ends_at, subscription_expires_at: b.subscription_expires_at, hasPaid: paidTier ? await hasPaid(b.id) : false }, now);
       if (!due) continue;
       if (await remindersOff(b.id)) continue;                                   // the owner said stop

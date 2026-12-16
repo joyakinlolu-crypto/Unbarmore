@@ -33,7 +33,7 @@ export const TYPICAL_USE = 0.5;
 /** Paystack local fee: 1.5% (+₦100 from ₦2,500), capped at ₦2,000. */
 export const paystackFee = (price: number): number => Math.min(2000, Math.round(price * 0.015 + (price >= 2500 ? 100 : 0)));
 
-export type PaidPlan = 'starter_5k' | 'growth_15k';
+export type PaidPlan = 'lite' | 'starter_5k' | 'growth_15k';
 export interface Margin { price: number; aiWorst: number; aiTypical: number; fee: number; keepWorst: number; keepTypical: number; worstShare: number }
 
 export function planMargin(tier: PaidPlan, rate: number, price: number = PRICES_NGN[tier].monthly): Margin {
@@ -60,7 +60,7 @@ export function marginTableText(rates: number[], current: number): string[] {
 
 /** Plans whose worst-case AI cost is above the alarm line at this dollar rate. */
 export function marginAlarms(rate: number): { plan: PaidPlan; share: number }[] {
-  return (['starter_5k', 'growth_15k'] as PaidPlan[])
+  return (['lite', 'starter_5k', 'growth_15k'] as PaidPlan[])
     .map((plan) => ({ plan, share: planMargin(plan, rate).worstShare }))
     .filter((x) => x.share > MARGIN_ALARM);
 }

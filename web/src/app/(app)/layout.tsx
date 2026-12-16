@@ -1,3 +1,4 @@
+import { isPaidTier } from '@/lib/tiers';
 import { MessageCircle } from 'lucide-react';
 import InstallBanner from '@/components/InstallBanner';
 import Nav from '@/components/Nav';
@@ -8,6 +9,7 @@ import { exitViewAs } from '@/app/admin/(console)/actions';
 const TIER: Record<string, { label: string; cls: string }> = {
   trial: { label: 'Free trial', cls: 'bg-amber-100 text-amber-800' },
   free_limited: { label: 'Free plan', cls: 'bg-slate-100 text-slate-600' },
+  lite: { label: 'Lite', cls: 'bg-sky-100 text-royal' },
   starter_5k: { label: 'Starter', cls: 'bg-blue-100 text-royal' },
   growth_15k: { label: 'Growth', cls: 'bg-emerald-100 text-profit' },
 };
@@ -17,7 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { business } = session;
   const t = TIER[business.subscription_tier]!;
   // Days left on a trial or a short paid plan, so nobody is surprised when it ends. Paid plans get a 3-day grace after the date.
-  const endIso = business.subscription_tier === 'trial' ? business.trial_ends_at : ['starter_5k', 'growth_15k'].includes(business.subscription_tier) ? new Date(new Date(business.subscription_expires_at).getTime() + 3 * 86_400_000).toISOString() : null;
+  const endIso = business.subscription_tier === 'trial' ? business.trial_ends_at : isPaidTier(business.subscription_tier) ? new Date(new Date(business.subscription_expires_at).getTime() + 3 * 86_400_000).toISOString() : null;
   const daysLeft = endIso ? Math.ceil((new Date(endIso).getTime() - Date.now()) / 86_400_000) : null;
   const showLeft = daysLeft !== null && daysLeft >= 0 && daysLeft <= 14;
   return (

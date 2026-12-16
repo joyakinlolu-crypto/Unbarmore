@@ -13,7 +13,7 @@ export const newRawToken = () => crypto.randomBytes(32).toString('hex');
 
 export interface Business {
   id: string; name: string; owner_phone: string; rc_number: string | null; studio_theme: string;
-  subscription_tier: 'trial' | 'free_limited' | 'starter_5k' | 'growth_15k';
+  subscription_tier: 'trial' | 'free_limited' | 'lite' | 'starter_5k' | 'growth_15k';
   billing_cycle: 'monthly' | 'annual'; subscription_expires_at: string; trial_ends_at: string;
   referral_code: string; referral_wallet_ngn: number; total_value_recovered_ngn: number;
   google_sheet_id: string | null; business_category: string | null;

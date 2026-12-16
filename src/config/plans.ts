@@ -1,6 +1,14 @@
 /** Single source of truth for tiers, caps and prices. -1 = unlimited. */
 /** 'boost' is an EFFECTIVE tier only: a free shop with a live Boost pass is treated as 'boost' while it lasts. It is never stored in the database. */
-export type Tier = 'trial' | 'free_limited' | 'starter_5k' | 'growth_15k' | 'boost';
+export type Tier = 'trial' | 'free_limited' | 'lite' | 'starter_5k' | 'growth_15k' | 'boost';
+
+/** Every plan a shop can pay for. ONE list, so "is this shop on a paid plan?" can never forget a plan (the internal names are historical: starter_5k is the 10,000 naira plan). */
+export const PAID_TIERS = ['lite', 'starter_5k', 'growth_15k'] as const;
+export type PaidTierId = (typeof PAID_TIERS)[number];
+export const isPaidTierId = (t: string | null | undefined): t is PaidTierId => (PAID_TIERS as readonly string[]).includes(t ?? '');
+/** Display names, and the order of the plans (a bigger number is a bigger plan). */
+export const PLAN_NAME: Record<PaidTierId, string> = { lite: 'Lite', starter_5k: 'Starter', growth_15k: 'Growth' };
+export const PLAN_RANK: Record<string, number> = { lite: 1, starter_5k: 2, growth_15k: 3 };
 export type Metric = 'videos_used_this_month' | 'tx_logged_this_month' | 'ocr_scans_used_this_month' | 'pdf_receipts_used_this_month' | 'ceo_reports_used_this_month';
 
 export interface PlanCaps {
@@ -48,6 +56,16 @@ export const PLANS: Record<Tier, PlanCaps> = {
     voiceNotes: true, watermark: 'full', videoLength: 'mini', themes: false, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
     outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: -1, flyers: 8, sheetsSync: false, brandColour: false,
   },
+  /**
+   * Lite (5,000 naira a month): the everyday tools for one owner at the lowest price. No included videos (a bought video pack still works), no brand colour, no weekly
+   * Sunday report (it is a paid WhatsApp template), no staff. A small number of transfer-alert checks, because that check is the headline trouble for shops that sell all day.
+   * Not offered to anyone until LITE_ENABLED=true (see config/lite.ts).
+   */
+  lite: {
+    videos_used_this_month: 0, tx_logged_this_month: -1, ocr_scans_used_this_month: 25, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: 0,
+    voiceNotes: true, watermark: 'full', videoLength: 'mini', themes: false, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: false,
+    outboundCeoTemplate: false, maxStaff: 0, chaseDebtors: -1, flyers: 8, sheetsSync: false, brandColour: false,
+  },
   starter_5k: {
     videos_used_this_month: 8, tx_logged_this_month: -1, ocr_scans_used_this_month: 150, pdf_receipts_used_this_month: -1, ceo_reports_used_this_month: -1,
     voiceNotes: true, watermark: 'subtle', videoLength: 'full', themes: true, dailyCheckin: true, inflationShield: true, quoteExpiry: true, marketingCalendar: true,
@@ -76,6 +94,7 @@ export const TRIAL_DAYS = 14;
 export const MINI_VIDEO = { maxPhotos: 3, minSeconds: 8, maxSeconds: 12, words: '12–15' } as const;
 
 export const PRICES_NGN = {
+  lite: { monthly: 5_000, annual: 50_000 },
   starter_5k: { monthly: 10_000, annual: 100_000 },
   growth_15k: { monthly: 25_000, annual: 250_000 },
 } as const;
@@ -145,5 +164,5 @@ export const REFERRAL = {
 export const rewardFor = (gross: number, interval: 'monthly' | 'annual'): number => Math.round(gross * REFERRAL.REWARD_PCT[interval]);
 /** What a referrer earns at list price. 0 for anything that is not a paid plan. */
 export const rewardForTier = (tier: string, interval: 'monthly' | 'annual' = 'monthly'): number =>
-  tier === 'starter_5k' || tier === 'growth_15k' ? rewardFor(PRICES_NGN[tier][interval], interval) : 0;
+  isPaidTierId(tier) ? rewardFor(PRICES_NGN[tier][interval], interval) : 0;
 export const WITHDRAW_MIN_REFERRALS = Math.ceil(REFERRAL.WITHDRAW_MIN_NGN / REFERRAL.REWARD_NGN);

@@ -1,3 +1,4 @@
+import { isPaidTierId } from '../config/plans.js';
 import { env } from '../config/env.js';
 import { db } from '../db/supabase.js';
 import { reply, type Reply } from '../services/whatsapp.js';
@@ -33,7 +34,7 @@ export async function sourcesReply(phone: string, days = 30): Promise<Reply> {
   const stats = summariseSources(shops.map((b) => ({
     source: (b.signup_source as string | null) ?? null,
     referred: !!b.referred_by_business_id,
-    paid: ['starter_5k', 'growth_15k'].includes(b.subscription_tier as string),
+    paid: isPaidTierId(b.subscription_tier as string),
     active: logged.has(b.id as string),
   })));
   const total = stats.reduce((a, s) => a + s.signups, 0);
@@ -107,7 +108,7 @@ export async function promotersReply(phone: string, days = 30): Promise<Reply> {
   const logged = new Set((tx ?? []).map((t) => t.business_id as string));
   const stats = summariseSources(shops.map((b) => ({
     source: b.signup_source as string, referred: false,
-    paid: ['starter_5k', 'growth_15k'].includes(b.subscription_tier as string), active: logged.has(b.id as string),
+    paid: isPaidTierId(b.subscription_tier as string), active: logged.has(b.id as string),
   })));
   return reply(phone).text(
     `📣 *Promoters (last ${d} days)*`, '',
@@ -130,7 +131,7 @@ export async function eventReply(phone: string, tagIn?: string | null): Promise<
   if (!shops.length) return reply(phone).text(`🎪 *Event: #${tag}*`, 'No signups yet through this tag.', `People get in by typing *${tag.toUpperCase()}* to the bot number, or by scanning the QR code.`);
   const { data: tx } = await db.from('transactions').select('business_id').in('business_id', shops.map((b) => b.id as string)).eq('status', 'confirmed').limit(5000);
   const used = new Set((tx ?? []).map((t) => t.business_id as string));
-  const paid = shops.filter((b) => b.subscription_tier === 'starter_5k' || b.subscription_tier === 'growth_15k').length;
+  const paid = shops.filter((b) => isPaidTierId(b.subscription_tier as string)).length;
   const dayAgo = Date.now() - 86_400_000;
   const today = shops.filter((b) => Date.parse(String(b.created_at)) > dayAgo).length;
   const c = await videoQueue.getJobCounts('active', 'waiting', 'prioritized').catch(() => ({} as Record<string, number>));

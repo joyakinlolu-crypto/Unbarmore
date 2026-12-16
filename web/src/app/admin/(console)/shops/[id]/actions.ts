@@ -1,4 +1,5 @@
 'use server';
+import { isPaidTier, PAID_LABEL } from '@/lib/tiers';
 import { revalidatePath } from 'next/cache';
 import { audit, requireAdmin } from '@/lib/admin';
 import { COMP_MAX_DAYS, COMP_TIERS, GRANT_MAX, TRIAL_EXTEND_MAX, boundedInt, extendedTrialEnd } from '@/lib/adminMetrics';
@@ -32,7 +33,7 @@ export async function extendTrial(id: string, _prev: ActionResult | null, form: 
   const shop = await shopOf(id); if (!shop) return { ok: false, message: 'Shop not found.' };
   const days = boundedInt(form.get('days'), 1, TRIAL_EXTEND_MAX);
   if (days === null) return { ok: false, message: `Enter a whole number of days from 1 to ${TRIAL_EXTEND_MAX}.` };
-  if (shop.subscription_tier === 'starter_5k' || shop.subscription_tier === 'growth_15k') return { ok: false, message: 'This shop is on a paid plan. Use "Give a plan" instead.' };
+  if (isPaidTier(shop.subscription_tier)) return { ok: false, message: 'This shop is on a paid plan. Use "Give a plan" instead.' };
   const end = extendedTrialEnd(shop.trial_ends_at, days);
   const { error } = await db.from('businesses').update({ subscription_tier: 'trial', trial_ends_at: end, updated_at: new Date().toISOString() }).eq('id', id);
   if (error) return { ok: false, message: 'Could not save.' };
@@ -54,5 +55,5 @@ export async function compPlan(id: string, _prev: ActionResult | null, form: For
   if (error) return { ok: false, message: 'Could not save.' };
   await audit('comp_plan', shop, { tier, days, until: end, tier_before: shop.subscription_tier });
   revalidatePath(`/admin/shops/${id}`);
-  return { ok: true, message: `${tier === 'growth_15k' ? 'Growth' : 'Starter'} until ${end.slice(0, 10)}, then it drops back by itself.` };
+  return { ok: true, message: `${isPaidTier(tier) ? PAID_LABEL[tier] : 'Starter'} until ${end.slice(0, 10)}, then it drops back by itself.` };
 }

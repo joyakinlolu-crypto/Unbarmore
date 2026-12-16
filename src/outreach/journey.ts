@@ -1,3 +1,4 @@
+import { isPaidTierId } from '../config/plans.js';
 import { db } from '../db/supabase.js';
 import { watDateKey } from '../lib/money.js';
 import { monthStartWat } from './ingest.js';
@@ -94,7 +95,7 @@ export async function readShops(): Promise<ShopRow[]> {
     const { data: tx } = await db.from('transactions').select('business_id').in('business_id', ids).eq('status', 'confirmed').limit(50000);
     for (const t of (tx ?? []) as { business_id: string }[]) logged.add(t.business_id);
   }
-  return shops.map((b) => ({ created_at: b.created_at, source: b.signup_source ?? null, referred: !!b.referred_by_business_id, paid: ['starter_5k', 'growth_15k'].includes(b.subscription_tier), logged: logged.has(b.id) }));
+  return shops.map((b) => ({ created_at: b.created_at, source: b.signup_source ?? null, referred: !!b.referred_by_business_id, paid: isPaidTierId(b.subscription_tier), logged: logged.has(b.id) }));
 }
 
 /** The reply to JOURNEY. From the Acenook number it is that campaign's own run (leads, replies, orders, spend); from Unbarmore's it is the road to 1,000. */

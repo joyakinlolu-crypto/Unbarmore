@@ -86,6 +86,10 @@ const schema = z.object({
   AZURE_TTS_VOICE: z.string().default('en-NG-AbeoNeural'),
 
   PAYSTACK_SECRET_KEY: z.string().optional(),
+  /** The Lite plan (5,000 a month): off unless LITE_ENABLED=true; needs its two Paystack plan codes. */
+  LITE_ENABLED: z.string().optional(),
+  PAYSTACK_PLAN_LITE_MONTHLY: z.string().optional(),
+  PAYSTACK_PLAN_LITE_ANNUAL: z.string().optional(),
   PAYSTACK_PLAN_STARTER_MONTHLY: z.string().optional(),
   PAYSTACK_PLAN_STARTER_ANNUAL: z.string().optional(),
   PAYSTACK_PLAN_GROWTH_MONTHLY: z.string().optional(),

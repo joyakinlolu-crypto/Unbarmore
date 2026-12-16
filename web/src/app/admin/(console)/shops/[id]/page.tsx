@@ -1,3 +1,4 @@
+import { isPaidTier } from '@/lib/tiers';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { loadShopDetail } from '@/lib/adminData';
@@ -8,7 +9,7 @@ import { viewAsShop } from '../../actions';
 import ShopActions from './ShopActions';
 
 export const metadata = { title: 'Shop' };
-const TIER: Record<string, string> = { trial: 'Free trial', free_limited: 'Free plan', starter_5k: 'Starter', growth_15k: 'Growth' };
+const TIER: Record<string, string> = { trial: 'Free trial', free_limited: 'Free plan', lite: 'Lite', starter_5k: 'Starter', growth_15k: 'Growth' };
 const ICON: Record<string, string> = { sale: '💰', expense: '💸', restock: '📦', debt_repayment: '🤝' };
 const GAP_STYLE = { warn: 'border-amber-200 bg-amber-50 text-amber-900', info: 'border-slate-200 bg-slate-50 text-slate-700', chance: 'border-emerald-200 bg-emerald-50 text-emerald-900' } as const;
 const GAP_ICON = { warn: '⚠️', info: 'ℹ️', chance: '💡' } as const;
@@ -44,7 +45,7 @@ export default async function ShopPage({ params }: { params: Promise<{ id: strin
           <h1 className="text-xl font-bold">{s.name}</h1>
           <p className="text-sm text-slate-500">{s.phone} · {TIER[s.tier] ?? s.tier} · joined {watDate(s.createdAt)} ({s.ageDays}d) · {STATUS_ICON[s.status]} {STATUS_LABEL[s.status]}</p>
           <p className="mt-1 text-xs text-slate-400">
-            {s.tier === 'trial' && `Trial ends ${watDate(s.trialEndsAt)} · `}{(s.tier === 'starter_5k' || s.tier === 'growth_15k') && `Plan runs to ${watDate(s.expiresAt)} · `}
+            {s.tier === 'trial' && `Trial ends ${watDate(s.trialEndsAt)} · `}{isPaidTier(s.tier) && `Plan runs to ${watDate(s.expiresAt)} · `}
             Video credits {s.videoCredits} · {s.activeDays7}/7 active days · {s.entries7} entries this week{d.referredBy ? ` · referred by ${d.referredBy}` : ''}{d.referralsMade ? ` · has referred ${d.referralsMade}` : ''}
           </p>
         </div>

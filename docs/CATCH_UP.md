@@ -535,3 +535,7 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### REPLY none (feat/outreach-reply-none)
 - `REPLY n none` for "none of those troubles": asks what really takes their time or money, honest about whether Unbarmore can help, replied not opted out. Acenook gets the warm goodbye. No migration.
+
+### Lite plan, step 1: the base (feat/lite-plan-base)
+- A third paid plan `lite` (₦5,000/mo, ₦50,000/yr) exists in the database (migration 045), `plans.ts` and Paystack plan codes, but is OFF until `LITE_ENABLED=true`. One list of paid plans replaces the scattered `starter_5k || growth_15k` checks. Steps 2 (flows and messages) and 3 (website) follow. See `docs/LITE_PLAN.md`.
+

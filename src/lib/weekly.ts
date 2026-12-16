@@ -4,10 +4,11 @@
  *
  * Every figure here is defined in docs/WEEKLY_REPORT.md. The three that are NOT reliable are marked (see `LIMITS`).
  */
+import { PAID_TIERS as PAID_TIER_IDS } from '../config/plans.js';
 import { isUnnamed } from './businessName.js';
 
 export const ACTIVATION_DAYS = 7;
-export const PAID_TIERS = ['starter_5k', 'growth_15k'];
+export const PAID_TIERS: string[] = [...PAID_TIER_IDS];
 const DAY = 86_400_000;
 const WAT = 3_600_000;   // Nigeria is UTC+1 all year
 
