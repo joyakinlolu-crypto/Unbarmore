@@ -1,3 +1,4 @@
+import { liteBlock, liteOn, starterTag } from '../lib/planOffer.js';
 import { isPaidTierId, PLAN_NAME, PLAN_RANK } from '../config/plans.js';
 import { boostMenu, startBoostPurchase } from '../flows/boost.js';
 import type { BoostPackId } from '../config/plans.js';
@@ -965,9 +966,11 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'follow-up', match: (c) => FOLLOW_UP_ASK.test(c.t), capability: 'chase_debtors', run: (c) => followUpMenu(c.actor) }),
   defineRoute({ id: 'statement', match: (c) => c.upper === 'STATEMENT', capability: 'view_statement', run: (c) => statementReply(c.actor) }),
   // They tapped "Start free, then choose Starter/Growth" on the website, but they already have an account: take them to paying for THAT plan, not to a hello.
-  defineRoute({ id: 'web-plan', match: (c) => c.t.match(/#[a-z0-9]+(?:-[a-z0-9]+)*-(starter|growth)\b/i), capability: 'view_subscription', run: async (c, m) => {
-    const tier = m[1]!.toLowerCase() === 'growth' ? 'growth_15k' as const : 'starter_5k' as const;
-    const b = c.actor.business, name = tier === 'growth_15k' ? 'Growth' : 'Starter';
+  defineRoute({ id: 'web-plan', match: (c) => c.t.match(/#[a-z0-9]+(?:-[a-z0-9]+)*-(lite|starter|growth)\b/i), capability: 'view_subscription', run: async (c, m) => {
+    const picked = m[1]!.toLowerCase();
+    if (picked === 'lite' && !liteOn()) return plansMenu(c.actor);   // the website link outlived the switch: offer what is on sale
+    const tier = picked === 'growth' ? 'growth_15k' as const : picked === 'lite' ? 'lite' as const : 'starter_5k' as const;
+    const b = c.actor.business, name = PLAN_NAME[tier];
     const rank = (t: string) => PLAN_RANK[t] ?? 0;
     if (rank(b.subscription_tier) >= rank(tier)) return reply(c.actor.phone).text(`✅ You are already on *${isPaidTierId(b.subscription_tier) ? PLAN_NAME[b.subscription_tier] : 'Starter'}*.`, '', ...planCard(b));
     const founding = tier === 'growth_15k' ? foundingPrice(b) : null;
@@ -1112,12 +1115,16 @@ function plansMenu(actor: Actor): Reply {
     { id: 'PAY:starter_5k:monthly', title: 'Starter monthly', description: `${ngn(PRICES_NGN.starter_5k.monthly)} / month` },
     { id: 'PAY:starter_5k:annual', title: 'Starter yearly', description: `${ngn(PRICES_NGN.starter_5k.annual)} / year — 2 months free` },
   ];
+  const liteRows = liteOn() ? [
+    { id: 'PAY:lite:monthly', title: 'Lite monthly', description: `${ngn(PRICES_NGN.lite.monthly)} / month` },
+    { id: 'PAY:lite:annual', title: 'Lite yearly', description: `${ngn(PRICES_NGN.lite.annual)} / year — 2 months free` },
+  ] : [];
   const growthRows = [
     { id: 'PAY:growth_15k:monthly', title: 'Growth monthly', description: growthMonthly ? `${ngn(growthMonthly)} / month (founding)` : `${ngn(PRICES_NGN.growth_15k.monthly)} / month` },
     { id: 'PAY:growth_15k:annual', title: 'Growth yearly', description: `${ngn(PRICES_NGN.growth_15k.annual)} / year — 2 months free` },
   ];
   const rows = [
-    ...(staffFirst ? [...growthRows, ...starterRows] : [...starterRows, ...growthRows]),
+    ...(staffFirst ? [...growthRows, ...starterRows, ...liteRows] : [...starterRows, ...growthRows, ...liteRows]),
     ...(trying ? [
       { id: 'BUYV3', title: 'Test: 3 videos', description: `${VIDEO_CREDIT_PACKS.BUYV3.label}, no watermark, no plan` },
     ] : []),
@@ -1127,7 +1134,7 @@ function plansMenu(actor: Actor): Reply {
     ] : []),
   ];
   const starterBlock = [
-    `⭐ *Starter*: ${ngn(PRICES_NGN.starter_5k.monthly)}/mo or ${ngn(PRICES_NGN.starter_5k.annual)}/yr (2 months free)`,
+    `⭐ *Starter*${starterTag()}: ${ngn(PRICES_NGN.starter_5k.monthly)}/mo or ${ngn(PRICES_NGN.starter_5k.annual)}/yr (2 months free)`,
     `• Unlimited logging, voice notes, debt reminders`,
     `• ${PLANS.starter_5k.videos_used_this_month} HD videos a month, no watermark`,
     `• Branded invoices with payment plans and expiry reminders`,
@@ -1145,6 +1152,7 @@ function plansMenu(actor: Actor): Reply {
       '',
       ...(staffFirst ? ['👥 You told me you have staff: *Growth* reports every sale they record to you.', ''] : []),
       ...(staffFirst ? [...growthBlock, '', ...starterBlock] : [...starterBlock, '', ...growthBlock]),
+      ...(liteOn() ? ['', ...liteBlock()] : []),
       '',
       '💡 If one customer pays a ₦20,000 debt, that covers two months.',
       ...(trying ? [`🎟️ *Want to test it first?* Pick *Test: 3 videos* (${ngn(VIDEO_CREDIT_PACKS.BUYV3.ngn)}) in the list: no watermark, no plan.`] : []),
@@ -1238,9 +1246,10 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'QRY': return clarifyAnswer(actor, a);
     case 'PLANS': return plansMenu(actor);
     case 'PAY': {
-      const tier = a as 'starter_5k' | 'growth_15k';
+      const tier = a as 'lite' | 'starter_5k' | 'growth_15k';
       const cycle = b2 as 'monthly' | 'annual';
       if (!(tier in PRICES_NGN) || !['monthly', 'annual'].includes(cycle)) return null;
+      if (tier === 'lite' && !liteOn()) return plansMenu(actor);   // an old button from before Lite was switched off: show the plans that are on offer
       const link = await createCheckoutLink(actor.business, tier, cycle).catch((e) => { if (e instanceof PaymentsNotLiveError) return null; throw e; });
       if (!link) return paymentsSoonReply(actor.phone);
       return reply(actor.phone).text(
