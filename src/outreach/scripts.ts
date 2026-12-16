@@ -52,6 +52,24 @@ export const QUESTION_OPTIONS = {
   orders: ['Customers who take their work and do not pay the balance', 'Customers who ask your price and never come back', 'No proper receipt or invoice to give a customer'],
 } as const;
 
+/**
+ * The day-3 follow-up gives ONE useful tip for the kind of shop (matched to the three troubles the first message asked about), then a one-line offer that is exactly what
+ * Unbarmore does about it. A tip adds something new instead of repeating the pitch. Each lead always gets the same tip (chosen by its code); the three are spread across leads.
+ */
+export const TIPS: Record<'retail' | 'orders', readonly { tip: string; offer: string }[]> = {
+  retail: [
+    { tip: "Quick tip for any shop that takes transfers: confirm the credit in your bank app, not on the customer's screenshot, before you release the goods.", offer: 'Unbarmore can also check a transfer screenshot for you.' },
+    { tip: 'Quick tip: every time you restock, compare the new cost with your last cost before you sell. If it went up and your price did not, the difference comes out of your pocket.', offer: 'Unbarmore warns you when a new cost makes your selling price too low.' },
+    { tip: 'Quick tip: when a customer promises to pay later, write down the day, not just the amount. "Femi will pay Friday" is something you can remind him about on Friday.', offer: 'Unbarmore keeps that list and reminds you on the day.' },
+  ],
+  orders: [
+    { tip: 'Quick tip: take a deposit before you start, and write the balance date on the receipt. A balance with a date is easier to ask for.', offer: 'Unbarmore makes the receipt and keeps track of who still owes a balance.' },
+    { tip: 'Quick tip: when someone asks your price, write down their name and the day you will check back. A price that is never followed up is an easy sale to lose.', offer: 'Unbarmore reminds you to follow up, two days later and again after that.' },
+    { tip: 'Quick tip: give a receipt even for small jobs. It shows the date, the amount and the balance, so there is no argument later.', offer: 'Unbarmore makes a clean PDF receipt you can send on WhatsApp.' },
+  ],
+};
+export const tipFor = (lead: Pick<Lead, 'code' | 'search_query' | 'category'>) => pick(lead.code, 3, TIPS[questionKind(lead)]);
+
 export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 'verifiedWinClaim' | 'batchDeadlineClaim'> & { senderName?: string }): string {
   const name = displayName(lead.business_name);
   const area = cleanArea(lead.city_area);
@@ -70,19 +88,20 @@ export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 
   const claim = cfg.verifiedWinClaim ? stripUrls(fill(cfg.verifiedWinClaim, lead)) : '';
   const deadline = cfg.batchDeadlineClaim ? stripUrls(fill(cfg.batchDeadlineClaim, lead)) : '';
   if (step === 2) {
+    const t = tipFor(lead), hello2 = pick(lead.code, 4, ['Good morning', 'Hello'] as const);
     return paragraphs(
-      `Hey ${name}, quick follow-up. No pressure at all.`,
-      "We're currently onboarding 1,000 Nigerian business owners onto Unbarmore, a simple WhatsApp assistant. It helps you track daily sales, chase unpaid 'I'll get back to you' chats, and stop silent cash leaks, all through normal WhatsApp chat or voice notes.",
+      `${hello2} ${name}, ${cfg.senderName || 'Joy'} from Unbarmore again. No pressure.`,
+      `${t.tip} ${t.offer}`,
       claim,
-      `Want me to send the 2-minute setup link? You can test it free for ${TRIAL_DAYS} days.`,
+      `Reply YES and I will send the 2-minute link. It is free for ${TRIAL_DAYS} days.`,
       OPT_OUT_LINE,
     );
   }
   const hello = pick(lead.code, 2, ['Good morning', 'Hello'] as const);
   return paragraphs(
-    `${hello} ${name}! I know how busy running a business gets, so I won't clog your DM.`,
+    `${hello} ${name}! This is my last message, so I won't clog your DM.`,
     deadline,
-    `Should I cross ${name} off the list, or send you the quick WhatsApp test link?`,
+    `Would a free ${TRIAL_DAYS}-day test of Unbarmore be useful for ${name}? Reply YES and I will send the link.`,
     OPT_OUT_LINE,
   );
 }

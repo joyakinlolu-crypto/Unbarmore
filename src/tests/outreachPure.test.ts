@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { firstNgMobile, normaliseNgMobile } from '../outreach/phone.js';
 import { linkBaseFrom, loadOutreachConfig } from '../outreach/config.js';
-import { cleanArea, displayName, OPT_OUT_LINE, renderMessage, stripUrls, waMeUrl } from '../outreach/scripts.js';
+import { cleanArea, displayName, OPT_OUT_LINE, renderMessage, stripUrls, TIPS, waMeUrl } from '../outreach/scripts.js';
 import type { Lead } from '../outreach/types.js';
 
 describe('Nigerian mobile numbers', () => {
@@ -80,8 +80,8 @@ describe('the three messages', () => {
   it('BY DEFAULT there is no invented proof and no false deadline: no money figure, no "this week", no "closing"', () => {
     for (const step of [2, 3] as const) { const m = renderMessage(lead(), step, none); expect(m).not.toMatch(/₦\s?\d|recovered|used it this week|closing|before moving to paid/i); }
   });
-  it('step 2 offers the REAL free trial length, and step 3 the choice to be crossed off', () => {
-    expect(renderMessage(lead(), 2, none)).toMatch(/test it free for 14 days/); expect(renderMessage(lead(), 3, none)).toMatch(/Should I cross Ade Pharmacy off the list/);
+  it('step 2 offers the REAL free trial length with a one-word reply, and step 3 is a last message with one question', () => {
+    expect(renderMessage(lead(), 2, none)).toMatch(/Reply YES and I will send the 2-minute link\. It is free for 14 days/); expect(renderMessage(lead(), 3, none)).toMatch(/Would a free 14-day test of Unbarmore be useful for Ade Pharmacy\? Reply YES and I will send the link/);
   });
   it('the two claim settings are used ONLY when set, with the lead\'s own details filled in', () => {
     const cfg = { verifiedWinClaim: 'A {category} owner in {city_area} recovered ₦40,000 in her first week.', batchDeadlineClaim: 'Our free onboarding for {city_area} ends on 20 December.' };
@@ -135,5 +135,38 @@ describe('the three messages', () => {
   it('the tap-to-send link opens WhatsApp on the lead with the message already typed (and encoded)', () => {
     const u = new URL(waMeUrl(lead(), 2, none));
     expect(u.origin + u.pathname).toBe('https://wa.me/2348031234567'); expect(u.searchParams.get('text')).toBe(renderMessage(lead(), 2, none));
+  });
+});
+
+describe('the follow-ups: a tip for the kind of shop, then one word to reply', () => {
+  const retail = (code: string) => ({ ...lead(), code, search_query: 'pharmacies in Ibadan', category: 'Pharmacy' }) as Lead;
+  const orders = (code: string) => ({ ...lead(), code, search_query: 'fashion designers in Ibadan', category: 'Tailor' }) as Lead;
+  const codes = ['k7m2p9xa', 'abcdefgh', 'mnpqrstu', 'wxyz2345', 'cdefghjk', 'pqrstuvw', 'efghjkmn', 'qrstuvwx'];
+  it('step 2 is signed by Joy, gives ONE tip for that kind of shop and the one-line offer that matches it, then the YES line and the STOP line', () => {
+    const m = renderMessage(retail('k7m2p9xa'), 2, none);
+    expect(m).toMatch(/^(Good morning|Hello) Ade Pharmacy, Joy from Unbarmore again\. No pressure\./); expect(m).toContain('Reply YES and I will send the 2-minute link. It is free for 14 days.'); expect(m.endsWith(OPT_OUT_LINE)).toBe(true);
+    expect(renderMessage(retail('k7m2p9xa'), 2, { ...none, senderName: 'Tola' })).toContain('Tola from Unbarmore again');
+    const tips = new Set(codes.map((c) => TIPS.retail.findIndex((t) => renderMessage(retail(c), 2, none).includes(t.tip))));
+    expect([...tips].sort()).toEqual([0, 1, 2]);                                                   // all three tips are used, spread across leads
+    for (const c of codes) { const t = TIPS.retail.find((x) => renderMessage(retail(c), 2, none).includes(x.tip))!; expect(renderMessage(retail(c), 2, none)).toContain(`${t.tip} ${t.offer}`); }
+  });
+  it('shops that work on orders get the balance, price-asked and receipt tips, never the transfer-alert ones; the same lead always gets the same tip', () => {
+    for (const c of codes) {
+      const m = renderMessage(orders(c), 2, none);
+      expect(TIPS.orders.some((t) => m.includes(t.tip)), c).toBe(true); expect(TIPS.retail.some((t) => m.includes(t.tip)), c).toBe(false);
+      expect(renderMessage(orders(c), 2, none)).toBe(m);
+    }
+  });
+  it('every offer says only what Unbarmore does today, and the follow-ups carry no old claims, link, emoji, money figure or deadline', () => {
+    for (const t of [...TIPS.retail, ...TIPS.orders]) { expect(t.offer).toMatch(/^Unbarmore (can also check|warns you|keeps that list|makes the receipt|reminds you|makes a clean PDF)/); expect(t.tip + t.offer).not.toMatch(/guarantee|never again|100%|stops? (all )?fraud|\d{2,} (owners|businesses|shops)/i); }
+    for (const c of codes) for (const step of [2, 3] as const) for (const l of [retail(c), orders(c)]) {
+      const m = renderMessage(l, step, none);
+      expect(m).not.toMatch(/onboarding 1,000|silent cash leaks|cross .* off the list|https?:|www\.|₦/i); expect(m).not.toMatch(/[^\x09\x0A\x20-\x7E]/); expect(m).toContain(OPT_OUT_LINE);
+    }
+  });
+  it('step 3 is a short last message with one question and one word to reply, and it can be signed off with a deadline only when one is set', () => {
+    const m = renderMessage(retail('k7m2p9xa'), 3, none);
+    expect(m).toMatch(/This is my last message, so I won't clog your DM\./); expect(m).toContain('Would a free 14-day test of Unbarmore be useful for Ade Pharmacy? Reply YES and I will send the link.'); expect(m.length).toBeLessThan(260);
+    expect((m.match(/\?/g) ?? []).length).toBe(1);
   });
 });

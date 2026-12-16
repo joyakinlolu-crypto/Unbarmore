@@ -529,3 +529,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Three-pains question (feat/outreach-three-pains)
 - First message signed by Joy, intro kept, 3 options by shop kind (daily troubles vs order-based troubles). New first wins `alert`, `prices`, `asked`; replies by number depend on the question the shop was sent (old leads keep profit/debts, changeover `OUTREACH_QUESTION_FROM`). `segments.ts` holds the shop-kind grouping shared with FIT. No migration. Includes the "1 and 2" wording from fix/reply-both-wording.
+
+### Follow-ups: a tip, then one word (feat/outreach-steps-2-3)
+- Step 2 gives one useful tip for the shop's kind and what Unbarmore does about it, with a YES reply; step 3 is a short last message with one question. The "onboarding 1,000 owners" and "silent cash leaks" wording is removed. No migration. Rollback: revert the merge commit.

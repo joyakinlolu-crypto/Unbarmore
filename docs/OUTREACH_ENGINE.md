@@ -106,3 +106,8 @@ A first message tagged `#outreach` (every setup link we hand out) skips the long
 ## A fair share from every search
 Today's new leads take turns between searches (oldest first within each), instead of strictly oldest-first. Without this, one big search used every drop for days before a newer search got a message, so kinds of shop could not be compared. With one search (or none recorded) it is plain oldest-first, as before.
 
+## The follow-ups (day 3 and day 6)
+- **Step 2 (day 3):** "Good morning {name}, Joy from Unbarmore again. No pressure." then ONE tip for the kind of shop (the same three troubles the first message asked about: for shops that sell all day, confirming transfer credit in the bank app, comparing new cost with old before selling, writing the day a customer promises to pay; for order-based shops, a dated balance on the receipt, noting who asked your price and when to check back, a receipt even for small jobs) and one line on what Unbarmore does about it, then "Reply YES and I will send the 2-minute link. It is free for 14 days." and the STOP line. The tip is chosen by the lead's code, so a lead always gets the same one and the three are spread across leads. Tips and offers live in `TIPS` in `outreach/scripts.ts`.
+- **Step 3 (day 6):** "This is my last message, so I won't clog your DM." then one question: would a free 14-day test be useful? Reply YES and I will send the link. And the STOP line.
+- A YES to either is `REPLY <shop> yes` (the setup link with their code); a NO is `REPLY <shop> no`.
+- The old "we're currently onboarding 1,000 Nigerian business owners" line is gone: it was a goal, not a fact.
