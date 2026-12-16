@@ -532,3 +532,6 @@ Rollback: revert the merge commit; for 037, `DROP TABLE IF EXISTS limit_hits;`.
 
 ### Follow-ups: a tip, then one word (feat/outreach-steps-2-3)
 - Step 2 gives one useful tip for the shop's kind and what Unbarmore does about it, with a YES reply; step 3 is a short last message with one question. The "onboarding 1,000 owners" and "silent cash leaks" wording is removed. No migration. Rollback: revert the merge commit.
+
+### REPLY none (feat/outreach-reply-none)
+- `REPLY n none` for "none of those troubles": asks what really takes their time or money, honest about whether Unbarmore can help, replied not opted out. Acenook gets the warm goodbye. No migration.

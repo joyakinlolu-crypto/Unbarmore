@@ -564,3 +564,25 @@ describe('three pains, asked for the kind of shop it is, answered for the questi
     for (const h of ['alert', 'prices', 'asked'] as const) expect(firstWinLines(h, null, null).join('\n'), h).not.toMatch(/guarantee|never again|100%/i);
   });
 });
+
+describe('"none of those": not lost, so the answer is a question, not a goodbye', () => {
+  const lead = { code: 'k7m2p9xa', business_name: 'La Maison Noah', phone_e164: '2348031234567' } as Lead;
+  it('REPLY none (also neither, nothing) is understood by number or by name', () => {
+    for (const w of ['none', 'neither', 'nothing']) expect(parseOperatorCommand(`REPLY 3 ${w}`), w).toEqual({ t: 'reply', target: '3', key: 'none' });
+    expect(parseOperatorCommand('La Maison Noah reply none')).toEqual({ t: 'reply', target: 'n:la maison noah', key: 'none' });
+  });
+  it('asks what really takes their time or money, promises an HONEST answer about whether Unbarmore can help, and does not pitch, link, price, or close the door', () => {
+    const t = replyText('none', lead, '2348000000000');
+    expect(t).toContain('Thank you La Maison Noah! Good to hear.'); expect(t).toContain('what is the one thing in your business that takes the most time or money every week'); expect(t).toContain('tell you honestly whether Unbarmore can help');
+    expect(t.match(/\?/g)).toHaveLength(1);                                                 // ONE question, one clear thing to answer
+    expect(t).not.toMatch(/https?:|wa\.me|N\d|free for|14 days|STOP|never message|will not message|goodbye|last message/i); expect(t).not.toMatch(/[^\x09\x0A\x20-\x7E]/);
+    expect(acenookReply('none', lead)).toContain('Glad to hear it');
+  });
+  it('marks them replied but keeps them alive: NOT opted out, so a later answer or a manual follow-up still works', async () => {
+    await seed(1); await buildDrop(repo, CFG(), NOW);
+    const out = await run('REPLY 1 none');
+    expect(out).toContain('what is the one thing in your business'); expect(out).toContain(`/o/${leads()[0]!.code}/none`);
+    expect(leads()[0]).toMatchObject({ status: 'replied' }); expect(leads()[0]!.status).not.toBe('opted_out');
+    const hop = await tapRoute(`/o/${leads()[0]!.code}/none`); expect(hop.statusCode).toBe(302);
+  });
+});
