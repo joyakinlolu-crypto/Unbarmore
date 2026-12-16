@@ -9,7 +9,7 @@ import type { Lead } from './types.js';
  * Everything said here is true today; nothing invents a customer story, a result or a deadline. Pure.
  */
 export type Content = 'profit' | 'debts' | 'alert' | 'prices' | 'balance' | 'asked' | 'receipt';
-export type ReplyKey = '1' | '2' | '3' | Content | 'both' | 'customers' | 'fine' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge';
+export type ReplyKey = '1' | '2' | '3' | Content | 'both' | 'customers' | 'none' | 'fine' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge';
 
 /**
  * Which first question a lead was sent decides what "1", "2" and "3" mean. Leads messaged BEFORE the three-pains question (profit / customers who owe) keep their old
@@ -33,6 +33,7 @@ const ALIASES: Record<string, ReplyKey> = {
   alert: 'alert', alerts: 'alert', fake: 'alert', prices: 'prices', inflation: 'prices', balance: 'balance', asked: 'asked', inquiry: 'asked', receipt: 'receipt', invoice: 'receipt',
   both: 'both', all: 'both', '12': 'both',
   fine: 'fine', notnow: 'fine', cool: 'fine', okay: 'fine',
+  none: 'none', neither: 'none', nothing: 'none',
   customers: 'customers', customer: 'customers', new: 'customers', quiet: 'customers', winback: 'customers',
   yes: 'yes', y: 'yes', link: 'yes', setup: 'yes',
   who: 'who',
@@ -47,6 +48,7 @@ export const REPLY_MENU = [
   'REPLY 3 1 · REPLY 3 2 · REPLY 3 3: the number they chose (I use the question THIS shop was sent: for shops that sell all day it is 1 fake transfer alert, 2 prices rising, 3 customers who owe; for shops that work on orders it is 1 unpaid balances, 2 price asked and never came back, 3 no proper receipt)',
   'REPLY 3 alert · prices · debts · balance · asked · receipt · profit: pick the answer by name instead of by number',
   'REPLY 3 both: they answered "1 and 2"',
+  'REPLY 3 none: they said NONE of the three troubles (not lost: I ask what really takes their time or money, and answer honestly whether Unbarmore can help)',
   'REPLY 3 fine: they said all is well or not now (a warm goodbye with a free-receipt offer, no check-in, NOT opted out)',
   'REPLY 3 customers: they answered the OLD question ("getting new customers"), or want better or returning customers',
   'REPLY 3 yes: they want the setup link',
@@ -89,6 +91,7 @@ export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): 
     case 'asked': return `Thank you ${name}! It is hard to remember who asked. Try this: tell Unbarmore who asked, like "Chinedu asked for 3 bags of rice, I told him 30k each". It reminds you to follow up two days later, then again. ${tryIt('asked')}`;
     case 'receipt': return `Thank you ${name}! Try this: tell Unbarmore a sale with the customer's name, like "Sold gown 40k to Ada", then tap Customer Receipt. It makes a clean PDF receipt you can send to Ada on WhatsApp. ${tryIt('receipt')}`;
     case 'both': return `Thank you ${name}! Those two usually go together. To see it with your own numbers, send Unbarmore a sale, an expense and someone who owes you, like "sold 2 bags 30k, bought fuel 4k, Ngozi owes me 15k". It shows what you made and writes the reminder for Ngozi, ready to forward. ${tryIt('both')}`;
+    case 'none': return `Thank you ${name}! Good to hear. Out of curiosity, what is the one thing in your business that takes the most time or money every week? Tell me, and I will tell you honestly whether Unbarmore can help. If it cannot, no problem at all.`;
     case 'fine': { const link = setupLinkFor(lead, botNumber, 'fine'); return `Glad to hear it, ${name}! If you ever want a clean, professional receipt or invoice to send a customer, Unbarmore makes it for you, free: just tell Unbarmore the sale${link ? ` here: ${link}` : ''}. No pressure, and have a great week.`; }
     case 'customers': return `Thank you ${name}! Better customers start with looking after the ones you already have. Try this: tell Unbarmore a few customers who stopped buying, like "add my customers: Femi 08031234567, Kalu 08051234567". It writes the message to bring each one back, ready for you to send. ${tryIt('customers')}`;
     case 'debts': return `Thank you ${name}! Chasing money is stressful, and it is awkward to keep asking. Try this: tell Unbarmore who owes you, like "Ngozi owes me 15k for the lace". It keeps the list and writes a polite reminder you can forward. ${tryIt('debts')}`;
