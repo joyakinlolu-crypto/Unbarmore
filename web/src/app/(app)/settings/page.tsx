@@ -1,3 +1,4 @@
+import { isPaidTier } from '@/lib/tiers';
 import PaidFeaturesCard from '@/components/PaidFeaturesCard';
 import PaidLock from '@/components/PaidLock';
 import { Gift, Share2 } from 'lucide-react';
@@ -15,7 +16,7 @@ import ProfileForm from './ProfileForm';
 export const metadata = { title: 'Settings' };
 export const dynamic = 'force-dynamic';
 
-const PLAN_NAME = { trial: 'Free trial', free_limited: 'Free plan', starter_5k: 'Starter', growth_15k: 'Growth' } as const;
+const PLAN_NAME = { trial: 'Free trial', free_limited: 'Free plan', lite: 'Lite', starter_5k: 'Starter', growth_15k: 'Growth' } as const;
 
 export default async function Settings() {
   const { business: b } = await requireSession();
@@ -28,7 +29,7 @@ export default async function Settings() {
   const wallet = rs ? rs.available : Number(b.referral_wallet_ngn);
   const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Lagos' });
   const ws = walletState(wallet, !!pend);
-  const paid = b.subscription_tier === 'starter_5k' || b.subscription_tier === 'growth_15k';
+  const paid = isPaidTier(b.subscription_tier);
   const share = waLink(bot, `Hi Unbarmore ${b.referral_code}`);
   const shareMsg = `I use Unbarmore to make sales videos, track my profit and flag suspicious transfer screenshots — all on WhatsApp. When you join, say you were referred by ${b.name} (or use my code ${b.referral_code}): ${share}`;
   const expires = new Date(paid ? b.subscription_expires_at : b.trial_ends_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });

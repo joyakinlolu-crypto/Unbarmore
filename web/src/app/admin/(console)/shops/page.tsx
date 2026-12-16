@@ -4,7 +4,7 @@ import { STATUS_ICON, STATUS_LABEL, type ShopStatus } from '@/lib/adminMetrics';
 import { ngn } from '@/lib/format';
 
 export const metadata = { title: 'Shops' };
-const TIER: Record<string, string> = { trial: 'Trial', free_limited: 'Free', starter_5k: 'Starter', growth_15k: 'Growth' };
+const TIER: Record<string, string> = { trial: 'Trial', free_limited: 'Free', lite: 'Lite', starter_5k: 'Starter', growth_15k: 'Growth' };
 const ago = (iso: string | null) => { if (!iso) return 'never'; const h = Math.floor((Date.now() - new Date(iso).getTime()) / 3_600_000); return h < 1 ? 'just now' : h < 24 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`; };
 
 export default async function Shops({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {

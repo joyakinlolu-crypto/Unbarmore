@@ -1,3 +1,4 @@
+import { isPaidTierId } from '../config/plans.js';
 import { claimOutbound, db, setSession, type Actor, type Business } from '../db/supabase.js';
 import { messageAdmin } from '../lib/alerts.js';
 import {
@@ -26,7 +27,7 @@ export async function claimFeedbackQuestion(biz: Business, now = Date.now()): Pr
     const age = ageDays(biz, now);
     if (age < 7) return null;
     const { count } = await db.from('transactions').select('id', { count: 'exact', head: true }).eq('business_id', biz.id).eq('status', 'confirmed');
-    const paid = biz.subscription_tier === 'starter_5k' || biz.subscription_tier === 'growth_15k';
+    const paid = isPaidTierId(biz.subscription_tier);
     const ask = nextAsk({ ageDays: age, paid, confirmedEntries: count ?? 0 });
     if (!ask) return null;
     if (!(await claimOutbound(biz.id, `feedback_${ask}`, 'v1'))) return null;

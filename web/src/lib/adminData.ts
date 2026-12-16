@@ -1,3 +1,4 @@
+import { isPaidTier } from './tiers';
 import 'server-only';
 import { db } from './supabase';
 import { watDate } from './format';
@@ -76,7 +77,7 @@ export async function loadOverview(): Promise<Overview> {
   const byTier: Record<string, number> = {};
   const statusCounts: Record<ShopStatus, number> = { habit: 0, trying: 0, stalled: 0, never_started: 0, new: 0 };
   shops.forEach((s) => { byTier[s.tier] = (byTier[s.tier] ?? 0) + 1; statusCounts[s.status] += 1; });
-  const paid = shops.filter((s) => (s.tier === 'starter_5k' || s.tier === 'growth_15k') && new Date(s.expiresAt).getTime() > Date.now());
+  const paid = shops.filter((s) => isPaidTier(s.tier) && new Date(s.expiresAt).getTime() > Date.now());
   return {
     shops, byTier, statusCounts,
     signups7: shops.filter((s) => s.createdAt >= since7).length, signups30: shops.filter((s) => s.createdAt >= since30).length,

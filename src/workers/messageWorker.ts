@@ -1,3 +1,4 @@
+import { isPaidTierId, PLAN_NAME, PLAN_RANK } from '../config/plans.js';
 import { boostMenu, startBoostPurchase } from '../flows/boost.js';
 import type { BoostPackId } from '../config/plans.js';
 import { extractSource } from '../lib/source.js';
@@ -967,8 +968,8 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'web-plan', match: (c) => c.t.match(/#[a-z0-9]+(?:-[a-z0-9]+)*-(starter|growth)\b/i), capability: 'view_subscription', run: async (c, m) => {
     const tier = m[1]!.toLowerCase() === 'growth' ? 'growth_15k' as const : 'starter_5k' as const;
     const b = c.actor.business, name = tier === 'growth_15k' ? 'Growth' : 'Starter';
-    const rank = (t: string) => (t === 'growth_15k' ? 2 : t === 'starter_5k' ? 1 : 0);
-    if (rank(b.subscription_tier) >= rank(tier)) return reply(c.actor.phone).text(`✅ You are already on *${b.subscription_tier === 'growth_15k' ? 'Growth' : 'Starter'}*.`, '', ...planCard(b));
+    const rank = (t: string) => PLAN_RANK[t] ?? 0;
+    if (rank(b.subscription_tier) >= rank(tier)) return reply(c.actor.phone).text(`✅ You are already on *${isPaidTierId(b.subscription_tier) ? PLAN_NAME[b.subscription_tier] : 'Starter'}*.`, '', ...planCard(b));
     const founding = tier === 'growth_15k' ? foundingPrice(b) : null;
     const monthly = founding ?? PRICES_NGN[tier].monthly, yearly = PRICES_NGN[tier].annual;
     return reply(c.actor.phone)
@@ -1139,7 +1140,7 @@ function plansMenu(actor: Actor): Reply {
   ];
   return reply(actor.phone)
     .text(
-      ...(paid ? [`✅ You are on *${b.subscription_tier === 'growth_15k' ? 'Growth' : 'Starter'} · ${b.billing_cycle === 'annual' ? 'Yearly' : 'Monthly'}*. Send *MY PLAN* for the details.`, ''] : []),
+      ...(paid ? [`✅ You are on *${isPaidTierId(b.subscription_tier) ? PLAN_NAME[b.subscription_tier] : 'Starter'} · ${b.billing_cycle === 'annual' ? 'Yearly' : 'Monthly'}*. Send *MY PLAN* for the details.`, ''] : []),
       '*Unbarmore plans*',
       '',
       ...(staffFirst ? ['👥 You told me you have staff: *Growth* reports every sale they record to you.', ''] : []),

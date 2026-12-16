@@ -16,7 +16,8 @@ export function shopStatus(s: { ageDays: number; hasEntries: boolean; activeDays
 export const STATUS_LABEL: Record<ShopStatus, string> = { habit: 'Habit', trying: 'Trying', stalled: 'Went quiet', never_started: 'Never started', new: 'New today' };
 export const STATUS_ICON: Record<ShopStatus, string> = { habit: '🟢', trying: '🟡', stalled: '🟠', never_started: '🔴', new: '⚪' };
 
-const PRICE = { starter_5k: { monthly: 5000, annual: 50000 / 12 }, growth_15k: { monthly: 15000, annual: 150000 / 12 } } as const;
+import { isPaidTier } from './tiers';
+const PRICE = { lite: { monthly: 5000, annual: 50000 / 12 }, starter_5k: { monthly: 5000, annual: 50000 / 12 }, growth_15k: { monthly: 15000, annual: 150000 / 12 } } as const;
 /** Monthly recurring revenue from shops whose paid plan is currently active. */
 export function mrrNgn(shops: { tier: string; cycle: string; expiresAt: string }[], now = Date.now()): number {
   return Math.round(shops.reduce((a, s) => {
@@ -63,7 +64,7 @@ export function attention(shops: AttentionInput[], now = Date.now()): Attention 
   const days = (iso: string) => Math.ceil((new Date(iso).getTime() - now) / 86_400_000);
   return {
     trialsEnding: shops.filter((s) => s.tier === 'trial' && days(s.trialEndsAt) >= 0 && days(s.trialEndsAt) <= 3).sort((a, b) => days(a.trialEndsAt) - days(b.trialEndsAt)),
-    paidExpiring: shops.filter((s) => (s.tier === 'starter_5k' || s.tier === 'growth_15k') && days(s.expiresAt) >= 0 && days(s.expiresAt) <= 3).sort((a, b) => days(a.expiresAt) - days(b.expiresAt)),
+    paidExpiring: shops.filter((s) => isPaidTier(s.tier) && days(s.expiresAt) >= 0 && days(s.expiresAt) <= 3).sort((a, b) => days(a.expiresAt) - days(b.expiresAt)),
     neverStarted: shops.filter((s) => s.status === 'never_started'),
     wentQuiet: shops.filter((s) => s.status === 'stalled'),
   };
@@ -71,7 +72,7 @@ export function attention(shops: AttentionInput[], now = Date.now()): Attention 
 
 // ───────────── What an admin may change, with hard limits ─────────────
 export const GRANT_MAX = 50, TRIAL_EXTEND_MAX = 30, COMP_MAX_DAYS = 90;
-export const COMP_TIERS = ['starter_5k', 'growth_15k'] as const;
+export const COMP_TIERS = ['lite', 'starter_5k', 'growth_15k'] as const;
 
 /** Parse and bound a whole number from a form field. null = invalid. */
 export const boundedInt = (v: unknown, min: number, max: number): number | null => {

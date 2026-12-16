@@ -1,3 +1,4 @@
+import { isPaidTierId } from '../config/plans.js';
 import { env } from '../config/env.js';
 import { PRICES_NGN } from '../config/plans.js';
 import { foundingPrice } from '../lib/pricing.js';
@@ -39,7 +40,7 @@ export async function adminStatsReply(to: string): Promise<Reply> {
   const bs = (bizAll.data ?? []) as { subscription_tier: string; billing_cycle: string; created_at: string; referral_wallet_ngn: string; founding_price_ngn?: number | null; founding_until?: string | null }[];
   const tier = (t: string) => bs.filter((b) => b.subscription_tier === t).length;
   const mrr = bs.reduce((a, b) => {
-    const p = b.subscription_tier === 'starter_5k' ? PRICES_NGN.starter_5k : b.subscription_tier === 'growth_15k' ? PRICES_NGN.growth_15k : null;
+    const p = isPaidTierId(b.subscription_tier) ? PRICES_NGN[b.subscription_tier as keyof typeof PRICES_NGN] : null;
     const lock = b.subscription_tier === 'growth_15k' && b.billing_cycle !== 'annual' ? foundingPrice(b) : null;
     return a + (lock ?? (p ? (b.billing_cycle === 'annual' ? p.annual / 12 : p.monthly) : 0));
   }, 0);
@@ -49,7 +50,7 @@ export async function adminStatsReply(to: string): Promise<Reply> {
   return reply(to).text(
     '📊 *Unbarmore — live stats*',
     `🏪 Businesses: *${bs.length}*  (new today ${bs.filter((b) => b.created_at >= day).length}, new 7d ${bs.filter((b) => b.created_at >= new Date(Date.now() - 7 * 864e5).toISOString()).length})`,
-    `   trial ${tier('trial')} · free ${tier('free_limited')} · starter ${tier('starter_5k')} · growth ${tier('growth_15k')}`,
+    `   trial ${tier('trial')} · free ${tier('free_limited')} · lite ${tier('lite')} · starter ${tier('starter_5k')} · growth ${tier('growth_15k')}`,
     `💳 Est. MRR: *${ngn(mrr)}*`,
     `💬 Active in last 24h: *${active}*`,
     `🧾 Entries today: *${t.length}*  · sales logged ${ngn(salesToday)}`,

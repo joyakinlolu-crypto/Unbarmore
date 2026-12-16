@@ -1,3 +1,4 @@
+import { isPaidTierId, PLAN_NAME } from '../config/plans.js';
 import { grantBoost } from './boost.js';
 import { cleanupStorage, RETENTION_DAYS } from '../jobs/storageCleanup.js';
 import { videoSpeedReply } from './videoSpeed.js';
@@ -63,10 +64,10 @@ export async function adminAlertCommand(phone: string, text: string): Promise<Re
   if (gp) {
     const { data: biz } = await db.from('businesses').select('id, name, subscription_tier').eq('owner_phone', gp.phone).maybeSingle();
     if (!biz) return reply(phone).text(`No shop found for that number. They must say Hi to the bot first, then run this.`);
-    if (biz.subscription_tier === 'starter_5k' || biz.subscription_tier === 'growth_15k') return reply(phone).text(`${biz.name} is already on ${biz.subscription_tier}. I did not change it.`);
+    if (isPaidTierId(biz.subscription_tier)) return reply(phone).text(`${biz.name} is already on ${biz.subscription_tier}. I did not change it.`);
     const { error } = await db.from('businesses').update({ subscription_tier: gp.tier, subscription_expires_at: trialExpiry(gp.days) }).eq('id', biz.id);
     if (error) return reply(phone).text(`Could not start the trial: ${String(error.message).slice(0, 120)}`);
-    const label = gp.tier === 'growth_15k' ? 'Growth' : 'Starter';
+    const label = PLAN_NAME[gp.tier];
     if (await isInServiceWindow(gp.phone)) await reply(gp.phone).text(`🎉 You now have *${label}* free for ${gp.days} days. Try it properly: tell me every sale and payment, add your staff (*ADD STAFF 0803… Name*), and send *BALANCE <customer name>* to get a statement for any customer.`).send().catch(() => undefined);
     return reply(phone).text(`✅ *${biz.name}* is on ${label} for ${gp.days} days, then drops back to the free plan on its own (nothing is deleted). Run *SCORECARD* after a week to see what they used.`);
   }

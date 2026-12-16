@@ -1,13 +1,14 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
-import { BOOST_PACKS, PRICES_NGN, REFERRAL, packFor, type BoostPackId } from '../config/plans.js';
+import { BOOST_PACKS, PRICES_NGN, REFERRAL, packFor, type BoostPackId, type PaidTierId } from '../config/plans.js';
+import { liteEnabled } from '../config/lite.js';
 import { foundingPrice } from '../lib/pricing.js';
 import { addBoostDays, addVideoCredits, db, getBusiness, type Business } from '../db/supabase.js';
 import { parseReversalEvent, isReversalEvent } from '../lib/referralHold.js';
 import { applyReversal } from './referralHold.js';
 
 const API = 'https://api.paystack.co';
-type PaidTier = 'starter_5k' | 'growth_15k';
+type PaidTier = PaidTierId;
 type Interval = 'monthly' | 'annual';
 
 /** A value counts as "real" only if it is set and not an obvious placeholder (so a half-filled .env can't pretend payments work). */
@@ -28,6 +29,7 @@ export function verifyPaystackSignature(rawBody: Buffer, header: string | undefi
 }
 
 const PLAN_CODES: Record<PaidTier, Record<Interval, string>> = {
+  lite: { monthly: env.PAYSTACK_PLAN_LITE_MONTHLY ?? '', annual: env.PAYSTACK_PLAN_LITE_ANNUAL ?? '' },
   starter_5k: { monthly: env.PAYSTACK_PLAN_STARTER_MONTHLY ?? '', annual: env.PAYSTACK_PLAN_STARTER_ANNUAL ?? '' },
   growth_15k: { monthly: env.PAYSTACK_PLAN_GROWTH_MONTHLY ?? '', annual: env.PAYSTACK_PLAN_GROWTH_ANNUAL ?? '' },
 };
@@ -64,6 +66,7 @@ const syntheticEmail = (b: Business) => `${b.owner_phone}@wa.unbarmore.com`;
  * - Wallet credit → single charge for (price − wallet); renewals stay manual until wallet is used up.
  */
 export async function createCheckoutLink(b: Business, tier: PaidTier, interval: Interval): Promise<{ url: string; amountNgn: number; walletApplied: number }> {
+  if (tier === 'lite' && !liteEnabled()) throw new PaymentsNotLiveError();      // Lite is not offered yet: no new Lite subscription can start (a payment already made is still honoured by the webhook)
   // A founding shop pays its locked Growth price. With its own Paystack plan it auto-renews; without one it pays by single charge.
   const founding = tier === 'growth_15k' && interval === 'monthly' ? foundingPrice(b) : null;
   const planCode = founding ? env.PAYSTACK_PLAN_GROWTH_FOUNDING : PLAN_CODES[tier][interval];

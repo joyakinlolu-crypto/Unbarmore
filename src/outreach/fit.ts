@@ -1,3 +1,4 @@
+import { isPaidTierId } from '../config/plans.js';
 import { db } from '../db/supabase.js';
 
 /**
@@ -60,7 +61,7 @@ export async function readFit(): Promise<{ lines: FitLine[]; total: number }> {
     const { data: tx } = await db.from('transactions').select('business_id, created_at').in('business_id', ids).eq('status', 'confirmed').limit(100000);
     txs.push(...((tx ?? []) as FitTx[]));
   }
-  const rows: FitRow[] = shops.map((b) => { const l = lead.get(b.id); return { id: b.id, created_at: b.created_at, group: fitGroup(b.about_business, l?.search_query, l?.category), paid: ['starter_5k', 'growth_15k'].includes(b.subscription_tier) }; });
+  const rows: FitRow[] = shops.map((b) => { const l = lead.get(b.id); return { id: b.id, created_at: b.created_at, group: fitGroup(b.about_business, l?.search_query, l?.category), paid: isPaidTierId(b.subscription_tier) }; });
   return { lines: summariseFit(fitShops(rows, txs)), total: rows.length };
 }
 

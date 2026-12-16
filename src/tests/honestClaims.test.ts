@@ -108,7 +108,7 @@ describe('welcome message: the outcome comes before the features', () => {
 
 describe('plans: prices, entitlements and the Starter/Growth video difference are described as they really are', () => {
   it('prices, trial and allowances are unchanged', () => {
-    expect(PRICES_NGN).toEqual({ starter_5k: { monthly: 10_000, annual: 100_000 }, growth_15k: { monthly: 25_000, annual: 250_000 } });
+    expect(PRICES_NGN).toEqual({ lite: { monthly: 5_000, annual: 50_000 }, starter_5k: { monthly: 10_000, annual: 100_000 }, growth_15k: { monthly: 25_000, annual: 250_000 } });
     expect(TRIAL_DAYS).toBe(14);
     expect(PLANS.starter_5k.videos_used_this_month).toBe(8); expect(PLANS.growth_15k.videos_used_this_month).toBe(30);
     expect(PLANS.free_limited.tx_logged_this_month).toBe(60); expect(PLANS.free_limited.videos_used_this_month).toBe(1);

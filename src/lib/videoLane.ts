@@ -1,3 +1,4 @@
+import { isPaidTierId } from '../config/plans.js';
 import { Redis } from 'ioredis';
 import type { Queue } from 'bullmq';
 import { env } from '../config/env.js';
@@ -10,7 +11,7 @@ import { env } from '../config/env.js';
 export const LANE = { paidRedo: 1, paid: 2, freeRedo: 9, free: 10 } as const;
 
 export function videoPriority(o: { tier: string; creditFunded?: boolean; redo?: boolean }): number {
-  const paid = o.tier === 'starter_5k' || o.tier === 'growth_15k' || o.creditFunded === true;
+  const paid = isPaidTierId(o.tier) || o.creditFunded === true;
   return paid ? (o.redo ? LANE.paidRedo : LANE.paid) : (o.redo ? LANE.freeRedo : LANE.free);
 }
 

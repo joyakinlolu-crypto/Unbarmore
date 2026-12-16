@@ -72,7 +72,7 @@ describe('who gets it: Starter and Growth only', () => {
     expect(brandFor({ subscription_tier: 'growth_15k', brand_color: 'gold' })?.key).toBe('gold');
   });
   it('plan prices and every other entitlement are unchanged', () => {
-    expect(PRICES_NGN).toEqual({ starter_5k: { monthly: 10_000, annual: 100_000 }, growth_15k: { monthly: 25_000, annual: 250_000 } });
+    expect(PRICES_NGN).toEqual({ lite: { monthly: 5_000, annual: 50_000 }, starter_5k: { monthly: 10_000, annual: 100_000 }, growth_15k: { monthly: 25_000, annual: 250_000 } });
     expect(PLANS.trial.themes).toBe(true);                                  // video scene themes stay on during the trial (agreed)
     expect(PLANS.trial.videos_used_this_month).toBe(2); expect(PLANS.starter_5k.videos_used_this_month).toBe(8); expect(PLANS.growth_15k.maxStaff).toBe(10);
   });

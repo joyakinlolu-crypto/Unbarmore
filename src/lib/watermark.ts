@@ -1,3 +1,4 @@
+import { isPaidTierId } from '../config/plans.js';
 import { PLANS, type Tier } from '../config/plans.js';
 
 export type Watermark = 'full' | 'subtle' | 'none';
@@ -11,7 +12,7 @@ export type Watermark = 'full' | 'subtle' | 'none';
  */
 export function videoWatermark(row: { credit_funded?: unknown; include_watermark?: unknown }, tier: Tier): Watermark {
   if (row.credit_funded === true) return 'none';
-  if (tier === 'starter_5k' || tier === 'growth_15k') return 'none';
+  if (isPaidTierId(tier)) return 'none';
   if (!row.include_watermark) return 'none';
   const w = PLANS[tier].watermark;
   return w === 'none' ? 'subtle' : w;
