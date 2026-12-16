@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
 import { ngn, waLink } from '@/lib/format';
-import { firstMessage, SITE_PRICES as P } from '@/lib/pricing';
+import { firstMessage, LITE_FEATURES, LITE_NOT_INCLUDED, liteOnSale, SITE_PRICES as P } from '@/lib/pricing';
 import { botNumber } from '@/lib/whatsapp';
 
 export const metadata: Metadata = {
@@ -46,7 +46,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const { ref, src } = await searchParams;
   // ?src=flyer (or video, radio...) tags the visitor's first message so the WEEKLY report shows which channel brought them.
   const go = waLink(botNumber(), firstMessage(ref, src ?? 'web'));
-  const goPlan = (plan: 'starter' | 'growth') => waLink(botNumber(), firstMessage(ref, `${src ?? 'web'}-${plan}`));
+  const goPlan = (plan: 'lite' | 'starter' | 'growth') => waLink(botNumber(), firstMessage(ref, `${src ?? 'web'}-${plan}`));
   const myPlans = waLink(botNumber(), 'PLANS');
   const buyVideos = waLink(botNumber(), 'BUY VIDEOS');
   const goTest = waLink(botNumber(), firstMessage(ref, `${src ?? 'web'}-test`));
@@ -199,9 +199,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
       <section id="pricing" className="py-10">
         <h2 className="text-2xl font-extrabold">Simple prices</h2>
         <p className="mt-1 text-slate-600">Start free. Pay only when it is making you money.</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className={`mt-4 grid gap-3 ${liteOnSale() ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+          {liteOnSale() && (
+            <div className="rounded-3xl border border-slate-200 p-5">
+              <b className="text-lg">🌱 Lite</b>
+              <p className="mt-1 text-3xl font-extrabold">{ngn(P.lite.monthly)}<span className="text-base font-medium text-slate-500">/month</span></p>
+              <p className="text-sm text-slate-500">or {ngn(P.lite.annual)}/year (2 months free)</p>
+              <ul className="mt-3 space-y-1 text-sm">{LITE_FEATURES.map((f) => <li key={f.title}>✅ {f.title}</li>)}<li>✅ Voice notes in your language</li></ul>
+              <p className="mt-2 text-xs text-slate-500">{LITE_NOT_INCLUDED}</p>
+              <a href={goPlan('lite')} className="mt-4 block rounded-xl border border-accent py-3 text-center font-bold text-accent">Start free, then choose Lite</a>
+            </div>
+          )}
           <div className="rounded-3xl border-2 border-accent p-5">
-            <b className="text-lg">⭐ Starter</b>
+            <b className="text-lg">⭐ Starter</b>{liteOnSale() && <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-white">Recommended</span>}
             <p className="mt-1 text-3xl font-extrabold">{ngn(P.starter.monthly)}<span className="text-base font-medium text-slate-500">/month</span></p>
             <p className="text-sm text-slate-500">or {ngn(P.starter.annual)}/year (2 months free)</p>
             <ul className="mt-3 space-y-1 text-sm"><li>✅ Unlimited sales and expense logging</li><li>✅ Voice notes in your language</li><li>✅ {P.starter.videos} sales videos a month, no watermark</li><li>✅ Debt reminders, receipts, flyers, Sunday report</li><li>✅ Your own brand colour on receipts, invoices and flyers</li></ul>

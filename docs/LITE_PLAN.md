@@ -27,3 +27,14 @@ Starter (₦10,000, "Recommended") and Growth (₦25,000) are unchanged. The int
 2. In the Paystack dashboard create two plans: Lite monthly ₦5,000 and Lite yearly ₦50,000. Put their codes in Railway as `PAYSTACK_PLAN_LITE_MONTHLY` and `PAYSTACK_PLAN_LITE_ANNUAL`.
 3. Set `LITE_ENABLED` = `true`.
 Rollback: empty `LITE_ENABLED`. Shops already on Lite keep it until it lapses.
+
+## Switching Lite ON (in this order) and OFF
+
+1. Run migration 045 in Supabase (done before step 1 merged).
+2. In Paystack create two plans: Lite monthly 5,000 NGN and Lite yearly 50,000 NGN. Copy their codes.
+3. Railway (bot): set `PAYSTACK_PLAN_LITE_MONTHLY`, `PAYSTACK_PLAN_LITE_ANNUAL`, then `LITE_ENABLED=true`.
+4. Vercel (website): set `NEXT_PUBLIC_LITE_ENABLED=true`, then redeploy (it is baked in at build time).
+5. Test with your own phone: send PLANS, tap Lite monthly, pay, check MY PLAN says Lite.
+
+OFF: empty `LITE_ENABLED` on Railway and `NEXT_PUBLIC_LITE_ENABLED` on Vercel (redeploy). Shops already on Lite keep it until it lapses.
+If the two switches ever disagree nothing breaks: a website Lite tap lands on the bot, which shows only the plans that are on sale.
