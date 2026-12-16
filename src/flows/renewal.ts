@@ -1,3 +1,4 @@
+import { trialEndButtons } from '../lib/planOffer.js';
 import { isPaidTierId, PAID_TIERS } from '../config/plans.js';
 import { claimOutbound, db, debtors, isInServiceWindow, ledgerSummary, releaseOutbound, type Business } from '../db/supabase.js';
 import { composeRenewal, stageFor, type RenewalFacts, type Stage } from '../lib/renewal.js';
@@ -49,7 +50,13 @@ export async function runRenewalReminders(now = Date.now(), adminPhone?: string 
       const key = due.end.slice(0, 10);
       if (!(await claimOutbound(b.id, `renewal_${due.stage}`, key))) continue;   // once per stage per expiry date
       const lines = composeRenewal(due.stage, await factsFor(b, due.stage, due.end, due.days, now));
-      try { await reply(b.owner_phone).text(...lines).button('PLANS', BTN[due.stage]).send(); out.sent++; }
+      try {
+        const r = reply(b.owner_phone).text(...lines);
+        // Three plans on sale and the trial is ending: one tap to pay for the recommended plan or the cheapest one, no menu to wade through.
+        const pay = due.stage === 'trial_3' || due.stage === 'trial_1' ? trialEndButtons() : null;
+        if (pay) for (const x of pay) r.button(x.id, x.title); else r.button('PLANS', BTN[due.stage]);
+        await r.send(); out.sent++;
+      }
       catch (e) { await releaseOutbound(b.id, `renewal_${due.stage}`, key); throw e; }   // not sent: let tomorrow try again
     } catch (err) { console.error('[cron:renewal]', b.id, err); }
   }

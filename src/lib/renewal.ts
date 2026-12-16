@@ -4,6 +4,7 @@
  * Why: nothing warned a shop before day 14, and a renewal that did not go through lapsed the plan silently. A card or a bank mandate can fail for reasons
  * nobody controls, so we do not depend on the debit: we tell the owner in time and hand them a one-tap way to pay.
  */
+import { liteKeepGoingLine, liteOn, starterTag } from './planOffer.js';
 import { isPaidTierId, PLAN_NAME } from '../config/plans.js';
 import { PLANS, PRICES_NGN } from '../config/plans.js';
 import { ngn } from './money.js';
@@ -52,9 +53,10 @@ const planName = (tier: string) => (isPaidTierId(tier) ? PLAN_NAME[tier] : 'Star
 const annualOf = (tier: string): number => (isPaidTierId(tier) ? PRICES_NGN[tier].annual : PRICES_NGN.starter_5k.annual);
 
 const prices = (): string[] => [
-  `⭐ *Starter* ${ngn(PRICES_NGN.starter_5k.monthly)}/month, about ${ngn(Math.round(PRICES_NGN.starter_5k.monthly / 30))} a day: unlimited logging by text or voice, debt reminders, the 7 AM and 9 PM notes, ${PLANS.starter_5k.videos_used_this_month} videos, and your own brand colour on receipts, invoices and flyers.`,
+  `⭐ *Starter*${starterTag()} ${ngn(PRICES_NGN.starter_5k.monthly)}/month, about ${ngn(Math.round(PRICES_NGN.starter_5k.monthly / 30))} a day: unlimited logging by text or voice, debt reminders, the 7 AM and 9 PM notes, ${PLANS.starter_5k.videos_used_this_month} videos, and your own brand colour on receipts, invoices and flyers.`,
   `🚀 *Growth* ${ngn(PRICES_NGN.growth_15k.monthly)}/month: ${PLANS.growth_15k.videos_used_this_month} videos a month, no Unbarmore mark on your receipts, invoices and flyers, staff numbers, live Google Sheet.`,
-  `💡 Pay *yearly* and get 2 months free, with no monthly debit to fail: Starter ${ngn(PRICES_NGN.starter_5k.annual)}, Growth ${ngn(PRICES_NGN.growth_15k.annual)}.`,
+  ...(liteOn() ? [`🌱 *Lite* ${ngn(PRICES_NGN.lite.monthly)}/month: unlimited logging, voice notes, debt reminders and receipts. No videos, no Sunday report.`] : []),
+  `💡 Pay *yearly* and get 2 months free, with no monthly debit to fail: ${liteOn() ? `Lite ${ngn(PRICES_NGN.lite.annual)}, ` : ''}Starter ${ngn(PRICES_NGN.starter_5k.annual)}, Growth ${ngn(PRICES_NGN.growth_15k.annual)}.`,
 ];
 
 /** What the shop has done so far: the reason to keep going. Only true, counted figures. */
@@ -76,6 +78,7 @@ export function composeRenewal(stage: Stage, f: RenewalFacts): string[] {
   if (stage === 'trial_1') return [
     `⏳ *${f.name}, your free trial ends tomorrow* (${day}).`, ...proof(f), '',
     `Keep everything going: *Starter ${ngn(PRICES_NGN.starter_5k.monthly)}/month* or ${ngn(PRICES_NGN.starter_5k.annual)}/year (2 months free). Tap below to pick.`,
+    ...(liteKeepGoingLine() ? [liteKeepGoingLine()] : []),
   ];
   if (stage === 'renew_3') return f.byCard ? [
     `🔄 *Your ${planName(f.tier)} plan renews ${day}* (${left}).`,
