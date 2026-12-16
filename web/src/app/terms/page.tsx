@@ -69,8 +69,8 @@ export default function Terms() {
       <section>
         <H n={7}>Referral credits</H>
         <P>
-          If you refer a new business and it makes its first paid subscription, we credit <b>you</b> (the referrer) a referral reward in your referral wallet: currently ₦1,000 when the new business subscribes to Starter and ₦3,000
-          when it subscribes to Growth. The new business is not paid a reward. You can ask for the wallet balance as a bank payout once it reaches the minimum shown in the app (currently ₦1,000), or choose to use it to reduce your own
+          If you refer a new business and it makes its first paid subscription, we credit <b>you</b> (the referrer) a referral reward in your referral wallet: currently 30% of the plan price when the new business pays monthly, or 20% when it pays yearly (for example ₦3,000 for a Starter monthly payment). A first payment under ₦5,000 earns no reward.
+          A reward is held for 14 days (monthly payment) or 30 days (yearly payment) in case the payment is refunded, and can be withdrawn after that. The new business is not paid a reward. You can ask for the wallet balance as a bank payout once it reaches the minimum shown in the app (currently ₦1,000), or choose to use it to reduce your own
           renewal. Rewards have no cash value outside this scheme, and cannot be earned by referring yourself, by creating fake or duplicate accounts, or by misleading people. We may withhold or reverse rewards earned unfairly
           and may change or end the scheme.
         </P>

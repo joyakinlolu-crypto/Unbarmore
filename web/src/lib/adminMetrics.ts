@@ -17,7 +17,8 @@ export const STATUS_LABEL: Record<ShopStatus, string> = { habit: 'Habit', trying
 export const STATUS_ICON: Record<ShopStatus, string> = { habit: '🟢', trying: '🟡', stalled: '🟠', never_started: '🔴', new: '⚪' };
 
 import { isPaidTier } from './tiers';
-const PRICE = { lite: { monthly: 5000, annual: 50000 / 12 }, starter_5k: { monthly: 5000, annual: 50000 / 12 }, growth_15k: { monthly: 15000, annual: 150000 / 12 } } as const;
+/** Mirrors PRICES_NGN in the bot (src/config/plans.ts); a test in the bot's suite fails if these drift. Annual is spread over 12 months. */
+export const PRICE = { lite: { monthly: 5_000, annual: 50_000 / 12 }, starter_5k: { monthly: 10_000, annual: 100_000 / 12 }, growth_15k: { monthly: 25_000, annual: 250_000 / 12 } } as const;
 /** Monthly recurring revenue from shops whose paid plan is currently active. */
 export function mrrNgn(shops: { tier: string; cycle: string; expiresAt: string }[], now = Date.now()): number {
   return Math.round(shops.reduce((a, s) => {

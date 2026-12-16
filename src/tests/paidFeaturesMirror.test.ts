@@ -1,6 +1,8 @@
 /** The app's "What a paid plan unlocks" list may never promise more than a plan really gives: every line is checked against the real plan table (PLANS). */
 import { describe, expect, it } from 'vitest';
 import { PLANS, PRICES_NGN } from '../config/plans.js';
+import { REFERRAL } from '../config/plans.js';
+import { readFileSync } from 'node:fs';
 import { LITE_FEATURES, LITE_NOT_INCLUDED, PAID_FEATURES, SHARED_WITH_LITE, SITE_PRICES } from '../../web/src/lib/pricing.js';
 
 const S = PLANS.starter_5k, G = PLANS.growth_15k, F = PLANS.free_limited;
@@ -63,5 +65,24 @@ describe('the Lite lines (shown only while Lite is on sale) are true too', () =>
     expect(SITE_PRICES.lite.monthly).toBe(PRICES_NGN.lite.monthly); expect(SITE_PRICES.lite.annual).toBe(PRICES_NGN.lite.annual);
     expect(SITE_PRICES.lite.scans).toBe(L.ocr_scans_used_this_month); expect(SITE_PRICES.lite.flyers).toBe(L.flyers);
     expect(PRICES_NGN.lite.annual).toBe(PRICES_NGN.lite.monthly * 10);
+  });
+});
+
+describe('numbers written elsewhere on the website match the plan table', () => {
+  it('the admin revenue prices are the real prices (annual spread over 12 months)', () => {
+    const src = readFileSync(new URL('../../web/src/lib/adminMetrics.ts', import.meta.url), 'utf8');
+    const line = src.split('\n').find((l) => l.startsWith('export const PRICE ='))!;
+    for (const t of ['lite', 'starter_5k', 'growth_15k'] as const) {
+      const m = new RegExp(`${t}: \\{ monthly: ([\\d_]+), annual: ([\\d_]+) / 12 \\}`).exec(line);
+      expect(m, t).toBeTruthy(); expect(Number(m![1]!.replace(/_/g, ''))).toBe(PRICES_NGN[t].monthly); expect(Number(m![2]!.replace(/_/g, ''))).toBe(PRICES_NGN[t].annual);
+    }
+  });
+  it('the Terms page states the real referral rule (percentages, hold days, minimum)', () => {
+    const terms = readFileSync(new URL('../../web/src/app/terms/page.tsx', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+    expect(terms).toContain(`${REFERRAL.REWARD_PCT.monthly * 100}% of the plan price when the new business pays monthly, or ${REFERRAL.REWARD_PCT.annual * 100}% when it pays yearly`);
+    expect(terms).toContain(`held for ${REFERRAL.HOLD_DAYS.monthly} days (monthly payment) or ${REFERRAL.HOLD_DAYS.annual} days (yearly payment)`);
+    expect(terms).toContain('A first payment under ₦5,000 earns no reward');
+    expect(terms).toContain(`(for example ₦${REFERRAL.REWARD_NGN.toLocaleString('en-NG')} for a Starter monthly payment)`);
+    expect(terms).not.toMatch(/₦1,000 when the new business subscribes/);
   });
 });

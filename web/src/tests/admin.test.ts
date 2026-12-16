@@ -180,7 +180,7 @@ describe('metrics', () => {
   });
   it('MRR counts only paid plans that have not lapsed; annual is spread over 12 months', () => {
     const future = new Date(Date.now() + 10 * 86_400_000).toISOString(), past = new Date(Date.now() - 86_400_000).toISOString();
-    expect(mrrNgn([{ tier: 'starter_5k', cycle: 'monthly', expiresAt: future }, { tier: 'growth_15k', cycle: 'annual', expiresAt: future }, { tier: 'starter_5k', cycle: 'monthly', expiresAt: past }, { tier: 'trial', cycle: 'monthly', expiresAt: future }])).toBe(5000 + 12500);
+    expect(mrrNgn([{ tier: 'starter_5k', cycle: 'monthly', expiresAt: future }, { tier: 'growth_15k', cycle: 'annual', expiresAt: future }, { tier: 'starter_5k', cycle: 'monthly', expiresAt: past }, { tier: 'trial', cycle: 'monthly', expiresAt: future }])).toBe(10000 + Math.round(250000 / 12));
   });
   it('bounded numbers and trial extension never land in the past', () => {
     expect([boundedInt('5', 1, 50), boundedInt('50', 1, 50), boundedInt('51', 1, 50), boundedInt('0', 1, 50), boundedInt(' 7 ', 1, 50), boundedInt('7.5', 1, 50), boundedInt(null, 1, 50)]).toEqual([5, 50, null, null, 7, null, null]);
