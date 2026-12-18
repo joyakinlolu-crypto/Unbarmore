@@ -25,6 +25,7 @@ export const AI_INTENT_GUARDS: Record<string, { kind: GuardKind; why: string }> 
   QUERY_BUSINESS: { kind: 'no-records', why: 'Answers from the database; records nothing.' },
   CHASE_DEBTS: { kind: 'no-records', why: 'Builds reminder messages from saved debts; records nothing.' },
   CREATE_QUOTE: { kind: 'own-checks', why: 'A quote the owner sees as a PDF with every line and total before sending.' },
+  TAB: { kind: 'own-checks', why: 'A room bill: every charge is read back with the running total, nothing reaches the money books until checkout, and checkout shows the whole bill and asks how it was paid first.' },
   SAVE_LOGO: { kind: 'no-records', why: 'Saves an image the owner sent.' },
   BUSINESS_ADVICE: { kind: 'no-records', why: 'Advice text; records nothing.' },
   HELP: { kind: 'no-records', why: 'Shows help and the command list; records nothing.' },

@@ -54,7 +54,7 @@ export const NOT_SUPPORTED_KINDS = ['I_OWE_SUPPLIER', 'OPENING_CASH', 'BANK_BALA
 export const BrainSchema = z.object({
   intent: z.enum([
     'LOG_TRANSACTION', 'RECORD_DEBTS', 'SET_PRODUCTS', 'UPDATE_CUSTOMER', 'RECORD_CLIENTS', 'RECORD_INQUIRY', 'UNCLEAR_FORWARD', 'CUSTOMER_OUTREACH', 'VERIFY_BANK_ALERT', 'DRAFT_SALES_REPLY', 'CREATE_VIDEO_SCRIPT',
-    'QUERY_BUSINESS', 'CHASE_DEBTS', 'CREATE_QUOTE', 'SAVE_LOGO', 'UNDO_LAST', 'CORRECT_LAST', 'NOT_SUPPORTED', 'BUSINESS_ADVICE', 'ACKNOWLEDGE', 'HELP', 'OFF_TOPIC',
+    'QUERY_BUSINESS', 'CHASE_DEBTS', 'CREATE_QUOTE', 'TAB', 'SAVE_LOGO', 'UNDO_LAST', 'CORRECT_LAST', 'NOT_SUPPORTED', 'BUSINESS_ADVICE', 'ACKNOWLEDGE', 'HELP', 'OFF_TOPIC',
   ]),
   language: z.enum(['english', 'pidgin', 'yoruba', 'hausa', 'igbo']).describe('Language the user spoke/wrote in. Reply in the same register.'),
   transcript: z.string().optional().describe('Verbatim transcript if input was a voice note.'),
@@ -109,6 +109,21 @@ export const BrainSchema = z.object({
       })).min(2).max(6),
     }).optional().describe('ONLY if the owner offers a payment plan or instalments ("half now, half in 2 weeks", "pay in 3 months", "deposit 50k and balance end of month"). Instalments in time order. Omit when they just want one payment.'),
   }).optional().describe('CREATE_QUOTE: the items of the invoice.'),
+  tab: z.object({
+    action: z.enum(['open', 'charge', 'deposit', 'show', 'checkout', 'cancel']).describe('open = a guest is checking in / a new room bill; charge = something added to a room\'s bill; deposit = more deposit money received for a room; show = they want to see a room\'s bill (room omitted = all open rooms); checkout = the guest is leaving and the bill is settled; cancel = drop the room bill.'),
+    room: z.string().max(24).optional().describe('The room or table as said: "Room 4", "Suite A", "Table 3". Keep the word and the number.'),
+    guest_name: z.string().max(60).optional().describe('The guest\'s name, only if said.'),
+    nights: z.number().int().min(1).max(60).optional().describe('open only: how many nights, if said.'),
+    rate_ngn: Naira.optional().describe('open only: the price of ONE night, if said ("30k a night" = 30000). If only a total for all nights was said, divide it by the nights.'),
+    amount_ngn: Naira.optional().describe('deposit: the deposit amount. open: the deposit paid now, if said.'),
+    payment_method: z.enum(['cash', 'transfer', 'pos', 'owes']).optional().describe('How the deposit (open, deposit) or the final balance (checkout) is paid. owes = the guest will pay the balance later.'),
+    items: z.array(z.object({
+      item_name: z.string().max(80),
+      quantity: z.number().positive().describe('Default 1.'),
+      total_ngn: Naira.describe('The TOTAL for this line, not per unit: "2 jollof 6k" is 6000; "2 beer 1500 each" is 3000.'),
+      section: z.enum(['Rooms', 'Food', 'Bar', 'Other']).optional().describe('Only if the owner named the section; otherwise omit.'),
+    })).max(20).optional().describe('charge only: what was added to the room.'),
+  }).optional().describe('TAB: a room bill action (room tabs shops only).'),
   video_request: z
     .object({ product_name: z.string().optional(), price_ngn: Naira.optional(), delivery_info: z.string().optional() })
     .optional(),
@@ -220,7 +235,7 @@ export interface BrainInput {
   audio?: { data: Buffer; mimeType: string };
   image?: { data: Buffer; mimeType: string; caption?: string };
   /** owing: customers who currently owe the business, as "Femi ₦14,000". Lets the router tell a debt payment from a fresh sale. */
-  business: { name: string; recentProducts: string[]; todayWat: string; owing?: string[]; kind?: 'products' | 'services' | 'both' | null };
+  business: { name: string; recentProducts: string[]; todayWat: string; owing?: string[]; kind?: 'products' | 'services' | 'both' | null; /** Room tabs are on for this shop: the TAB intent may be used. */ tabs?: boolean };
   /** The owner FORWARDED this from another chat: it is what someone else wrote, not the owner speaking. */
   forwarded?: boolean;
 }
@@ -233,7 +248,7 @@ THIS MESSAGE WAS FORWARDED by the owner from another chat. It is NOT the owner s
 Never use LOG_TRANSACTION, RECORD_DEBTS, SET_PRODUCTS, UPDATE_CUSTOMER or RECORD_CLIENTS for a forwarded message.
 `;
 
-const ROUTER_SYSTEM = (b: BrainInput['business'], forwarded = false) => `
+export const ROUTER_SYSTEM = (b: BrainInput['business'], forwarded = false) => `
 You are Unbarmore, the WhatsApp sales, video and profit co-pilot for "${b.name}", a Nigerian small business.
 Today (Nigerian time) is ${b.todayWat}. Never assume which city or state the business is in, and never name one unless the owner did: Unbarmore serves shops all over Nigeria. Known products: ${b.recentProducts.slice(0, 40).join(', ') || 'none yet'}.
 Customers who currently owe this business: ${b.owing?.length ? b.owing.slice(0, 30).join('; ') : 'none recorded yet'}.
@@ -268,7 +283,10 @@ Classify the message into exactly one intent and fill ONLY that intent's field:
 - CREATE_VIDEO_SCRIPT → "video_request". User wants an ad/video/promo for a product. Extract any name, price, delivery info.
 - QUERY_BUSINESS → "query". QUESTIONS about their own recorded numbers: profit, who owes (all, or one named customer via customer_name), best sellers, best customers, slow stock, expenses, stock left, cash today, "my customers / my client list" (kind customers), "who has stopped buying / my inactive customers" (kind lapsed_customers). A question has a question form ("who owes me?", "how much does Femi owe?"); a statement of debts is RECORD_DEBTS.
 - CREATE_QUOTE → "quote" (this is an INVOICE: in Nigeria an invoice is what is sent to a customer to say what a job or goods will cost, valid for a period; "quote", "quotation" and "proforma" mean the same). The owner asks you to make an INVOICE (or quote/quotation/proforma) for a customer: "make an invoice for Mama Tunde, 2 lace at 50k each and 1 gele 5k", "send Ada a quote for 3 bags of rice 45k each, valid for 3 days, delivery 2k". lines = one entry per item with the quantity and the price of ONE unit (if only a line total is given, divide it by the quantity). valid_days only if they say how long the price holds. Fill customer_phone if the owner gives the customer's number, and payment_plan only if they offer instalments ("half now, half in 2 weeks"). This is NOT a sale: nothing is recorded until the customer pays. A sale that already HAPPENED ("sold 2 lace 50k") is LOG_TRANSACTION, never CREATE_QUOTE. A request for a receipt for a past sale is not a quote.
-- SAVE_LOGO → no field. ONLY when an image is attached and it is clearly a business LOGO or brand mark: flat artwork such as an emblem, monogram or wordmark on a plain or simple background, usually with the business name in stylised letters, and NOTHING else is being asked. A photo of goods, people, a shop, a document, a receipt or a bank screenshot is NEVER SAVE_LOGO. A photo of a product with a label on it is a product photo. If you are unsure, it is not a logo.
+${b.tabs ? `- TAB → "tab". This shop keeps ROOM BILLS (a guest house or lodge): a running bill per room that is only settled at checkout. Use TAB, never LOG_TRANSACTION, whenever the message names a ROOM, SUITE or TABLE (room 4, suite A, table 3) together with: a guest arriving or checking in (action open: guest_name, nights, rate_ngn per night, a deposit as amount_ngn with payment_method); food, drinks or anything else added or ordered to that room (charge: items, with total_ngn the line total); more deposit money (deposit); asking for a room's bill or "who is in the house / open rooms" (show); the guest leaving, checking out or paying the bill (checkout, with payment_method if said, owes if they will pay later); or dropping a room bill (cancel).
+  "Room 4, Mr Okon, 3 nights, 30k a night, deposit 50k transfer" → {action:open,room:"Room 4",guest_name:"Mr Okon",nights:3,rate_ngn:30000,amount_ngn:50000,payment_method:transfer}. "Room 4 ordered 2 jollof 6k" → {action:charge,room:"Room 4",items:[{item_name:"Jollof rice",quantity:2,total_ngn:6000}]}. "Room 4 checkout cash" → {action:checkout,room:"Room 4",payment_method:cash}.
+  A sale that names NO room is still LOG_TRANSACTION. Never invent a room, a guest or an amount; if the room or an amount is unclear use clarification_needed.
+` : ''}- SAVE_LOGO → no field. ONLY when an image is attached and it is clearly a business LOGO or brand mark: flat artwork such as an emblem, monogram or wordmark on a plain or simple background, usually with the business name in stylised letters, and NOTHING else is being asked. A photo of goods, people, a shop, a document, a receipt or a bank screenshot is NEVER SAVE_LOGO. A photo of a product with a label on it is a product photo. If you are unsure, it is not a logo.
 - CHASE_DEBTS → no field. They want reminder messages for people who OWE THEM money ("remind everyone owing me", "chase my debtors"). Messaging all customers in general ("message all my customers", promotions, broadcasts) is NOT_SUPPORTED with not_supported=OTHER, never CHASE_DEBTS.
 - UNDO_LAST → no field. They want the last entry removed ("delete the last entry", "cancel that").
 - CORRECT_LAST → no field. They say the last entry had a wrong amount or detail ("that last one was 25k not 35k").

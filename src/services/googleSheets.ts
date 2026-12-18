@@ -28,7 +28,7 @@ export function extractSheetId(urlOrId: string): string | null {
   return m?.[1] ?? null;
 }
 
-const HEADER = ['Date (WAT)', 'Type', 'Description', 'Category', 'Qty', 'Unit ₦', 'Total ₦', 'Paid ₦', 'Balance ₦', 'Method', 'Customer', 'Logged by', 'Status', 'Txn ID'];
+const HEADER = ['Date (WAT)', 'Type', 'Description', 'Category', 'Qty', 'Unit ₦', 'Total ₦', 'Paid ₦', 'Balance ₦', 'Method', 'Customer', 'Logged by', 'Status', 'Txn ID', 'Section', 'Room'];
 
 /** Checks we can write, and writes a header row. Owner shares the sheet with SHEETS_SERVICE_EMAIL as Editor. */
 export async function connectSheet(sheetId: string): Promise<boolean> {
@@ -36,7 +36,7 @@ export async function connectSheet(sheetId: string): Promise<boolean> {
   if (!s) return false;
   try {
     await s.spreadsheets.values.update({
-      spreadsheetId: sheetId, range: 'A1:N1', valueInputOption: 'RAW', requestBody: { values: [HEADER] },
+      spreadsheetId: sheetId, range: 'A1:P1', valueInputOption: 'RAW', requestBody: { values: [HEADER] },
     });
     return true;
   } catch {
@@ -56,14 +56,14 @@ export async function appendLedgerRows(
   const wat = (iso: string) => new Date(new Date(iso).getTime() + 3600_000).toISOString().replace('T', ' ').slice(0, 16);
   await s.spreadsheets.values.append({
     spreadsheetId: sheetId,
-    range: 'A:N',
+    range: 'A:P',
     valueInputOption: 'USER_ENTERED',
     insertDataOption: 'INSERT_ROWS',
     requestBody: {
       values: rows.map((r) => [
         wat(r.transaction_date), r.tx_type, r.description, r.category, r.quantity, r.unit_price_ngn ?? '',
         r.total_amount_ngn, r.amount_paid_ngn, r.balance_due_ngn, r.payment_method ?? '', r.customers?.name ?? '',
-        loggedBy, status, r.id,
+        loggedBy, status, r.id, r.section ?? '', r.tab_label ?? '',
       ]),
     },
   });

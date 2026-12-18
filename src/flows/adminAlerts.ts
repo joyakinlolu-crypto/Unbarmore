@@ -81,6 +81,17 @@ export async function adminAlertCommand(phone: string, text: string): Promise<Re
       return reply(phone).text(res === 'ok' ? `✅ ${asf.name} (${asf.staff}) added to *${biz.name}*. Tell them to message the bot to start logging sales.` : res === 'limit' ? `${biz.name} already has the maximum staff numbers.` : 'That number is already linked to a business.');
     } catch (e) { return reply(phone).text(`Could not add staff: ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
   }
+  // TABS ON 08012345678 / TABS OFF 08012345678: room tabs for ONE shop (a guest house). Off for every other shop.
+  const tb = t.match(/^tabs\s+(on|off)\s+(\+?\d[\d\s]{8,14}\d)$/i);
+  if (tb) {
+    const d = tb[2]!.replace(/\D/g, ''), key = d.startsWith('234') ? d : d.startsWith('0') ? `234${d.slice(1)}` : `234${d}`, on = tb[1]!.toLowerCase() === 'on';
+    const { data: biz } = await db.from('businesses').select('id, name').eq('owner_phone', key).maybeSingle();
+    if (!biz) return reply(phone).text('No shop found for that number. It must be the number the owner messages the bot from.');
+    const { error } = await db.from('businesses').update({ tabs_enabled: on }).eq('id', biz.id);
+    if (error) return reply(phone).text(`Could not change room tabs: ${String(error.message).slice(0, 120)} (has migration 046 been run?)`);
+    if (on && (await isInServiceWindow(key))) await reply(key).text('🛏️ *Room tabs are on for you.* One running bill per room, settled at checkout.', '', '• Open: _OPEN ROOM 4 Mr Okon 3 nights 30k a night deposit 50k transfer_', '• Add: _ROOM 4 ordered 2 jollof 6k_ (or send a voice note)', '• See the bill: _ROOM 4_ · all rooms: _TABS_', '• Check out: _ROOM 4 CHECKOUT_', '• Money by section: _SECTIONS_ (owner only)').send().catch(() => undefined);
+    return reply(phone).text(`✅ Room tabs are ${on ? 'ON' : 'OFF'} for *${biz.name}*.${on ? ' Their staff can open tabs, add charges and check guests out; only the owner can cancel a tab or see SECTIONS.' : ' Open tabs stay in the database but cannot be used.'}`);
+  }
   if (/^admin (?:link|web|login|console)$/i.test(t)) return adminLinkReply(phone);
   const tv = t.match(/^test voice(?:\s+(yoruba|pidgin|english))?$/i);
   if (tv) return testVoiceReply(phone, (tv[1] ?? 'english').toLowerCase());

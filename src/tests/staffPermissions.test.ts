@@ -112,7 +112,7 @@ const NOW = () => new Date().toISOString();
 const business = (over: Record<string, unknown> = {}) => ({
   id: BID, name: 'Bareeju Farms', owner_phone: OWNER, subscription_tier: 'growth_15k', tx_logged_this_month: 0, rc_number: null, logo_url: 'none',
   total_value_recovered_ngn: 0, google_sheet_id: null, referral_wallet_ngn: 7777, referral_code: 'UNBAR-TEST', studio_theme: 'clean_minimalist',
-  videos_used_this_month: 0, video_credits: 0, created_at: NOW(), trial_ends_at: NOW(), subscription_expires_at: NOW(), pay_details: null, staff_can_record_expenses_and_restock: false,
+  videos_used_this_month: 0, video_credits: 0, created_at: NOW(), trial_ends_at: NOW(), subscription_expires_at: NOW(), pay_details: null, staff_can_record_expenses_and_restock: false, tabs_enabled: true,
   ...over,
 });
 function as(role: 'owner' | 'staff', biz: Record<string, unknown> = {}) {
@@ -162,7 +162,7 @@ describe('the staff allowlist', () => {
   const owner = { isStaff: false, business: {} };
   it('every approved staff capability is allowed', () => {
     for (const c of ['record_sale', 'record_payment', 'create_invoice', 'make_receipt', 'make_flyer', 'make_video', 'draft_sales_reply', 'view_product_price_stock', 'view_dead_stock', 'check_transfer_screenshot', 'undo_own_entry', 'use_help', 'check_customer_has_balance']) expect(can(staff(), c), c).toBe(true);
-    expect(STAFF_ALLOWED.size).toBe(14);
+    expect(STAFF_ALLOWED.size).toBe(19);   // 14 + the five room-tab capabilities (open, charge, deposit, view, checkout)
   });
   it('unknown, misspelt or future capabilities are refused to staff', () => {
     for (const c of ['view_profit', 'view_statement', 'something_new', 'RECORD_SALE', '', 'invoice_mark_paid']) expect(can(staff(), c), c).toBe(false);
@@ -629,7 +629,7 @@ const ROUTE_EXAMPLES: Record<string, string> = {
   'getting-started': 'START', 'reminders-off': 'REMINDERS OFF', 'reminders-on': 'REMINDERS ON', 'invoice-action': 'INV-014 PAID', 'invoices': 'INVOICES',
   'invoice-address': 'MY ADDRESS 12 Bode Street', 'invoice-bank-details': 'MY ACCOUNT GTBank 0123456789 Ada Fabrics', 'boost': 'BOOST', 'calendar': 'CALENDAR',
   'flyer-help': 'FLYER', 'make-logo': 'MAKE LOGO', 'cash-count': 'COUNT 85000', 'profit-split': 'SET ASIDE 40 20 40', 'chase': 'CHASE', 'promise-date': 'Femi will pay Friday',
-  'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID', 'my-plan': 'MY PLAN', 'web-plan': 'Hi Unbarmore #web-starter', 'staff-info': 'STAFF', 'feedback': 'FEEDBACK', 'inquiries': 'INQUIRIES', 'inquiry-won': 'WON Chinedu', 'inquiry-drop': 'DROP Chinedu',
+  'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID', 'my-plan': 'MY PLAN', 'web-plan': 'Hi Unbarmore #web-starter', 'staff-info': 'STAFF', 'tab': 'ROOM 4 CANCEL', 'sections': 'SECTIONS', 'feedback': 'FEEDBACK', 'inquiries': 'INQUIRIES', 'inquiry-won': 'WON Chinedu', 'inquiry-drop': 'DROP Chinedu',
   'withdraw': 'WITHDRAW', 'use-credit': 'USE CREDIT', 'keep-cash': 'KEEP CASH', 'refer-wallet': 'REFER', 'theme': 'THEME', 'rc-number': 'RC 123456',
   'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'add-buyer': 'BUYER Segun Obanla', 'change-date': 'DATE Monday', 'export': 'EXPORT', 'import-photo': 'IMPORT PHOTO', 'remove-entry': 'REMOVE ENTRY', 'fix-record': 'Fix this record: 1 × item on 2026-12-07', 'my-bills': 'MY BILLS', 'add-bill': 'ADD BILL Shop rent 600k yearly 1 March', 'edit-bill': 'EDIT BILL rent 700k', 'pause-bill': 'PAUSE BILL rent', 'resume-bill': 'RESUME BILL rent', 'stop-bill': 'STOP BILL rent', 'bill-paid': 'BILL PAID rent 50k', 'bill-done': 'BILL DONE rent', 'bill-skip': 'BILL SKIP rent', 'my-balance': 'MY BALANCE', 'follow-up': 'CLIENTS TO FOLLOW', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
 };
@@ -753,7 +753,7 @@ describe('every route\'s match function only reads the message text', () => {
   ];
   /** The parsing helpers a match may call. Each is pure: text in, value out, reads nothing else. Anything else is a reviewed addition to this list. */
   const PURE_HELPERS = new Set(['parseQuoteCommand', 'parseAddressCommand', 'parsePayDetailsCommand', 'parseCalendarCommand', 'wantsFlyerHelp', 'parseCount', 'parseSplitCommand',
-    'parseChaseCommand', 'parsePromise', 'watDateKey', 'parseBalanceCommand', 'isGreeting', 'parseHelpCommand', 'isUnnamed']);
+    'parseChaseCommand', 'parsePromise', 'watDateKey', 'parseBalanceCommand', 'isGreeting', 'parseHelpCommand', 'isUnnamed', 'tabsOn', 'parseTabCommand', 'parseSectionsCommand']);
   const STRING_METHODS = new Set(['match', 'test', 'includes', 'toUpperCase', 'toLowerCase', 'trim']);
   /** The code of a match without its string and regex literals (a pattern like /^close( the)?$/ is text, not a call to close()). */
   const codeOnly = (src: string) => src
@@ -1033,18 +1033,18 @@ describe('staff-accessible handlers: the menu and welcome do not offer owner thi
 });
 
 // ═════════════════ 15. the exact approved staff routes ═════════════════
-const APPROVED_STAFF_ROUTES = ['add-buyer', 'balance', 'calendar', 'flyer-help', 'greeting', 'help-text', 'menu', 'product-card', 'promo', 'receipt', 'support', 'undo'];
+const APPROVED_STAFF_ROUTES = ['add-buyer', 'balance', 'calendar', 'flyer-help', 'greeting', 'help-text', 'menu', 'product-card', 'promo', 'receipt', 'support', 'tab', 'undo'];   // tab: room tabs. Staff run the front desk; cancelling a tab is owner-only INSIDE it (capability by command), and SECTIONS is its own owner-only route
 /** Which routes can a staff member actually use? Decided by the route's own classification applied to its own example, not by a capability name list. */
 const staffRouteIds = () => COMMAND_ROUTES.filter((r) => {
-  const examples = r.id === 'invoice-action' ? ['INV-014 PAID', 'INV-014 EXTEND 3', 'INV-014 CANCEL'] : [ROUTE_EXAMPLES[r.id]!];
+  const examples = r.id === 'invoice-action' ? ['INV-014 PAID', 'INV-014 EXTEND 3', 'INV-014 CANCEL'] : r.id === 'tab' ? ['ROOM 4 CHECKOUT', 'ROOM 4 CANCEL'] : [ROUTE_EXAMPLES[r.id]!];
   return examples.some((e) => { const hit = classifyCommand(COMMAND_ROUTES, ctxFor(true, e)); return !!hit && hit.id === r.id && can({ isStaff: true, business: business() as never }, hit.capability); });
 }).map((r) => r.id).sort();
 
 describe('the staff route allowlist is enforced by exact route id', () => {
-  it('exactly these 12 routes are usable by staff (including the invoice routes, whose permission depends on the text)', () => {
-    expect(APPROVED_STAFF_ROUTES).toHaveLength(12);
+  it('exactly these 13 routes are usable by staff (including the invoice routes, whose permission depends on the text)', () => {
+    expect(APPROVED_STAFF_ROUTES).toHaveLength(13);
     expect(staffRouteIds()).toEqual([...APPROVED_STAFF_ROUTES].sort());
-    expect([...STAFF_ROUTE_IDS].sort()).toEqual([...APPROVED_STAFF_ROUTES].sort());
+    expect([...STAFF_ROUTE_IDS, 'tab'].sort()).toEqual([...APPROVED_STAFF_ROUTES].sort());   // 'tab' decides by the command typed (like the invoice routes), so it is not in the fixed-capability list
   });
   it('a new route that reuses a capability staff already have is NOT silently staff-accessible: the exact-id test fails until the approved list is changed on purpose', () => {
     (COMMAND_ROUTES as unknown[]).push({ id: 'sneaky-new-route', match: (c: { upper: string }) => c.upper === 'SNEAKY', capability: 'use_help', run: () => null });
@@ -1158,4 +1158,33 @@ describe('staff receipts mask the customer\'s stored phone number', () => {
     expect(h.state.pdfs).toHaveLength(2);
     for (const p of h.state.pdfs) expect(p).toMatchObject({ customerName: 'Mama Tunde', customerPhone: '0803 123 4567' });
   });
+});
+
+// ═════════════════ 17. room tabs: switched on per shop, and who may do what ═════════════════
+import { buttonCapability, requiredCapabilities as reqCaps, TAB_ACTION_CAPABILITY } from '../lib/permissions.js';
+describe('room tabs: off for every shop that was not switched on, and a clear line for staff', () => {
+  const ctx = (staff: boolean, raw: string, tabs: boolean) => ({ actor: { isStaff: staff, phone: staff ? STAFF : OWNER, user: { id: 'u' }, business: business({ tabs_enabled: tabs }) } as never, t: raw, upper: raw.toUpperCase(), session: {} as never });
+  it('with tabs OFF, a room command is nothing special (it goes on to the normal handling)', () => {
+    for (const raw of ['ROOM 4 CHECKOUT', 'OPEN ROOM 4 Mr Okon 3 nights 30k a night', 'ROOM 4 ordered 2 jollof 6k', 'TABS', 'SECTIONS', 'SECTIONS WEEK']) {
+      const hit = classifyCommand(COMMAND_ROUTES, ctx(false, raw, false));
+      expect(hit?.id, raw).not.toBe('tab'); expect(hit?.id, raw).not.toBe('sections');
+    }
+  });
+  it('with tabs ON, the same commands are tab commands', () => {
+    for (const raw of ['ROOM 4 CHECKOUT', 'OPEN ROOM 4 Mr Okon', 'ROOM 4 ordered 2 jollof 6k', 'TABS']) expect(classifyCommand(COMMAND_ROUTES, ctx(false, raw, true))?.id, raw).toBe('tab');
+    expect(classifyCommand(COMMAND_ROUTES, ctx(false, 'SECTIONS', true))?.id).toBe('sections');
+  });
+  it('staff may open, add, deposit, look and check out; only the owner may cancel a tab or see the section totals', () => {
+    const cap = (raw: string) => classifyCommand(COMMAND_ROUTES, ctx(true, raw, true))!.capability;
+    for (const raw of ['OPEN ROOM 4 Mr Okon', 'ROOM 4 ordered 2 jollof 6k', 'ROOM 4 deposit 20k', 'ROOM 4', 'TABS', 'ROOM 4 CHECKOUT', 'ROOM 4 name Ada']) expect(can({ isStaff: true, business: business() as never }, cap(raw)), raw).toBe(true);
+    for (const raw of ['CANCEL ROOM 4', 'SECTIONS']) expect(can({ isStaff: true, business: business() as never }, cap(raw)), raw).toBe(false);
+  });
+  it('spoken (the router\'s TAB intent) is decided by the action, and an unknown or missing action is refused to staff', () => {
+    const staff = { isStaff: true, business: business() as never };
+    for (const a of ['open', 'charge', 'deposit', 'show', 'checkout']) expect(reqCaps({ intent: 'TAB', tab: { action: a } }).every((c) => can(staff, c)), a).toBe(true);
+    for (const a of ['cancel', 'delete', '', undefined]) expect(reqCaps({ intent: 'TAB', tab: { action: a } }).every((c) => can(staff, c)), String(a)).toBe(false);
+    expect(reqCaps({ intent: 'TAB', tab: null }).every((c) => can(staff, c))).toBe(false);
+    expect(Object.keys(TAB_ACTION_CAPABILITY).sort()).toEqual(['cancel', 'charge', 'checkout', 'deposit', 'open', 'show']);
+  });
+  it('the checkout buttons are staff-usable, with the same permission as typing CHECKOUT', () => { expect(buttonCapability('TABPM:abc:cash')).toBe('tab_checkout'); expect(can({ isStaff: true, business: business() as never }, 'tab_checkout')).toBe(true); });
 });

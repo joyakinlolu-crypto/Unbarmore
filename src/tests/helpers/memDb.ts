@@ -9,6 +9,9 @@ const UNIQUE: Record<string, { cols: string[]; partial?: string }[]> = {
   outreach_leads: [{ cols: ['phone_e164'] }, { cols: ['code'] }, { cols: ['source_platform', 'source_ref'], partial: 'source_ref' }],
 };
 const DEFAULTS: Record<string, () => Row> = {
+  tabs: () => ({ status: 'open', opened_at: new Date().toISOString(), closed_at: null, checkout_batch_id: null, closed_by_user_id: null, expected_end: null }),
+  tab_items: () => ({ created_at: new Date().toISOString(), voided_at: null }),
+  tab_payments: () => ({ created_at: new Date().toISOString() }),
   outreach_leads: () => ({ status: 'queued', sequence_step: 0, is_whatsapp_valid: null, source_platform: 'google_maps', source_ref: null, category: null, city_area: null, dropped_on: null, dropped_step: null, drop_no: null, opened_at: null, last_opened_at: null, last_contacted_at: null, next_followup_at: null, opt_out_reason: null, converted_user_id: null, converted_business_id: null, converted_at: null, last_active_signal: null, created_at: new Date().toISOString() }),
   outreach_runs: () => ({ usd: 0, status: 'started', items_found: 0, leads_added: 0, started_at: new Date().toISOString() }),
 };

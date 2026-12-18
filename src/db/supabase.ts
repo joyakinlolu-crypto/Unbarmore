@@ -19,6 +19,8 @@ export type SourceChannel = 'whatsapp_text' | 'whatsapp_voice' | 'whatsapp_image
 export interface Business {
   id: string;
   name: string;
+  /** Room tabs are switched on for this shop by an admin (migration 046). Off for everyone else. */
+  tabs_enabled?: boolean | null;
   owner_phone: string;
   /** The number customers should message (shown on videos). null = owner_phone. Needs migration 006. */
   sales_phone?: string | null;
@@ -98,6 +100,10 @@ export interface TxnDraft {
   sender_bank_name?: string | null;
   ocr_fraud_flag?: boolean;
   ocr_fraud_reason?: string | null;
+  /** Room tabs (migration 046): set only on entries made when a tab is checked out. */
+  section?: 'Rooms' | 'Food' | 'Bar' | 'Other' | null;
+  tab_id?: string | null;
+  tab_label?: string | null;
 }
 
 export interface TxnRow {
@@ -122,6 +128,9 @@ export interface TxnRow {
   source_channel: SourceChannel;
   transaction_date: string;
   created_at?: string;
+  section?: string | null;
+  tab_id?: string | null;
+  tab_label?: string | null;
 }
 
 /** Who is talking to us. Owner and staff both live in business_users. */
@@ -516,6 +525,8 @@ export async function createPendingBatch(
       sender_bank_name: d.sender_bank_name ?? null,
       ocr_fraud_flag: d.ocr_fraud_flag ?? false,
       ocr_fraud_reason: d.ocr_fraud_reason ?? null,
+      // Only entries from a checked-out tab carry these (migration 046); every other entry is saved exactly as before.
+      ...(d.section ? { section: d.section, tab_id: d.tab_id ?? null, tab_label: d.tab_label ?? null } : {}),
       status: 'pending_confirm',
       created_at: new Date(base + i).toISOString(),     // one millisecond apart, in the order typed: "line 3" means the same line every time it is looked up
       ...(occurredAt ? { transaction_date: occurredAt } : {}),

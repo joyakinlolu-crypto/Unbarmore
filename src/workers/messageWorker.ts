@@ -1,4 +1,6 @@
 import { liteBlock, liteOn, starterTag } from '../lib/planOffer.js';
+import { checkoutById, runTabCommand, sectionsReply, tabFromBrain, tabsOn } from '../flows/tabs.js';
+import { parseSectionsCommand, parseTabCommand } from '../lib/tabs.js';
 import { isPaidTierId, PLAN_NAME, PLAN_RANK } from '../config/plans.js';
 import { boostMenu, startBoostPurchase } from '../flows/boost.js';
 import type { BoostPackId } from '../config/plans.js';
@@ -106,7 +108,7 @@ import {
   ACKNOWLEDGE_REPLY, cancelAction, confirmAction, CORRECT_LAST_REPLY, notSupportedReply, owingContext, proposeClients, proposeDebts, normalisePhone as normaliseNgPhone, proposeProducts, saveCustomerPhone, undoAction,
 } from '../flows/records.js';
 import { customerMessagesReply, lapsedReply, myClientsReply } from '../flows/clients.js';
-import { buttonCapability, can, defineRoute, dispatchCommand, firstDenied, ownerOnlyReply, requiredCapabilities, routeTableProblems, stateCapability, type CommandRoute } from '../lib/permissions.js';
+import { buttonCapability, can, defineRoute, dispatchCommand, firstDenied, ownerOnlyReply, requiredCapabilities, routeTableProblems, stateCapability, TAB_ACTION_CAPABILITY, type CommandRoute } from '../lib/permissions.js';
 import { parseSplitCommand } from '../lib/setAside.js';
 import { takeHeldNotices } from '../flows/staffNotices.js';
 import { staffExpenseSettingReply } from '../flows/staffSettings.js';
@@ -956,6 +958,9 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'make-logo', match: (c) => ['MAKE LOGO', 'MAKE ME A LOGO', 'LOGO MAKER', 'NEW LOGO'].includes(c.upper), capability: 'business_settings', run: (c) => logoColourPicker(c.actor.phone, null) }),
   defineRoute({ id: 'cash-count', match: (c) => { const n = parseCount(c.t); return n === null ? null : { n }; }, capability: 'cash_count', run: (c, m) => cashCountReply(c.actor, m.n) }),
   defineRoute({ id: 'profit-split', match: (c) => parseSplitCommand(c.t) !== null, capability: 'cash_count', run: (c) => splitCommandReply(c.actor, c.t) }),
+  // Room tabs (a shop an admin switched them on for): a room command is only a command there. For every other shop `match` is null and nothing changes.
+  defineRoute({ id: 'tab', match: (c) => (tabsOn(c.actor) ? parseTabCommand(c.t) : null), capability: (m) => TAB_ACTION_CAPABILITY[m.kind === 'name' ? 'open' : m.kind]!, run: (c, m) => runTabCommand(c.actor, m) }),
+  defineRoute({ id: 'sections', match: (c) => (tabsOn(c.actor) ? parseSectionsCommand(c.t) : null), capability: 'view_section_split', run: (c, m) => sectionsReply(c.actor, m) }),
   defineRoute({ id: 'chase', match: (c) => parseChaseCommand(c.t), capability: 'chase_debtors', run: (c, m) => chaseDebtsReply(c.actor, m.lang) }),
   defineRoute({ id: 'promise-date', match: (c) => parsePromise(c.t, watDateKey()), capability: 'set_promise_date', run: (c, m) => recordPromise(c.actor, m.name, m.date) }),
   defineRoute({ id: 'promo', match: (c) => c.upper === 'PROMO', capability: 'make_video', run: (c) => deadStockPromoReply(c.actor) }),
@@ -1214,6 +1219,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       await sendReplySafely(made, actor.phone);               // show the new logo, then carry on to the receipt they were waiting for
       return customerReceiptReply(actor, batch);
     }
+    case 'TABPM': return checkoutById(actor, a!, b2);
     case 'QPAID': return quotePaid(actor, { id: a }, null);
     case 'QPM': return quotePaid(actor, { id: a }, (['cash', 'transfer', 'pos'] as const).find((m) => m === b2) ?? null, c2 && /^\d+$/.test(c2) ? Number(c2) : null);
     case 'QEXT': return quoteExtend(actor, { id: a }, 3);
@@ -1325,7 +1331,7 @@ async function runBrain(
   const brain: BrainResult = await routeMessage({
     ...input, text, forwarded: input.forwarded,
     business: {
-      name: actor.business.name, recentProducts: await recentProductNames(actor.business.id), todayWat: watDateKey(),
+      name: actor.business.name, recentProducts: await recentProductNames(actor.business.id), todayWat: watDateKey(), ...(tabsOn(actor) ? { tabs: true } : {}),
       // The debtor list goes to the model for the owner only (it helps match a payment to a debtor). Staff: nothing, so nothing can be echoed back.
       owing: actor.isStaff ? [] : owingContext(await debtors(actor.business.id, 30).catch(() => [])),
       kind: shopKind(actor.business),
@@ -1388,6 +1394,7 @@ async function runBrain(
       try { await saveLogo(actor, input.image.data); } catch { return reply(actor.phone).text('I couldn\'t read that picture. Please send your logo again as a normal photo.'); }
       return reply(actor.phone).text('✅ *That looks like your logo, so I saved it.* It now appears on your receipts, invoices and statements.', 'It was a product photo? Say *LOGO REMOVE*, then send the photo again with a caption like _Ankara gown 15k_.');
     }
+    case 'TAB': return tabFromBrain(actor, brain.tab, brain.clarification_needed);
     case 'CREATE_QUOTE': return brain.quote ? createQuote(actor, brain.quote) : reply(actor.phone).text('Tell me the customer, the items and prices, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k, valid 3 days_');
     case 'RECORD_INQUIRY': return recordInquiry(actor, brain.inquiry ?? {}, input.audio ? 'voice' : 'text', { snippet: brain.inquiry?.customer_message ?? null });
     case 'RECORD_DEBTS': return proposeDebts(actor, redis, brain.debts, { sourceText: `${text ?? ''}\n${brain.transcript ?? ''}` });
