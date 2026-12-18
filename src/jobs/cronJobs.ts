@@ -1,3 +1,4 @@
+import { tabsMorningLines } from '../flows/tabs.js';
 import { markInquiriesNudged } from '../flows/inquiry.js';
 import { claimFeedbackQuestion } from '../flows/feedback.js';
 import { claimStaffQuestion } from '../flows/staffQuestion.js';
@@ -115,7 +116,8 @@ async function dailyMorning(): Promise<void> {
       const facts = await gatherMorning(biz);
       const msg = composeMorning(facts);
       const monthLine = firstOfMonthLine(biz.subscription_tier);
-      const r = reply(biz.owner_phone).text(...msg.lines, ...(monthLine ? ['', monthLine] : []));
+      const tabLines = await tabsMorningLines(biz);          // empty unless this shop uses room tabs and has some open
+      const r = reply(biz.owner_phone).text(...msg.lines, ...(tabLines.length ? ['', ...tabLines] : []), ...(monthLine ? ['', monthLine] : []));
       for (const btn of msg.buttons) r.button(btn.id, btn.title);
       const sent = await r.send().then(() => true, () => false);
       // MY BILLS: bills coming up or late, each reminder stage once, only after the main note went out (same free window, same owner).

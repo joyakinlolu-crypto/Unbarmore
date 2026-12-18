@@ -1,0 +1,307 @@
+/**
+ * Room tabs: open a bill for a guest, add what they order, hold a deposit, and check them out into the normal money books.
+ * Charges and deposits are insert-only rows, so two staff members adding at once never overwrite each other. Nothing reaches the books until checkout.
+ * Off for every shop until an admin switches it on for one (businesses.tabs_enabled, migration 046).
+ */
+import { createPendingBatch, db, type Actor } from '../db/supabase.js';
+import { can, ownerOnlyReply } from '../lib/permissions.js';
+import { watDateKey } from '../lib/money.js';
+import { reply, type Reply } from '../services/whatsapp.js';
+import { billLines, billOf, checkoutDrafts, cleanLabel, endDate, itemText, labelKey, money, morningTabLines, sectionOf, type Section, type TabItem, type TabMethod, type TabPayment } from '../lib/tabs.js';
+import { notifyOwner } from './staffNotices.js';
+import { confirmAndRespond, quotaReply } from './ledger.js';
+import { PLANS } from '../config/plans.js';
+
+export const tabsOn = (actor: Pick<Actor, 'business'>): boolean => actor.business.tabs_enabled === true;
+const NOT_READY = 'Room tabs need a quick update on my side. Please try again in a little while.';
+const NOT_ON = 'Room tabs are not switched on for this account.';
+const MAX_ITEMS = 200;
+
+interface TabRow { id: string; business_id: string; label: string; guest_name: string | null; expected_end: string | null; status: 'open' | 'closed' | 'cancelled' }
+
+async function findOpen(businessId: string, label: string): Promise<TabRow | null> {
+  const { data } = await db.from('tabs').select('*').eq('business_id', businessId).eq('label_key', labelKey(label)).eq('status', 'open').maybeSingle();
+  return (data as TabRow | null) ?? null;
+}
+async function itemsOf(tabId: string): Promise<TabItem[]> {
+  const { data } = await db.from('tab_items').select('*').eq('tab_id', tabId).is('voided_at', null).order('created_at', { ascending: true });
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({ item: String(r.item), qty: Number(r.qty), unit: Number(r.unit_ngn), amount: Number(r.amount_ngn), section: r.section as Section }));
+}
+async function paymentsOf(tabId: string): Promise<(TabPayment & { at: string })[]> {
+  const { data } = await db.from('tab_payments').select('*').eq('tab_id', tabId).order('created_at', { ascending: true });
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({ amount: Number(r.amount_ngn), method: r.method as TabMethod, at: String(r.created_at) }));
+}
+const noOpen = (label: string) => reply('').text(`There is no open tab for *${label}*.`, 'Open one: _OPEN ROOM 4 Mr Okon 3 nights 30k a night deposit 50k transfer_');
+
+/** Tell the owner what a staff member did to a tab. Never throws: a failed notice must not break the front desk's work. */
+async function tell(actor: Actor, action: string, lines: { description: string; total_amount_ngn: number }[]): Promise<void> {
+  if (actor.isStaff) await notifyOwner(actor, action, lines).catch(() => undefined);
+}
+
+// ───────────── Open ─────────────
+
+export interface OpenSpec { label: string; guest?: string | null; nights?: number | null; rate?: number | null; deposit?: number | null; method?: TabMethod | null }
+
+export async function openTab(actor: Actor, spec: OpenSpec): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  const label = cleanLabel(spec.label);
+  if (!label) return reply(actor.phone).text('Which room? Say it like _OPEN ROOM 4 Mr Okon 3 nights 30k a night deposit 50k transfer_');
+  if (await findOpen(actor.business.id, label)) return reply(actor.phone).text(`*${label}* already has an open tab. Send *${label.toUpperCase()}* to see it, or *${label.toUpperCase()} CHECKOUT* to close it.`);
+  const nights = spec.nights && spec.nights > 0 ? Math.round(spec.nights) : null;
+  const today = watDateKey();
+  const ins = await db.from('tabs').insert({
+    business_id: actor.business.id, label, label_key: labelKey(label), guest_name: spec.guest?.trim().slice(0, 60) || null,
+    expected_end: nights ? endDate(today, nights) : null, opened_by_user_id: actor.user.id,
+  }).select('*').single();
+  if (ins.error) return reply(actor.phone).text(ins.error.code === '23505' ? `*${label}* was just opened by someone else. Send *${label.toUpperCase()}* to see it.` : NOT_READY);
+  const tab = ins.data as TabRow;
+  const lines: string[] = [];
+  const logged: { description: string; total_amount_ngn: number }[] = [];
+  if (nights && spec.rate) {
+    const amount = nights * spec.rate;
+    const r = await db.from('tab_items').insert({ tab_id: tab.id, business_id: actor.business.id, item: nights === 1 ? '1 night' : `${nights} nights`, qty: nights, unit_ngn: spec.rate, amount_ngn: amount, section: 'Rooms', added_by_user_id: actor.user.id });
+    if (!r.error) { lines.push(`${nights} ${nights === 1 ? 'night' : 'nights'} × ${money(spec.rate)} = ${money(amount)} (Rooms)`); logged.push({ description: `${label}: ${nights} night(s)`, total_amount_ngn: amount }); }
+  }
+  if (spec.deposit) {
+    const p = await db.from('tab_payments').insert({ tab_id: tab.id, business_id: actor.business.id, amount_ngn: spec.deposit, method: spec.method ?? 'cash', added_by_user_id: actor.user.id });
+    if (!p.error) { lines.push(`Deposit held: ${money(spec.deposit)} (${spec.method ?? 'cash'})`); logged.push({ description: `${label}: deposit held`, total_amount_ngn: spec.deposit }); }
+  }
+  await tell(actor, `opened ${label}${tab.guest_name ? ` for ${tab.guest_name}` : ''}`, logged.length ? logged : [{ description: label, total_amount_ngn: 0 }]);
+  const key = label.toUpperCase();
+  return reply(actor.phone).text(
+    `🛏️ *${label}* is open${tab.guest_name ? ` for *${tab.guest_name}*` : ''}.`, ...lines,
+    nights ? `Until ${tab.expected_end}` : '',
+    !spec.rate && !nights ? `Add the room charge: _${key} 3 nights 90k_` : '',
+    '', `Add food or drinks: _${key} ordered 2 jollof 6k_`, `The bill: _${key}_ · Checkout: _${key} CHECKOUT_`,
+  );
+}
+
+// ───────────── Charge, deposit, name ─────────────
+
+export interface ChargeLine { item: string; qty: number; amount: number; section?: string | null }
+
+export async function addCharges(actor: Actor, labelRaw: string, lines: ChargeLine[]): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  const label = cleanLabel(labelRaw);
+  if (!label) return reply(actor.phone).text('Which room? Say it like _ROOM 4 ordered 2 jollof 6k_');
+  const tab = await findOpen(actor.business.id, label);
+  if (!tab) return noOpen(label);
+  const existing = await itemsOf(tab.id);
+  const good = lines.filter((l) => l.item?.trim() && l.qty > 0 && l.amount >= 0);
+  if (!good.length) return reply(actor.phone).text('I could not read that charge. Try: _ROOM 4 ordered 2 jollof 6k_');
+  if (existing.length + good.length > MAX_ITEMS) return reply(actor.phone).text(`${label} already has ${existing.length} charges. Please check this guest out first.`);
+  const added: TabItem[] = [];
+  for (const l of good) {
+    const section = sectionOf(l.item, l.section);
+    const unit = Math.round((l.amount / l.qty) * 100) / 100;
+    const r = await db.from('tab_items').insert({ tab_id: tab.id, business_id: actor.business.id, item: l.item.trim().slice(0, 80), qty: l.qty, unit_ngn: unit, amount_ngn: l.amount, section, added_by_user_id: actor.user.id });
+    if (r.error) return reply(actor.phone).text(NOT_READY);
+    added.push({ item: l.item.trim().slice(0, 80), qty: l.qty, unit, amount: l.amount, section });
+  }
+  await tell(actor, `added to ${label}`, added.map((a) => ({ description: `${itemText(a)} (${a.section})`, total_amount_ngn: a.amount })));
+  const b = billOf([...existing, ...added], await paymentsOf(tab.id));
+  return reply(actor.phone).text(...added.map((a) => `➕ *${label}*: ${itemText(a)} ${money(a.amount)} (${a.section})`), `Charged so far: *${money(b.charged)}*${b.held ? ` · deposit held ${money(b.held)}` : ''}`);
+}
+
+export const addCharge = (actor: Actor, labelRaw: string, item: string, qty: number, amount: number, said?: string | null): Promise<Reply> => addCharges(actor, labelRaw, [{ item, qty, amount, section: said }]);
+
+export async function addDeposit(actor: Actor, labelRaw: string, amount: number, method: TabMethod | null): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  const label = cleanLabel(labelRaw);
+  const tab = label ? await findOpen(actor.business.id, label) : null;
+  if (!label || !tab) return noOpen(label ?? 'that room');
+  const r = await db.from('tab_payments').insert({ tab_id: tab.id, business_id: actor.business.id, amount_ngn: amount, method: method ?? 'cash', added_by_user_id: actor.user.id });
+  if (r.error) return reply(actor.phone).text(NOT_READY);
+  await tell(actor, `took a deposit on ${label}`, [{ description: `${label}: deposit held (${method ?? 'cash'})`, total_amount_ngn: amount }]);
+  const b = billOf(await itemsOf(tab.id), await paymentsOf(tab.id));
+  return reply(actor.phone).text(`💰 *${label}*: deposit of ${money(amount)} held (${method ?? 'cash'}).`, `Deposit held in total: ${money(b.held)} · charged so far ${money(b.charged)}`);
+}
+
+export async function setGuestName(actor: Actor, labelRaw: string, guest: string): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  const label = cleanLabel(labelRaw);
+  const tab = label ? await findOpen(actor.business.id, label) : null;
+  if (!label || !tab) return noOpen(label ?? 'that room');
+  const r = await db.from('tabs').update({ guest_name: guest.slice(0, 60) }).eq('id', tab.id).eq('business_id', actor.business.id).eq('status', 'open');
+  if (r.error) return reply(actor.phone).text(NOT_READY);
+  return reply(actor.phone).text(`✅ *${label}* is now for *${guest}*.`);
+}
+
+// ───────────── Show ─────────────
+
+export async function showTab(actor: Actor, labelRaw: string | null): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  if (!labelRaw) return tabsList(actor);
+  const label = cleanLabel(labelRaw);
+  const tab = label ? await findOpen(actor.business.id, label) : null;
+  if (!label || !tab) return noOpen(label ?? 'that room');
+  const [items, pays] = await Promise.all([itemsOf(tab.id), paymentsOf(tab.id)]);
+  const key = label.toUpperCase();
+  const r = reply(actor.phone).text(...billLines(label, tab.guest_name, items, pays), tab.expected_end ? `Until ${tab.expected_end}` : '', '', `Add: _${key} ordered 2 jollof 6k_ · Checkout: _${key} CHECKOUT_`);
+  return r;
+}
+
+/** Every open tab, with what is charged and held. Staff see this list too: the front desk needs it, and it holds no sales totals, only the open rooms. */
+export async function tabsList(actor: Actor): Promise<Reply> {
+  const { data } = await db.from('tabs').select('*').eq('business_id', actor.business.id).eq('status', 'open').order('opened_at', { ascending: true }).limit(60);
+  const tabs = (data ?? []) as TabRow[];
+  if (!tabs.length) return reply(actor.phone).text('No open tabs right now.', 'Open one: _OPEN ROOM 4 Mr Okon 3 nights 30k a night deposit 50k transfer_');
+  const out: string[] = [];
+  let charged = 0, held = 0;
+  for (const t of tabs) {
+    const b = billOf(await itemsOf(t.id), await paymentsOf(t.id));
+    charged += b.charged; held += b.held;
+    out.push(`• *${t.label}*${t.guest_name ? ` ${t.guest_name}` : ''}: charged ${money(b.charged)}${b.held ? `, deposit ${money(b.held)}` : ''}${t.expected_end ? ` · until ${t.expected_end}` : ''}`);
+  }
+  return reply(actor.phone).text(`🛏️ *${tabs.length} open ${tabs.length === 1 ? 'tab' : 'tabs'}*`, ...out, '', can(actor, 'view_section_split') ? `Charged so far ${money(charged)} · deposits held ${money(held)}. None of this is in your sales until checkout.` : '');
+}
+
+// ───────────── Checkout ─────────────
+
+/** "ROOM 4 CHECKOUT": show the bill and, if money is still owed, ask how it was paid. The tab is not closed until it is answered. */
+export async function checkoutTab(actor: Actor, labelRaw: string, pay: TabMethod | 'owes' | null, paidAmount: number | null = null): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  if (!can(actor, 'tab_checkout')) return ownerOnlyReply(actor, 'tab_checkout');
+  const label = cleanLabel(labelRaw);
+  const tab = label ? await findOpen(actor.business.id, label) : null;
+  if (!label || !tab) return noOpen(label ?? 'that room');
+  const [items, pays] = await Promise.all([itemsOf(tab.id), paymentsOf(tab.id)]);
+  if (!items.length) return reply(actor.phone).text(`*${label}* has no charges yet, so there is nothing to check out.`, `Add the room charge: _${label.toUpperCase()} 3 nights 90k_`);
+  const b = billOf(items, pays);
+  const bill = billLines(label, tab.guest_name, items, pays);
+
+  // Money is still owed: ask how it is paid now (or whether the guest will pay later). Nothing is saved until this is answered.
+  if (b.balance > 0 && pay === null) {
+    return reply(actor.phone).text(...bill, '', `How is the *${money(b.balance)}* paid?`, `Pays later? Say _${label.toUpperCase()} CHECKOUT OWES_`)
+      .button(`TABPM:${tab.id}:transfer`, '🏦 Transfer').button(`TABPM:${tab.id}:cash`, '💵 Cash').button(`TABPM:${tab.id}:pos`, '💳 POS');
+  }
+  const owes = b.balance > 0 && pay === 'owes';
+  if (owes && !tab.guest_name) return reply(actor.phone).text(`I need the guest's name to record what they owe. Send _${label.toUpperCase()} NAME Mr Okon_ and then _${label.toUpperCase()} CHECKOUT OWES_ again.`);
+  const payNow = b.balance > 0 && pay && pay !== 'owes' ? { amount: paidAmount && paidAmount > 0 && paidAmount <= b.balance ? paidAmount : b.balance, method: pay } : null;
+  if (payNow && !tab.guest_name && payNow.amount < b.balance) return reply(actor.phone).text(`I need the guest's name to record what they still owe. Send _${label.toUpperCase()} NAME Mr Okon_ first.`);
+
+  const cap = PLANS[actor.business.subscription_tier].tx_logged_this_month;
+  if (cap >= 0 && actor.business.tx_logged_this_month >= cap) return quotaReply(actor, 'tx_logged_this_month');
+
+  // Claim it first: two phones (or two taps) can never close the same tab, or record its sales twice.
+  const claim = await db.from('tabs').update({ status: 'closed', closed_at: new Date().toISOString(), closed_by_user_id: actor.user.id })
+    .eq('id', tab.id).eq('business_id', actor.business.id).eq('status', 'open').select('id').maybeSingle();
+  if (claim.error) return reply(actor.phone).text(NOT_READY);
+  if (!claim.data) return reply(actor.phone).text(`*${label}* was already checked out ✅`);
+  try {
+    const drafts = checkoutDrafts({ label, tabId: tab.id, guest: tab.guest_name, items, deposits: pays, payNow });
+    const { batchId } = await createPendingBatch(actor, 'whatsapp_text', drafts);
+    await db.from('tabs').update({ checkout_batch_id: batchId }).eq('id', tab.id);
+    const r = await confirmAndRespond(actor, batchId);
+    const still = owes ? b.balance : payNow ? b.balance - payNow.amount : 0;
+    return r.text('', ...billLines(label, tab.guest_name, items, pays).slice(0, 1),
+      `✅ *${label} checked out.* ${money(b.charged)} is now in your sales, by section.`,
+      b.refund > 0 ? `💰 Hand back *${money(b.refund)}* of the deposit to the guest. I have not recorded that: it is money you hold for them.` : '',
+      still > 0 ? `*${tab.guest_name}* still owes ${money(still)}. Say *CHASE* for a reminder to send.` : '');
+  } catch (err) {
+    await db.from('tabs').update({ status: 'open', closed_at: null, closed_by_user_id: null, checkout_batch_id: null }).eq('id', tab.id).eq('business_id', actor.business.id);
+    throw err;
+  }
+}
+
+// ───────────── Cancel (owner only) ─────────────
+
+export async function cancelTab(actor: Actor, labelRaw: string): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  if (!can(actor, 'tab_cancel')) return ownerOnlyReply(actor, 'tab_cancel');
+  const label = cleanLabel(labelRaw);
+  const tab = label ? await findOpen(actor.business.id, label) : null;
+  if (!label || !tab) return noOpen(label ?? 'that room');
+  const held = billOf([], await paymentsOf(tab.id)).held;
+  const r = await db.from('tabs').update({ status: 'cancelled', closed_at: new Date().toISOString(), closed_by_user_id: actor.user.id }).eq('id', tab.id).eq('business_id', actor.business.id).eq('status', 'open');
+  if (r.error) return reply(actor.phone).text(NOT_READY);
+  return reply(actor.phone).text(`✖ *${label}* cancelled. Nothing was recorded in your sales.`, held > 0 ? `A deposit of ${money(held)} was held for this guest. Returning it, or keeping it, is your decision: I have recorded neither.` : '');
+}
+
+// ───────────── The section split (owner) ─────────────
+
+export type SectionPeriod = 'today' | 'yesterday' | 'week' | 'month';
+const DAY = 86_400_000;
+function windowOf(p: SectionPeriod, now = new Date()): { from: Date; to: Date; label: string } {
+  const lagos = (d: Date) => new Date(`${watDateKey(d)}T00:00:00+01:00`);
+  const start = lagos(now);
+  if (p === 'today') return { from: start, to: new Date(start.getTime() + DAY), label: 'today' };
+  if (p === 'yesterday') return { from: new Date(start.getTime() - DAY), to: start, label: 'yesterday' };
+  if (p === 'week') return { from: new Date(start.getTime() - 6 * DAY), to: new Date(start.getTime() + DAY), label: 'the last 7 days' };
+  const first = new Date(`${watDateKey(now).slice(0, 8)}01T00:00:00+01:00`);
+  return { from: first, to: new Date(start.getTime() + DAY), label: 'this month' };
+}
+
+/** Money by section for a period, from the confirmed entries made at checkout. Owner only: it is the business's own sales. */
+export async function sectionsReply(actor: Actor, period: SectionPeriod = 'today'): Promise<Reply> {
+  if (!can(actor, 'view_section_split')) return ownerOnlyReply(actor, 'view_section_split');
+  const w = windowOf(period);
+  const { data, error } = await db.from('transactions').select('section, total_amount_ngn, amount_paid_ngn').eq('business_id', actor.business.id).eq('status', 'confirmed').eq('tx_type', 'sale')
+    .gte('transaction_date', w.from.toISOString()).lt('transaction_date', w.to.toISOString()).not('section', 'is', null).limit(5000);
+  if (error) return reply(actor.phone).text(NOT_READY);
+  const by = new Map<string, { sold: number; got: number }>();
+  for (const r of (data ?? []) as { section: string; total_amount_ngn: string | number; amount_paid_ngn: string | number }[]) {
+    const x = by.get(r.section) ?? { sold: 0, got: 0 };
+    x.sold += Number(r.total_amount_ngn); x.got += Number(r.amount_paid_ngn); by.set(r.section, x);
+  }
+  const rows = (['Rooms', 'Food', 'Bar', 'Other'] as const).filter((s) => by.has(s)).map((s) => ({ s, ...by.get(s)! }));
+  if (!rows.length) return reply(actor.phone).text(`No checked-out tabs ${w.label}.`, 'Sections fill in when a guest is checked out: _ROOM 4 CHECKOUT_');
+  const sold = rows.reduce((a, r) => a + r.sold, 0), got = rows.reduce((a, r) => a + r.got, 0);
+  return reply(actor.phone).text(`📊 *Money by section, ${w.label}*`, ...rows.map((r) => `• ${r.s}: sold ${money(r.sold)} · received ${money(r.got)}`), `*Total: sold ${money(sold)} · received ${money(got)}*`, '', 'Day, week or month: _SECTIONS WEEK_ · _SECTIONS MONTH_');
+}
+
+
+/** The checkout buttons carry the tab's id (the room may be reused tomorrow): find the open tab and carry on with the method that was tapped. */
+export async function checkoutById(actor: Actor, tabId: string, method: string | undefined): Promise<Reply> {
+  if (!['cash', 'transfer', 'pos'].includes(method ?? '')) return reply(actor.phone).text('Please tap how the guest paid.');
+  const { data } = await db.from('tabs').select('*').eq('id', tabId).eq('business_id', actor.business.id).maybeSingle();
+  const tab = data as TabRow | null;
+  if (!tab) return reply(actor.phone).text('I can not find that room bill any more.');
+  if (tab.status !== 'open') return reply(actor.phone).text(`*${tab.label}* was already handled ✅`);
+  return checkoutTab(actor, tab.label, method as TabMethod);
+}
+
+/** One typed command → the right action. The permission was already checked for this kind of command. */
+export async function runTabCommand(actor: Actor, c: import('../lib/tabs.js').TabCommand): Promise<Reply> {
+  switch (c.kind) {
+    case 'open': return openTab(actor, c);
+    case 'charge': return addCharges(actor, c.label, [{ item: c.item, qty: c.qty, amount: c.amount }]);
+    case 'deposit': return addDeposit(actor, c.label, c.amount, c.method);
+    case 'name': return setGuestName(actor, c.label, c.guest);
+    case 'show': return showTab(actor, c.label);
+    case 'checkout': return checkoutTab(actor, c.label, c.pay);
+    case 'cancel': return cancelTab(actor, c.label);
+  }
+}
+
+/** The same actions, when the owner or front desk SAYS them in a voice note (the router has turned the words into a structured request). */
+export interface BrainTab {
+  action: 'open' | 'charge' | 'deposit' | 'show' | 'checkout' | 'cancel'; room?: string; guest_name?: string; nights?: number; rate_ngn?: number; amount_ngn?: number;
+  payment_method?: 'cash' | 'transfer' | 'pos' | 'owes'; items?: { item_name: string; quantity: number; total_ngn: number; section?: string }[];
+}
+export async function tabFromBrain(actor: Actor, t: BrainTab | undefined, clarification?: string | null): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  if (!t) return reply(actor.phone).text(clarification ?? 'Tell me the room and what happened, like: _Room 4 ordered 2 jollof 6k_');
+  if (t.action === 'show' && !t.room) return tabsList(actor);
+  if (!t.room) return reply(actor.phone).text(clarification ?? 'Which room? Say it like _Room 4_.');
+  const method = t.payment_method && t.payment_method !== 'owes' ? t.payment_method : null;
+  switch (t.action) {
+    case 'open': return openTab(actor, { label: t.room, guest: t.guest_name, nights: t.nights, rate: t.rate_ngn, deposit: t.amount_ngn, method });
+    case 'charge': return addCharges(actor, t.room, (t.items ?? []).map((i) => ({ item: i.item_name, qty: i.quantity, amount: i.total_ngn, section: i.section })));
+    case 'deposit': return t.amount_ngn ? addDeposit(actor, t.room, t.amount_ngn, method) : reply(actor.phone).text(clarification ?? 'How much was the deposit?');
+    case 'show': return showTab(actor, t.room);
+    case 'checkout': return checkoutTab(actor, t.room, t.payment_method ?? null);
+    case 'cancel': return cancelTab(actor, t.room);
+  }
+}
+
+/** The owner's morning lines about open rooms (empty for a shop without tabs, or with none open). Never throws: the morning note must still go out. */
+export async function tabsMorningLines(biz: { id: string; tabs_enabled?: boolean | null }): Promise<string[]> {
+  if (biz.tabs_enabled !== true) return [];
+  try {
+    const { data } = await db.from('tabs').select('*').eq('business_id', biz.id).eq('status', 'open').order('opened_at', { ascending: true }).limit(60);
+    const facts = [];
+    for (const t of (data ?? []) as TabRow[]) facts.push({ label: t.label, guest: t.guest_name, expectedEnd: t.expected_end, charged: billOf(await itemsOf(t.id), []).charged });
+    return morningTabLines(facts, watDateKey());
+  } catch { return []; }
+}

@@ -30,6 +30,8 @@ export const STAFF_ALLOWED: ReadonlySet<string> = new Set([
   'use_help',                  // help, menu, greetings, small talk, "I can't do that" answers
   'general_advice',            // free advice with NO business data given to the model
   'check_customer_has_balance', // a yes/no for ONE named customer. Never the amount, never a list.
+  // Room tabs (only on a shop an admin switched them on for): the front desk runs the day. Cancelling a tab and the section totals stay with the owner.
+  'tab_open', 'tab_charge', 'tab_deposit', 'tab_view', 'tab_checkout',
 ]);
 
 /** Allowed to staff only while the OWNER has switched on `staff_can_record_expenses_and_restock` for THIS business. */
@@ -46,6 +48,8 @@ export const ALL_CAPABILITIES = [
   'record_inquiry',  // price inquiries are the owner's own pipeline (names and phone numbers of prospects)
   'export_records',  // the owner's whole record as a file: customer phone numbers, costs and profit, so the owner only
   'backdate_entries',  // putting entries on an earlier day (a catch-up): the owner only, so a staff member cannot move a sale out of the day it happened
+  'tab_open', 'tab_charge', 'tab_deposit', 'tab_view', 'tab_checkout',     // room tabs: staff allowed
+  'tab_cancel', 'view_section_split',                                      // room tabs: owner only (cancelling a bill, and the section totals)
   'view_business_totals', 'view_cost_prices', 'view_profit', 'view_cash', 'view_expenses', 'view_top_products', 'view_top_customers', 'view_debtors', 'chase_debtors', 'set_promise_date', 'record_debts', 'customer_balance', 'view_customers', 'view_lapsed_customers', 'customer_outreach', 'update_customer', 'record_clients', 'view_statement', 'view_day_summary', 'cash_count', 'view_invoices', 'invoice_mark_paid', 'invoice_extend', 'invoice_cancel', 'set_products', 'accept_margin_shield', 'confirm_record_action', 'view_wallet', 'view_subscription', 'buy_credits', 'business_settings', 'manage_staff', 'staff_expense_setting', 'open_dashboard', 'request_data_deletion', 'remake_video', 'view_setup_checklist',
 ] as const;
 /** Every capability the bot knows. A typo fails to compile, and the runtime list lets the tests check every route against it. */
@@ -87,12 +91,15 @@ const INTENT_CAPABILITY: Partial<Record<Intent, Capability>> = {
   UNDO_LAST: 'undo_own_entry', CORRECT_LAST: 'use_help', NOT_SUPPORTED: 'use_help', BUSINESS_ADVICE: 'general_advice', ACKNOWLEDGE: 'use_help',
   HELP: 'use_help', OFF_TOPIC: 'use_help',
 };
+/** TAB is decided per action, like a ledger line is decided per type. An action not listed here is refused to staff. */
+export const TAB_ACTION_CAPABILITY: Record<string, Capability> = { open: 'tab_open', charge: 'tab_charge', deposit: 'tab_deposit', show: 'tab_view', checkout: 'tab_checkout', cancel: 'tab_cancel' };
 
 /** Everything the router's answer needs permission for. An intent that is not in the table (a new one, a model slip) needs 'unknown_intent', which staff never have. */
-export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { transactions?: { type: string }[]; query?: { kind: string; customer_name?: string | null } }) | null | undefined): (Capability | string)[] {
+export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { transactions?: { type: string }[]; query?: { kind: string; customer_name?: string | null }; tab?: { action?: string } | null }) | null | undefined): (Capability | string)[] {
   if (!brain) return ['unknown_intent'];     // no usable answer from the model: nothing is allowed to run for staff
   if (brain.intent === 'LOG_TRANSACTION') return [...new Set((brain.transactions ?? []).map((t) => txCapability(t.type)))];
   if (brain.intent === 'QUERY_BUSINESS') return [queryCapability(brain.query ?? { kind: 'profit' })];
+  if (brain.intent === 'TAB') return [TAB_ACTION_CAPABILITY[brain.tab?.action ?? ''] ?? 'unknown_intent'];
   return [INTENT_CAPABILITY[brain.intent] ?? 'unknown_intent'];
 }
 
@@ -103,6 +110,7 @@ const BUTTON_CAPABILITY: Record<string, Capability> = {
   ACTOK: 'confirm_record_action', ACTNO: 'confirm_record_action', ACTUNDO: 'confirm_record_action', VOIDPICK: 'void_entries', VOIDYES: 'void_entries', VOIDNO: 'void_entries', BILLOK: 'manage_bills', BILLNO: 'manage_bills', BILLSKIP: 'manage_bills', BILLLINK: 'manage_bills', BILLUNLINK: 'manage_bills', BILLPAY: 'record_expense', BILLPART: 'record_expense',
   LOGO: 'business_settings', LOGOC: 'business_settings', THEME: 'business_settings', ONB_SKIP: 'business_settings', ONB_NSKIP: 'business_settings', ONB_ASKIP: 'business_settings', ONB_KIND: 'business_settings', ONB_SRC: 'business_settings', REFY: 'business_settings',
   PAIN_OWE: 'business_settings', PAIN_STOCK: 'business_settings', PAIN_FOLLOW: 'business_settings', PAIN_PROFIT: 'business_settings', PAIN_START: 'business_settings',
+  TABPM: 'tab_checkout',
   QPAID: 'invoice_mark_paid', QPM: 'invoice_mark_paid', QEXT: 'invoice_extend', QCAN: 'invoice_cancel',
   MSA: 'accept_margin_shield',
   BOOST1: 'view_subscription', BOOST2: 'view_subscription', PLANS: 'view_subscription', PAY: 'view_subscription',
