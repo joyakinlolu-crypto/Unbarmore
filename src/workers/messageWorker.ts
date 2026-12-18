@@ -959,7 +959,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'cash-count', match: (c) => { const n = parseCount(c.t); return n === null ? null : { n }; }, capability: 'cash_count', run: (c, m) => cashCountReply(c.actor, m.n) }),
   defineRoute({ id: 'profit-split', match: (c) => parseSplitCommand(c.t) !== null, capability: 'cash_count', run: (c) => splitCommandReply(c.actor, c.t) }),
   // Room tabs (a shop an admin switched them on for): a room command is only a command there. For every other shop `match` is null and nothing changes.
-  defineRoute({ id: 'tab', match: (c) => (tabsOn(c.actor) ? parseTabCommand(c.t) : null), capability: (m) => TAB_ACTION_CAPABILITY[m.kind === 'name' ? 'open' : m.kind]!, run: (c, m) => runTabCommand(c.actor, m) }),
+  defineRoute({ id: 'tab', match: (c) => (tabsOn(c.actor) ? parseTabCommand(c.t) : null), capability: (m) => TAB_ACTION_CAPABILITY[m.kind === 'name' || m.kind === 'phone' ? 'open' : m.kind]!, run: (c, m) => runTabCommand(c.actor, m) }),
   defineRoute({ id: 'sections', match: (c) => (tabsOn(c.actor) ? parseSectionsCommand(c.t) : null), capability: 'view_section_split', run: (c, m) => sectionsReply(c.actor, m) }),
   defineRoute({ id: 'chase', match: (c) => parseChaseCommand(c.t), capability: 'chase_debtors', run: (c, m) => chaseDebtsReply(c.actor, m.lang) }),
   defineRoute({ id: 'promise-date', match: (c) => parsePromise(c.t, watDateKey()), capability: 'set_promise_date', run: (c, m) => recordPromise(c.actor, m.name, m.date) }),
