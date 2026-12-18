@@ -4,8 +4,12 @@
  */
 import { PLANS, PRICES_NGN } from '../config/plans.js';
 
-/** The first FOUNDING.SLOTS shops that the admin marks get Growth at GROWTH_NGN/month for MONTHS months, then list price. */
-export const FOUNDING = { GROWTH_NGN: 15_000, SLOTS: 20, MONTHS: 12 } as const;
+/**
+ * The first FOUNDING.SLOTS shops that the admin marks get their Growth price LOCKED for MONTHS months: the list price on the day they are marked,
+ * which does not rise during the window. It is a lock, not a discount (it was a stale 15,000 from before the price change; it now follows the list price,
+ * so it cannot go stale again). A discount for one shop is a deliberate, separate decision.
+ */
+export const FOUNDING = { GROWTH_NGN: PRICES_NGN.growth_15k.monthly, SLOTS: 20, MONTHS: 12 } as const;
 
 export interface FoundingFields { founding_price_ngn?: number | null; founding_until?: string | null }
 

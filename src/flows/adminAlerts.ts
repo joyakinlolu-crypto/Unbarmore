@@ -171,7 +171,7 @@ async function foundingReply(phone: string, target: string | null, remove: boole
   if (!target) {
     return reply(phone).text(
       `🏅 *Founding shops: ${used.length} of ${FOUNDING.SLOTS}*`,
-      `Growth at ${ngn(FOUNDING.GROWTH_NGN)}/month for ${FOUNDING.MONTHS} months, then ${ngn(PRICES_NGN.growth_15k.monthly)}.`,
+      `Growth price locked at ${ngn(FOUNDING.GROWTH_NGN)}/month for ${FOUNDING.MONTHS} months (it will not rise during that time).`,
       ...used.map((b) => `• ${b.name} (…${String(b.owner_phone).slice(-4)}) until ${String(b.founding_until).slice(0, 10)}`),
       '',
       'Give one: *FOUNDING 08012345678* · take one back: *FOUNDING REMOVE 08012345678*',
@@ -187,7 +187,7 @@ async function foundingReply(phone: string, target: string | null, remove: boole
   }
   if (!biz.founding_price_ngn && used.length >= FOUNDING.SLOTS) return reply(phone).text(`All ${FOUNDING.SLOTS} founding places are taken. Remove one first, or raise FOUNDING.SLOTS.`);
   await db.from('businesses').update({ founding_price_ngn: FOUNDING.GROWTH_NGN, founding_until: foundingUntilFrom() }).eq('id', biz.id as string);
-  return reply(phone).text(`✅ *${biz.name}* is a founding shop: Growth at ${ngn(FOUNDING.GROWTH_NGN)}/month for ${FOUNDING.MONTHS} months. ${FOUNDING.SLOTS - used.length - (biz.founding_price_ngn ? 0 : 1)} place(s) left.`);
+  return reply(phone).text(`✅ *${biz.name}* is a founding shop: Growth price locked at ${ngn(FOUNDING.GROWTH_NGN)}/month for ${FOUNDING.MONTHS} months. ${FOUNDING.SLOTS - used.length - (biz.founding_price_ngn ? 0 : 1)} place(s) left.`);
 }
 
 const VOICE_LINES: Record<string, string> = {

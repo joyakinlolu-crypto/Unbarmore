@@ -29,9 +29,9 @@ describe('the new prices', () => {
       expect(planMargin('growth_15k', rate).keepWorst).toBeGreaterThan(14_000);
     }
   });
-  it('the founding price sits between Starter and Growth, so it is never cheaper than Starter', () => {
+  it('the founding price is a LOCK at the current Growth price, never a hidden discount and never below Starter', () => {
+    expect(FOUNDING.GROWTH_NGN).toBe(PRICES_NGN.growth_15k.monthly);
     expect(FOUNDING.GROWTH_NGN).toBeGreaterThan(PRICES_NGN.starter_5k.monthly);
-    expect(FOUNDING.GROWTH_NGN).toBeLessThan(PRICES_NGN.growth_15k.monthly);
   });
 });
 
