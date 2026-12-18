@@ -67,6 +67,45 @@ describe('opening a room', () => {
   });
 });
 
+describe('the guest\'s number (so they can be won back)', () => {
+  const customers = () => mem.tables.customers ?? [];
+  const seed = (phone: string | null = null) => { mem.tables.customers = [{ id: 'c-okon', business_id: 'b1', name: 'Mr Okon', name_key: 'mr okon', phone_number: phone }]; };
+  it('opening a room with a number saves it on the guest, and says so', async () => {
+    seed(); const r = await openTab(actor(), { ...OPEN, phone: '2348031234567' });
+    expect(customers()[0]!.phone_number).toBe('2348031234567'); expect(body(r)).toContain('Number saved');
+  });
+  it('a number already saved is NEVER replaced (not by staff either), and the reply says it kept the old one', async () => {
+    seed('2348099999999'); const r = await openTab(actor({ staff: true }), { ...OPEN, phone: '2348031234567' });
+    expect(customers()[0]!.phone_number).toBe('2348099999999'); expect(body(r)).toContain('did not change it');
+  });
+  it('staff may fill an empty number; the reply never shows a number that was already stored', async () => {
+    seed(); await openTab(actor({ staff: true }), { ...OPEN, phone: '2348031234567' }); expect(customers()[0]!.phone_number).toBe('2348031234567');
+    await cancelTab(actor(), 'Room 4');
+    const r = await openTab(actor({ staff: true }), { ...OPEN, phone: '2348031234567' });
+    expect(body(r)).not.toContain('2348099'); 
+  });
+  it('no guest name: the number cannot be attached, and the reply explains; the room still opens', async () => {
+    const r = await openTab(actor(), { label: 'Room 8', phone: '2348031234567' });
+    expect(body(r)).toContain('need the guest'); expect(tabs()).toHaveLength(1); expect(customers()).toHaveLength(0);
+  });
+  it('ROOM 4 PHONE adds it later; to a room with no open tab it does nothing', async () => {
+    seed(); await openTab(actor(), OPEN);
+    expect(body(await runTabCommand(actor(), parseTabCommand('room 4 phone 08031234567')!))).toContain('Number saved'); expect(customers()[0]!.phone_number).toBe('2348031234567');
+    expect(body(await runTabCommand(actor(), parseTabCommand('room 9 phone 08031234567')!))).toContain('no open tab');
+  });
+  it('the number is only ever attached to THIS business\'s guest', async () => {
+    mem.tables.customers = [{ id: 'c-other', business_id: 'b2', name: 'Mr Okon', name_key: 'mr okon', phone_number: null }];
+    await openTab(actor(), { ...OPEN, phone: '2348031234567' });
+    expect(customers().find((c) => c.id === 'c-other')!.phone_number).toBeNull();
+  });
+  it('spoken: the number the model heard is used; an unusable one is ignored', async () => {
+    seed(); await tabFromBrain(actor(), { action: 'open', room: 'Room 2', guest_name: 'Mr Okon', guest_phone: '0803 123 4567', nights: 1, rate_ngn: 20000 });
+    expect(customers()[0]!.phone_number).toBe('2348031234567');
+    seed(); await tabFromBrain(actor(), { action: 'open', room: 'Room 3', guest_name: 'Mr Okon', guest_phone: '12345', nights: 1, rate_ngn: 20000 });
+    expect(customers()[0]!.phone_number).toBeNull();
+  });
+});
+
 describe('adding to the bill', () => {
   beforeEach(async () => { await openTab(actor(), OPEN); spy.notices.length = 0; });
   it('puts each charge in its section, and shows the running total', async () => {

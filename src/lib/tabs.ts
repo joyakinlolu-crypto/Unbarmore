@@ -3,6 +3,7 @@
  * becomes ordinary ledger entries. Everything here is pure (text in, facts out), so it is tested without a database.
  */
 import type { PayMethod, TxnDraft } from '../db/supabase.js';
+import { normalisePhone } from './waLink.js';
 
 export const SECTIONS = ['Rooms', 'Food', 'Bar', 'Other'] as const;
 export type Section = (typeof SECTIONS)[number];
@@ -78,15 +79,16 @@ export function endDate(start: string, nights: number): string {
 // ───────────── Typed commands ─────────────
 
 export type TabCommand =
-  | { kind: 'open'; label: string; guest: string | null; nights: number | null; rate: number | null; deposit: number | null; method: TabMethod | null }
+  | { kind: 'open'; label: string; guest: string | null; phone: string | null; nights: number | null; rate: number | null; deposit: number | null; method: TabMethod | null }
   | { kind: 'charge'; label: string; item: string; qty: number; amount: number }
   | { kind: 'deposit'; label: string; amount: number; method: TabMethod | null }
   | { kind: 'name'; label: string; guest: string }
+  | { kind: 'phone'; label: string; phone: string }
   | { kind: 'show'; label: string | null }
   | { kind: 'checkout'; label: string; pay: TabMethod | 'owes' | null }
   | { kind: 'cancel'; label: string };
 
-const RESERVED = /^(check ?out|checkout|check ?in|cancel|bill|show|close|open|deposit|name|total|paid|owes?|void|remove)\b/i;   // a charge never STARTS with a command word: a mistyped command is not a charge
+const RESERVED = /^(check ?out|checkout|check ?in|cancel|bill|show|close|open|deposit|name|total|paid|owes?|void|remove|phone|number|mobile)\b/i;   // a charge never STARTS with a command word: a mistyped command is not a charge
 const METHOD = '(cash|transfer|pos)';
 const AMT = '(\\d[\\d,]*(?:\\.\\d+)?\\s*[km]?)';
 const method = (s: string | undefined | null): TabMethod | null => (s ? (s.toLowerCase() as TabMethod) : null);
@@ -100,9 +102,14 @@ function guestFrom(rest: string): string | null {
 }
 
 /** Open: "OPEN ROOM 4 MR OKON 3 NIGHTS 30K A NIGHT DEPOSIT 50K TRANSFER" (also CHECK IN ROOM 4 …). Anything we cannot read is left out and asked for. */
+/** A Nigerian mobile number in a sentence ("0803 123 4567", "+234 803 123 4567"). Never part of an amount: it must start like a phone number and have the right number of digits. */
+const PHONE = /(?<![\d.,])(?:\+?234|0)[\s-]?[789][01]\d(?:[\s-]?\d){7}(?!\d)/;
+
 function parseOpen(label: string, restRaw: string): TabCommand {
   let rest = ` ${restRaw} `;
   let deposit: number | null = null, m: RegExpExecArray | null;
+  let phone: string | null = null;
+  if ((m = PHONE.exec(rest))) { phone = normalisePhone(m[0]); rest = rest.replace(m[0], ' '); }
   if ((m = new RegExp(`\\bdeposit(?:ed)?\\s*(?:of\\s*)?${AMT}`, 'i').exec(rest))) { deposit = amountOf(m[1]); rest = rest.replace(m[0], ' '); }
   let pay: TabMethod | null = null;
   if ((m = new RegExp(`\\b${METHOD}\\b`, 'i').exec(rest))) { pay = method(m[1]); rest = rest.replace(m[0], ' '); }
@@ -111,7 +118,7 @@ function parseOpen(label: string, restRaw: string): TabCommand {
   let nights: number | null = null;
   if ((m = /\b(\d{1,2})\s*nights?\b/i.exec(rest))) { nights = Number(m[1]); rest = rest.replace(m[0], ' '); }
   if (nights !== null && (nights < 1 || nights > 60)) nights = null;
-  return { kind: 'open', label, guest: guestFrom(rest), nights, rate, deposit, method: pay };
+  return { kind: 'open', label, guest: guestFrom(rest), phone, nights, rate, deposit, method: pay };
 }
 
 /** A charge: "ROOM 4 ORDERED 2 JOLLOF 6K" · "ROOM 4 BEER 1500 EACH 3" is not understood on purpose: "[qty] item amount [each]" only. */
@@ -158,6 +165,7 @@ export function parseTabCommand(textRaw: string): TabCommand | null {
   if (/^cancel$/i.test(rest)) return { kind: 'cancel', label };
   if ((m = new RegExp(`^deposit\\s*(?:of\\s*)?${AMT}(?:\\s+${METHOD})?$`, 'i').exec(rest))) { const a = amountOf(m[1]); return a ? { kind: 'deposit', label, amount: a, method: method(m[2]) } : null; }
   if ((m = /^name\s+(.{2,60})$/i.exec(rest))) { const g = guestFrom(m[1]!); return g ? { kind: 'name', label, guest: g } : null; }
+  if ((m = /^(?:phone|number|mobile)\s+(.{10,20})$/i.exec(rest))) { const p = PHONE.test(m[1]!) ? normalisePhone(m[1]!) : null; return p ? { kind: 'phone', label, phone: p } : null; }
   const charge = rest.replace(/^(?:ordered|order|orders|add|added|charge|took|take|has|had|wants|:|-)\s*/i, '');
   return parseCharge(label, charge);
 }

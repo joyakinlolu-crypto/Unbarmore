@@ -3,7 +3,10 @@
  * Charges and deposits are insert-only rows, so two staff members adding at once never overwrite each other. Nothing reaches the books until checkout.
  * Off for every shop until an admin switches it on for one (businesses.tabs_enabled, migration 046).
  */
-import { createPendingBatch, db, type Actor } from '../db/supabase.js';
+import { createPendingBatch, db, upsertCustomer, type Actor } from '../db/supabase.js';
+import { normalisePhone } from '../lib/waLink.js';
+import { realBuyerName } from '../lib/placeholderName.js';
+import { displayPhone } from '../lib/phone.js';
 import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { watDateKey } from '../lib/money.js';
 import { reply, type Reply } from '../services/whatsapp.js';
@@ -38,9 +41,30 @@ async function tell(actor: Actor, action: string, lines: { description: string; 
   if (actor.isStaff) await notifyOwner(actor, action, lines).catch(() => undefined);
 }
 
+// ───────────── The guest's number (so a guest can be won back later) ─────────────
+
+/**
+ * Keeps the guest's number on their customer record, so WIN BACK can open their chat later. Only ever FILLS AN EMPTY number: it never replaces one that is already
+ * saved (a front desk typing a number cannot change what the owner saved), and staff are never shown a stored number. 'noname' = no real guest name to attach it to.
+ */
+async function saveGuestPhone(actor: Actor, guest: string | null | undefined, phone: string): Promise<'saved' | 'kept' | 'noname'> {
+  const name = realBuyerName(guest);
+  if (!name) return 'noname';
+  const id = await upsertCustomer(actor.business.id, name);
+  const { data } = await db.from('customers').select('phone_number').eq('id', id).eq('business_id', actor.business.id).maybeSingle();
+  const had = (data as { phone_number?: string | null } | null)?.phone_number ?? null;
+  if (had) return had === phone ? 'saved' : 'kept';
+  const r = await db.from('customers').update({ phone_number: phone }).eq('id', id).eq('business_id', actor.business.id).is('phone_number', null);
+  return r.error ? 'noname' : 'saved';
+}
+const phoneLine = (r: 'saved' | 'kept' | 'noname' | null, phone: string): string =>
+  r === 'saved' ? `📞 Number saved (${displayPhone(phone)}), so you can message this guest later.`
+    : r === 'kept' ? '📞 I already have a different number for this guest, so I did not change it.'
+      : r === 'noname' ? '📞 I need the guest\'s name to save that number. Send _ROOM 4 NAME Mr Okon_ first, then the number again.' : '';
+
 // ───────────── Open ─────────────
 
-export interface OpenSpec { label: string; guest?: string | null; nights?: number | null; rate?: number | null; deposit?: number | null; method?: TabMethod | null }
+export interface OpenSpec { label: string; guest?: string | null; phone?: string | null; nights?: number | null; rate?: number | null; deposit?: number | null; method?: TabMethod | null }
 
 export async function openTab(actor: Actor, spec: OpenSpec): Promise<Reply> {
   if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
@@ -66,10 +90,12 @@ export async function openTab(actor: Actor, spec: OpenSpec): Promise<Reply> {
     const p = await db.from('tab_payments').insert({ tab_id: tab.id, business_id: actor.business.id, amount_ngn: spec.deposit, method: spec.method ?? 'cash', added_by_user_id: actor.user.id });
     if (!p.error) { lines.push(`Deposit held: ${money(spec.deposit)} (${spec.method ?? 'cash'})`); logged.push({ description: `${label}: deposit held`, total_amount_ngn: spec.deposit }); }
   }
+  const phoneResult = spec.phone ? await saveGuestPhone(actor, tab.guest_name, spec.phone).catch(() => null) : null;
   await tell(actor, `opened ${label}${tab.guest_name ? ` for ${tab.guest_name}` : ''}`, logged.length ? logged : [{ description: label, total_amount_ngn: 0 }]);
   const key = label.toUpperCase();
   return reply(actor.phone).text(
     `🛏️ *${label}* is open${tab.guest_name ? ` for *${tab.guest_name}*` : ''}.`, ...lines,
+    spec.phone ? phoneLine(phoneResult, spec.phone) : '',
     nights ? `Until ${tab.expected_end}` : '',
     !spec.rate && !nights ? `Add the room charge: _${key} 3 nights 90k_` : '',
     '', `Add food or drinks: _${key} ordered 2 jollof 6k_`, `The bill: _${key}_ · Checkout: _${key} CHECKOUT_`,
@@ -125,6 +151,14 @@ export async function setGuestName(actor: Actor, labelRaw: string, guest: string
   const r = await db.from('tabs').update({ guest_name: guest.slice(0, 60) }).eq('id', tab.id).eq('business_id', actor.business.id).eq('status', 'open');
   if (r.error) return reply(actor.phone).text(NOT_READY);
   return reply(actor.phone).text(`✅ *${label}* is now for *${guest}*.`);
+}
+
+export async function setGuestPhone(actor: Actor, labelRaw: string, phone: string): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  const label = cleanLabel(labelRaw);
+  const tab = label ? await findOpen(actor.business.id, label) : null;
+  if (!label || !tab) return noOpen(label ?? 'that room');
+  return reply(actor.phone).text(phoneLine(await saveGuestPhone(actor, tab.guest_name, phone).catch(() => null), phone) || NOT_READY);
 }
 
 // ───────────── Show ─────────────
@@ -268,6 +302,7 @@ export async function runTabCommand(actor: Actor, c: import('../lib/tabs.js').Ta
     case 'charge': return addCharges(actor, c.label, [{ item: c.item, qty: c.qty, amount: c.amount }]);
     case 'deposit': return addDeposit(actor, c.label, c.amount, c.method);
     case 'name': return setGuestName(actor, c.label, c.guest);
+    case 'phone': return setGuestPhone(actor, c.label, c.phone);
     case 'show': return showTab(actor, c.label);
     case 'checkout': return checkoutTab(actor, c.label, c.pay);
     case 'cancel': return cancelTab(actor, c.label);
@@ -276,7 +311,7 @@ export async function runTabCommand(actor: Actor, c: import('../lib/tabs.js').Ta
 
 /** The same actions, when the owner or front desk SAYS them in a voice note (the router has turned the words into a structured request). */
 export interface BrainTab {
-  action: 'open' | 'charge' | 'deposit' | 'show' | 'checkout' | 'cancel'; room?: string; guest_name?: string; nights?: number; rate_ngn?: number; amount_ngn?: number;
+  action: 'open' | 'charge' | 'deposit' | 'show' | 'checkout' | 'cancel'; room?: string; guest_name?: string; guest_phone?: string; nights?: number; rate_ngn?: number; amount_ngn?: number;
   payment_method?: 'cash' | 'transfer' | 'pos' | 'owes'; items?: { item_name: string; quantity: number; total_ngn: number; section?: string }[];
 }
 export async function tabFromBrain(actor: Actor, t: BrainTab | undefined, clarification?: string | null): Promise<Reply> {
@@ -286,7 +321,7 @@ export async function tabFromBrain(actor: Actor, t: BrainTab | undefined, clarif
   if (!t.room) return reply(actor.phone).text(clarification ?? 'Which room? Say it like _Room 4_.');
   const method = t.payment_method && t.payment_method !== 'owes' ? t.payment_method : null;
   switch (t.action) {
-    case 'open': return openTab(actor, { label: t.room, guest: t.guest_name, nights: t.nights, rate: t.rate_ngn, deposit: t.amount_ngn, method });
+    case 'open': return openTab(actor, { label: t.room, guest: t.guest_name, phone: normalisePhone(t.guest_phone ?? ''), nights: t.nights, rate: t.rate_ngn, deposit: t.amount_ngn, method });
     case 'charge': return addCharges(actor, t.room, (t.items ?? []).map((i) => ({ item: i.item_name, qty: i.quantity, amount: i.total_ngn, section: i.section })));
     case 'deposit': return t.amount_ngn ? addDeposit(actor, t.room, t.amount_ngn, method) : reply(actor.phone).text(clarification ?? 'How much was the deposit?');
     case 'show': return showTab(actor, t.room);

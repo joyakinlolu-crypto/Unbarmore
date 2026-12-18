@@ -27,10 +27,24 @@ describe('amounts and dates', () => {
 
 describe('typed commands', () => {
   it('opening a room', () => {
-    expect(parseTabCommand('OPEN ROOM 4 Mr Okon 3 nights 30k a night deposit 50k transfer')).toEqual({ kind: 'open', label: 'Room 4', guest: 'Mr Okon', nights: 3, rate: 30000, deposit: 50000, method: 'transfer' });
+    expect(parseTabCommand('OPEN ROOM 4 Mr Okon 3 nights 30k a night deposit 50k transfer')).toEqual({ kind: 'open', label: 'Room 4', guest: 'Mr Okon', phone: null, nights: 3, rate: 30000, deposit: 50000, method: 'transfer' });
     expect(parseTabCommand('check in suite a Mrs Ade 2 nights 45,000 per night')).toMatchObject({ kind: 'open', label: 'Suite A', guest: 'Mrs Ade', nights: 2, rate: 45000, deposit: null });
-    expect(parseTabCommand('open room 7 Chika')).toEqual({ kind: 'open', label: 'Room 7', guest: 'Chika', nights: null, rate: null, deposit: null, method: null });
+    expect(parseTabCommand('open room 7 Chika')).toEqual({ kind: 'open', label: 'Room 7', guest: 'Chika', phone: null, nights: null, rate: null, deposit: null, method: null });
     expect(parseTabCommand('open room 7')).toMatchObject({ kind: 'open', guest: null });
+  });
+  it('the guest\'s phone number: taken out of the name, never confused with an amount, all the usual ways of writing it', () => {
+    expect(parseTabCommand('open room 4 Mr Okon 08031234567 3 nights 30k a night deposit 50k')).toEqual({ kind: 'open', label: 'Room 4', guest: 'Mr Okon', phone: '2348031234567', nights: 3, rate: 30000, deposit: 50000, method: null });
+    expect(parseTabCommand('open room 4 Ada 0803 123 4567')).toMatchObject({ guest: 'Ada', phone: '2348031234567' });
+    expect(parseTabCommand('open room 4 Ada +234 803 123 4567 1 night 20k a night')).toMatchObject({ guest: 'Ada', phone: '2348031234567', nights: 1, rate: 20000 });
+    expect(parseTabCommand('open room 4 Ada 0705-123-4567')).toMatchObject({ phone: '2347051234567' });
+    expect(parseTabCommand('open room 4 Ada deposit 50000 3 nights 30000 a night')).toMatchObject({ phone: null, deposit: 50000, nights: 3, rate: 30000 });
+    expect(parseTabCommand('open room 4 Ada deposit 08031234567')).toMatchObject({ phone: '2348031234567' });
+    expect(parseTabCommand('open room 4 Ada 12345')).toMatchObject({ phone: null });
+  });
+  it('ROOM 4 PHONE 0803…: only a real number', () => {
+    expect(parseTabCommand('room 4 phone 08031234567')).toEqual({ kind: 'phone', label: 'Room 4', phone: '2348031234567' });
+    expect(parseTabCommand('ROOM 4 NUMBER 0803 123 4567')).toEqual({ kind: 'phone', label: 'Room 4', phone: '2348031234567' });
+    for (const t of ['room 4 phone 12345678901', 'room 4 phone', 'room 4 phone 30k', 'room 4 phone 0803']) expect(parseTabCommand(t), t).toBeNull();
   });
   it('adding charges: the line total, or "each"', () => {
     expect(parseTabCommand('ROOM 4 ordered 2 jollof 6k')).toEqual({ kind: 'charge', label: 'Room 4', item: 'jollof', qty: 2, amount: 6000 });

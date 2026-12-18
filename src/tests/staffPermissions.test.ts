@@ -1176,7 +1176,7 @@ describe('room tabs: off for every shop that was not switched on, and a clear li
   });
   it('staff may open, add, deposit, look and check out; only the owner may cancel a tab or see the section totals', () => {
     const cap = (raw: string) => classifyCommand(COMMAND_ROUTES, ctx(true, raw, true))!.capability;
-    for (const raw of ['OPEN ROOM 4 Mr Okon', 'ROOM 4 ordered 2 jollof 6k', 'ROOM 4 deposit 20k', 'ROOM 4', 'TABS', 'ROOM 4 CHECKOUT', 'ROOM 4 name Ada']) expect(can({ isStaff: true, business: business() as never }, cap(raw)), raw).toBe(true);
+    for (const raw of ['OPEN ROOM 4 Mr Okon', 'ROOM 4 ordered 2 jollof 6k', 'ROOM 4 deposit 20k', 'ROOM 4', 'TABS', 'ROOM 4 CHECKOUT', 'ROOM 4 name Ada', 'ROOM 4 phone 08031234567']) expect(can({ isStaff: true, business: business() as never }, cap(raw)), raw).toBe(true);
     for (const raw of ['CANCEL ROOM 4', 'SECTIONS']) expect(can({ isStaff: true, business: business() as never }, cap(raw)), raw).toBe(false);
   });
   it('spoken (the router\'s TAB intent) is decided by the action, and an unknown or missing action is refused to staff', () => {

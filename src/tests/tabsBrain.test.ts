@@ -15,6 +15,11 @@ describe('the router prompt', () => {
     expect(p).toContain('TAB → "tab"'); expect(p).toContain('{action:open,room:"Room 4"'); expect(p).toContain('{action:charge,room:"Room 4"'); expect(p).toContain('{action:checkout,room:"Room 4"');
     expect(p).toContain('A sale that names NO room is still LOG_TRANSACTION');
   });
+  it('the number the guest gave is asked for only when said, never invented', () => {
+    const p = ROUTER_SYSTEM(biz(true)); expect(p).toContain('guest_phone if a number was said');
+    expect(BrainSchema.safeParse({ language: 'english', intent: 'TAB', tab: { action: 'open', room: 'Room 4', guest_name: 'Ada', guest_phone: '0803 123 4567' } }).success).toBe(true);
+    expect(BrainSchema.safeParse({ language: 'english', intent: 'TAB', tab: { action: 'open', room: 'Room 4', guest_phone: 'x'.repeat(31) } }).success).toBe(false);
+  });
   it('the only difference between the two prompts is the room-bill paragraph', () => {
     const on = ROUTER_SYSTEM(biz(true)), off = ROUTER_SYSTEM(biz());
     expect(on.length).toBeGreaterThan(off.length);
