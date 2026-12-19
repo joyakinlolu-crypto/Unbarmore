@@ -211,6 +211,26 @@ describe('typed and spoken commands reach the same actions', () => {
   });
 });
 
+describe('what the AI answers is checked here, because the answer shape carries no limits', () => {
+  it('nonsense numbers and over-long words are cut down or ignored, never trusted', async () => {
+    await tabFromBrain(actor(), { action: 'open', room: 'Room 2', guest_name: 'A'.repeat(200), nights: 100, rate_ngn: -5, amount_ngn: 1.7e12 });
+    expect(tabs()[0]!.guest_name!.length).toBe(60); expect(items()).toHaveLength(0); expect(mem.tables.tab_payments ?? []).toHaveLength(0); expect(tabs()[0]!.expected_end).toBeNull();
+    await openTab(actor(), { label: 'Room 3', guest: 'Ada', nights: 1, rate: 10000 });
+    const r = await tabFromBrain(actor(), { action: 'charge', room: 'Room 3', items: [{ item_name: 'x'.repeat(500), quantity: 2, total_ngn: 4000.4 }, { item_name: 'bad', quantity: -1, total_ngn: 100 }, { item_name: 'bad2', quantity: 1, total_ngn: -5 }, { item_name: 'NaN', quantity: 1, total_ngn: Number.NaN }] });
+    const mine = items().filter((i) => i.item.startsWith('xxx')); expect(mine).toHaveLength(1); expect(mine[0]!.item.length).toBe(80); expect(mine[0]!.amount_ngn).toBe(4000);
+    expect(items().some((i) => /bad|NaN/.test(i.item))).toBe(false); expect(body(r)).toContain('₦');
+  });
+  it('more than 20 charge lines in one answer: only the first 20 are used', async () => {
+    await openTab(actor(), { label: 'Room 3', guest: 'Ada' });
+    await tabFromBrain(actor(), { action: 'charge', room: 'Room 3', items: Array.from({ length: 30 }, (_, i) => ({ item_name: `item${i}`, quantity: 1, total_ngn: 100 })) });
+    expect(items()).toHaveLength(20);
+  });
+  it('a room name that is too long, or an unknown action, does nothing harmful', async () => {
+    expect(body(await tabFromBrain(actor(), { action: 'show', room: 'Room 4 '.repeat(20) }))).toContain('no open tab');
+    expect(body(await tabFromBrain(actor(), { action: 'refund' as never, room: 'Room 4' }))).toContain('Tell me the room');
+  });
+});
+
 describe('money by section (owner only)', () => {
   const sale = (section: string | null, total: number, paid: number, over: Record<string, unknown> = {}) => ({ business_id: 'b1', tx_type: 'sale', status: 'confirmed', section, total_amount_ngn: total, amount_paid_ngn: paid, transaction_date: new Date().toISOString(), ...over });
   it('adds up sold and received per section, only checked-out tab entries, only this business, only confirmed, only in the period', async () => {

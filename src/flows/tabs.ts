@@ -314,19 +314,31 @@ export interface BrainTab {
   action: 'open' | 'charge' | 'deposit' | 'show' | 'checkout' | 'cancel'; room?: string; guest_name?: string; guest_phone?: string; nights?: number; rate_ngn?: number; amount_ngn?: number;
   payment_method?: 'cash' | 'transfer' | 'pos' | 'owes'; items?: { item_name: string; quantity: number; total_ngn: number; section?: string }[];
 }
-export async function tabFromBrain(actor: Actor, t: BrainTab | undefined, clarification?: string | null): Promise<Reply> {
+/** The answer schema carries no limits (the AI service refuses a schema with many), so every limit is checked HERE, on the answer, before anything is used. */
+const whole = (n: unknown): number | null => (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 500_000_000 ? Math.round(n) : null);
+const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+
+export async function tabFromBrain(actor: Actor, raw: BrainTab | undefined, clarification?: string | null): Promise<Reply> {
   if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
-  if (!t) return reply(actor.phone).text(clarification ?? 'Tell me the room and what happened, like: _Room 4 ordered 2 jollof 6k_');
+  if (!raw) return reply(actor.phone).text(clarification ?? 'Tell me the room and what happened, like: _Room 4 ordered 2 jollof 6k_');
+  const t = { ...raw, room: text(raw.room, 24) };
   if (t.action === 'show' && !t.room) return tabsList(actor);
   if (!t.room) return reply(actor.phone).text(clarification ?? 'Which room? Say it like _Room 4_.');
   const method = t.payment_method && t.payment_method !== 'owes' ? t.payment_method : null;
   switch (t.action) {
-    case 'open': return openTab(actor, { label: t.room, guest: t.guest_name, phone: normalisePhone(t.guest_phone ?? ''), nights: t.nights, rate: t.rate_ngn, deposit: t.amount_ngn, method });
-    case 'charge': return addCharges(actor, t.room, (t.items ?? []).map((i) => ({ item: i.item_name, qty: i.quantity, amount: i.total_ngn, section: i.section })));
-    case 'deposit': return t.amount_ngn ? addDeposit(actor, t.room, t.amount_ngn, method) : reply(actor.phone).text(clarification ?? 'How much was the deposit?');
+    case 'open': {
+      const nights = whole(t.nights);
+      return openTab(actor, { label: t.room, guest: text(t.guest_name, 60), phone: normalisePhone(text(t.guest_phone, 30) ?? ''), nights: nights && nights >= 1 && nights <= 60 ? nights : null, rate: whole(t.rate_ngn) || null, deposit: whole(t.amount_ngn) || null, method });
+    }
+    case 'charge': {
+      const lines = (Array.isArray(t.items) ? t.items : []).slice(0, 20).map((i) => ({ item: text(i?.item_name, 80) ?? '', qty: typeof i?.quantity === 'number' && i.quantity > 0 && i.quantity <= 1000 ? i.quantity : 0, amount: whole(i?.total_ngn) ?? -1, section: text(i?.section, 12) }));
+      return addCharges(actor, t.room, lines);
+    }
+    case 'deposit': { const amount = whole(t.amount_ngn); return amount ? addDeposit(actor, t.room, amount, method) : reply(actor.phone).text(clarification ?? 'How much was the deposit?'); }
     case 'show': return showTab(actor, t.room);
     case 'checkout': return checkoutTab(actor, t.room, t.payment_method ?? null);
     case 'cancel': return cancelTab(actor, t.room);
+    default: return reply(actor.phone).text(clarification ?? 'Tell me the room and what happened, like: _Room 4 ordered 2 jollof 6k_');
   }
 }
 
