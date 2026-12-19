@@ -44,20 +44,32 @@ export function myClientsText(stats: ClientStat[]): string {
     ...top.map((c, i) => `${i + 1}. ${c.name} — ${ngn(c.spent)} spent · ${ago(c.lastBuy)}${c.owes > 0 ? ` · owes ${ngn(c.owes)}` : ''}${c.phone ? ' 📞' : ''}`),
     stats.length > top.length ? `…and ${stats.length - top.length} more in your dashboard.` : '',
     '',
-    gone > 0 ? `👋 ${gone} ${gone === 1 ? 'customer hasn\'t' : 'customers haven\'t'} bought in ${LAPSED_AFTER_DAYS}+ days. Say *BRING BACK* for ready-to-send messages.` : '',
+    gone > 0 ? `👋 ${gone} ${gone === 1 ? 'customer hasn\'t' : 'customers haven\'t'} bought in ${LAPSED_AFTER_DAYS}+ days. Say *LOST CUSTOMERS* to see them, or *BRING BACK* for ready-to-send messages.` : '',
     '📞 = I have their number, so messages open straight to their chat.',
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 }
 
+const LOST_LIST_MAX = 25;
+
+/**
+ * The whole list of customers who have not bought for LAPSED_AFTER_DAYS days: how many days each, what they spent with you before, and whether their number is saved
+ * (📞 = a message opens straight to their chat). Biggest spenders first, so the ones worth a call come first.
+ */
 export function lapsedText(stats: ClientStat[]): string {
   const list = lapsed(stats);
   if (!list.length) return `🎉 Nobody has gone quiet. Every customer on your list has bought within ${LAPSED_AFTER_DAYS} days.`;
+  const shown = list.slice(0, LOST_LIST_MAX);
+  const total = list.reduce((a, c) => a + c.spent, 0);
   return [
-    `*Customers who have not bought for ${LAPSED_AFTER_DAYS} days*`,
-    ...list.slice(0, 15).map((c, i) => `${i + 1}. ${c.name} — ${ago(c.lastBuy)} · spent ${ngn(c.spent)}`),
+    `*${list.length} ${list.length === 1 ? 'customer has' : 'customers have'} not bought for ${LAPSED_AFTER_DAYS} days or more*`,
+    `They spent ${ngn(total)} with you before.`,
     '',
-    'A past customer is the cheapest sale you can make. Say *BRING BACK* and I\'ll write the messages.',
-  ].join('\n');
+    ...shown.map((c, i) => `${i + 1}. ${c.name}: ${daysSince(c.lastBuy!)} days · spent ${ngn(c.spent)}${c.phone ? ' 📞' : ''}`),
+    list.length > shown.length ? `…and ${list.length - shown.length} more.` : '',
+    '',
+    '📞 = I have their number, so a message opens straight to their chat.',
+    'A past customer is the cheapest sale you can make. Say *BRING BACK* and I\'ll write messages for the first 5.',
+  ].filter((l, i, arr) => l !== '' || arr[i - 1] !== '').join('\n');
 }
 
 const firstName = (n: string) => n.trim().split(/\s+/)[0]!;

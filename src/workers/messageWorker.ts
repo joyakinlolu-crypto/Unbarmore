@@ -928,6 +928,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     return reply(c.actor.phone).text('✅ Done. Your business name is now your logo on receipts.');
   } }),
   defineRoute({ id: 'my-clients', match: (c) => ['MY CLIENTS', 'MY CUSTOMERS', 'CLIENTS', 'CUSTOMERS'].includes(c.upper), capability: 'view_customers', run: (c) => myClientsReply(c.actor) }),
+  defineRoute({ id: 'lost-customers', match: (c) => ['LOST CUSTOMERS', 'MY LOST CUSTOMERS', 'LOST CLIENTS', 'CUSTOMERS I LOST', 'LOSTCUSTOMERS'].includes(c.upper), capability: 'view_lapsed_customers', run: (c) => lapsedReply(c.actor) }),
   defineRoute({ id: 'win-back', match: (c) => ['WIN BACK', 'WINBACK', 'WIN-BACK', 'BRING BACK', 'BRING BACK CUSTOMERS', 'BRINGBACK'].includes(c.upper), capability: 'customer_outreach', run: (c) => customerMessagesReply(c.actor, 'winback') }),
   defineRoute({ id: 'thank', match: (c) => ['THANK', 'THANK CUSTOMERS', 'THANK BEST CUSTOMERS', 'VIP'].includes(c.upper), capability: 'customer_outreach', run: (c) => customerMessagesReply(c.actor, 'thank_top') }),
   defineRoute({ id: 'getting-started', match: (c) => ['START', 'GETTING STARTED', 'GUIDE', 'HOW IT WORKS', 'HOW DOES THIS WORK', 'HOW DOES IT WORK'].includes(c.upper), capability: 'view_setup_checklist', run: (c) => checklistReply(c.actor) }),
@@ -1090,7 +1091,7 @@ function helpMenu(actor: Actor): Reply {
     '🧾 Transfer screenshot → suspicious-screenshot check',
     '❓ Ask: "who owes me?", "profit this week"',
     '💬 Paste a customer\'s "too cost" → closing replies',
-    '👥 MY CLIENTS · BRING BACK (customers who have not bought lately) · LOGO (your receipt logo) · BUY VIDEOS (3 more videos, no watermark, ₦1,500) · MY NUMBER (the number shown on your videos) · RENAME BUSINESS (change your business name)',
+    '👥 MY CLIENTS · LOST CUSTOMERS (who has not bought for 30 days) · BRING BACK (messages to write to them) · LOGO (your receipt logo) · BUY VIDEOS (3 more videos, no watermark, ₦1,500) · MY NUMBER (the number shown on your videos) · RENAME BUSINESS (change your business name)',
     '🧠 Ask me about your business: pricing, customers, stock, cash flow',
     '',
     '📊 DASHBOARD — charts + an AI advisor on the web (unlimited on paid plans)',
