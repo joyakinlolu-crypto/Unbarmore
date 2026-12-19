@@ -127,7 +127,7 @@ describe('MY BILLS list: each bill is judged by its own date and frequency', () 
   });
   it('a date that has passed with no payment recorded is flagged overdue, with how to pay it', async () => {
     const k = mk(); await add(k, 'Ngozi salary 80k monthly 28th'); store.bills[0].next_due_date = '2026-12-01';
-    expect(txt(await myBillsReply(owner))).toMatch(/⚠️ overdue: was due 1 Dec \(8 days ago\).*BILL PAID ngozi salary/);
+    expect(txt(await myBillsReply(owner))).toMatch(/⚠️ late: was due 1 Dec \(8 days ago\).*BILL PAID ngozi salary/);
   });
   it('soonest first, paused ones last and marked', async () => {
     const k = mk(); await add(k); await add(k, 'Ngozi salary 80k monthly 28th'); await add(k, 'Generator fuel 20k weekly tomorrow');

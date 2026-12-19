@@ -10,7 +10,7 @@ const walk = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const 
 /** Code without comment lines: what can reach an owner's screen. */
 const visibleSource = (dirs: string[]) => dirs.flatMap(walk).map((f) => ({ f: path.relative(root, f), code: readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n') }));
 
-const BANNED = ['Chase debts', 'Open inquiries', 'No open inquiries', 'Inquiries last week', 'Inflation Shield', 'outstanding balance', 'Win back', 'Clear dead stock', 'No dead stock', 'Chase every customer', 'Tap to chase', 'chase payments', 'Chase these first'];
+const BANNED = ['days overdue', '⚠️ overdue', 'Chase debts', 'Open inquiries', 'No open inquiries', 'Inquiries last week', 'Inflation Shield', 'outstanding balance', 'Win back', 'Clear dead stock', 'No dead stock', 'Chase every customer', 'Tap to chase', 'chase payments', 'Chase these first'];
 
 describe('owners are not shown bookkeeping words', () => {
   const files = visibleSource(['src/flows', 'src/lib', 'src/jobs', 'src/workers', 'src/services', 'src/outreach', 'web/src/app', 'web/src/lib', 'web/src/components']);
