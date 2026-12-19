@@ -224,7 +224,7 @@ describe('what staff CAN still do by typing', () => {
   it('BALANCE gives staff a plain yes/no, never the amount or a statement link', async () => {
     h.state.tables.customers = CUSTOMERS;
     const r = await say(as('staff'), 'BALANCE Mama Tunde');
-    expect(r).toContain('outstanding balance'); expect(r).not.toMatch(/25,?000|₦|wa\.me|statement/i);
+    expect(r).toContain('still owing'); expect(r).not.toMatch(/25,?000|₦|wa\.me|statement/i);
   });
 });
 
@@ -293,7 +293,7 @@ describe('AI intents: the model proposes, the code decides', () => {
     h.state.tables.customers = CUSTOMERS;
     brain({ intent: 'QUERY_BUSINESS', query: { kind: 'debtors', customer_name: 'Mama Tunde' } });
     const r = await say(as('staff'), 'does Mama Tunde owe');
-    expect(r).toContain('outstanding balance'); expect(r).not.toMatch(/25,?000|₦|days/i);
+    expect(r).toContain('still owing'); expect(r).not.toMatch(/25,?000|₦|days/i);
   });
   it('staff: ordinary intents are allowed', async () => {
     for (const intent of ['DRAFT_SALES_REPLY', 'CREATE_VIDEO_SCRIPT', 'BUSINESS_ADVICE', 'HELP', 'OFF_TOPIC', 'ACKNOWLEDGE', 'CORRECT_LAST', 'NOT_SUPPORTED', 'UNDO_LAST']) {
@@ -389,7 +389,7 @@ describe('the sensitive functions enforce permissions themselves (a new route ca
   it('balanceReply for staff is only a yes/no', async () => {
     h.state.tables.customers = CUSTOMERS;
     const r = out(await balanceReply(staffActor(), 'Mama'));
-    expect(r).toContain('outstanding balance'); expect(r).not.toMatch(/₦|25,?000|wa\.me/);
+    expect(r).toContain('still owing'); expect(r).not.toMatch(/₦|25,?000|wa\.me/);
   });
 });
 
@@ -399,7 +399,7 @@ const batchRows = (over: Record<string, unknown>[], by = 'u-staff') => over.map(
   unit_price_ngn: 25000, total_amount_ngn: 50000, amount_paid_ngn: 50000, balance_due_ngn: 0, payment_method: 'cash', status: 'pending_confirm', source_channel: 'whatsapp_text',
   confirmed_at: null, transaction_date: NOW(), customers: null, ...o,
 }));
-const SECRETS = /987,?654|777,?777|Today|Profit|Sales ·|Spent|got back|Inflation|₦15,000|cost you|margin/i;
+const SECRETS = /987,?654|777,?777|Today|Profit|Sales ·|Spent|got back|Inflation|Price-rise alert|₦15,000|cost you|margin/i;
 
 describe('a staff member\'s confirmation and undo never disclose the business\'s money', () => {
   it('confirming a sale: only their own entry comes back', async () => {
@@ -431,10 +431,10 @@ describe('a staff member\'s confirmation and undo never disclose the business\'s
     h.state.tables.products = [{ ...PRODUCTS[0], cost_price_ngn: 15000 }];
     h.state.tables.transactions = batchRows([{ tx_type: 'restock', product_id: 'p1', unit_price_ngn: 17000, total_amount_ngn: 170000, amount_paid_ngn: 170000, description: 'Lace restock' }]);
     const r = await press(as('staff', { staff_can_record_expenses_and_restock: true }), 'TXC:batch1');
-    expect(r).toContain('Saved'); expect(r).not.toMatch(/Inflation|15,000|margin|cost went up/i);
+    expect(r).toContain('Saved'); expect(r).not.toMatch(/Inflation|Price-rise alert|15,000|margin|cost went up|now costs you/i);
     expect(touched('products')).toBe(false);
     h.state.log = []; h.state.tables.transactions = batchRows([{ tx_type: 'restock', product_id: 'p1', unit_price_ngn: 17000, total_amount_ngn: 170000, amount_paid_ngn: 170000, description: 'Lace restock' }], 'u-owner');
-    expect(await press(as('owner'), 'TXC:batch1')).toContain('Inflation Shield');
+    expect(await press(as('owner'), 'TXC:batch1')).toContain('Price-rise alert');
   });
   it('undoing: no totals, and the owner is told', async () => {
     h.state.tables.transactions = batchRows([{ status: 'confirmed' }]);
@@ -472,7 +472,7 @@ describe('credit warnings', () => {
   it('staff get a plain warning: no amount, no days', async () => {
     h.state.tables.customers = CUSTOMERS; brain(sale);
     const r = await say(as('staff'), 'sold on credit to Mama Tunde');
-    expect(r).toContain('outstanding balance'); expect(r).toContain('confirm with the owner');
+    expect(r).toContain('still owing'); expect(r).toContain('check with the owner');
     expect(r).not.toMatch(/25,?000/); expect(r).not.toMatch(/\bdays\b/);
     expect(STAFF_CREDIT_WARNING).not.toMatch(/\d/);
   });
@@ -482,7 +482,7 @@ describe('credit warnings', () => {
   });
   it('a customer who owes nothing gives staff no warning', async () => {
     h.state.tables.customers = [{ ...CUSTOMERS[0], outstanding_debt_ngn: 0 }]; brain(sale);
-    expect(await say(as('staff'), 'sold on credit to Mama Tunde')).not.toContain('outstanding balance');
+    expect(await say(as('staff'), 'sold on credit to Mama Tunde')).not.toContain('still owing');
   });
 });
 
@@ -848,7 +848,7 @@ describe('route shadowing: no earlier route captures a message meant for a later
   it('"STATEMENT FOR <customer>" as staff is only a yes/no: no statement, no report, no amount, no money data read', async () => {
     h.state.tables.customers = CUSTOMERS;
     const r = await say(as('staff'), 'STATEMENT FOR Mama Tunde');
-    expect(r).toContain('outstanding balance'); expect(r).not.toMatch(/₦|25,?000|wa\.me|Balance to pay/);
+    expect(r).toContain('still owing'); expect(r).not.toMatch(/₦|25,?000|wa\.me|Balance to pay/);
     for (const rpc of ['ledger_summary', 'expenses_by_category', 'top_products']) expect(rpcCalled(rpc)).toBe(false);
     expect(touched('transactions')).toBe(false);
   });
@@ -898,14 +898,14 @@ describe('staff-accessible handlers: BALANCE', () => {
     h.state.tables.customers = [CUSTOMERS[0], { ...CUSTOMERS[0], id: 'c2', name: 'Baba Tunde', name_key: 'baba tunde', outstanding_debt_ngn: 0 }];
     const r = await say(as('staff'), 'BALANCE Tunde');
     expect(r).toContain('full name');
-    expect(r).not.toMatch(/Mama|Baba|outstanding|owes|₦/);
+    expect(r).not.toMatch(/Mama|Baba|outstanding|owes|owing|₦/);
   });
   it('one match: only yes or no; never an amount, a date, a history, a link or a phone', async () => {
     h.state.tables.customers = CUSTOMERS;
     h.state.tables.transactions = batchRows([{ customer_id: 'c1' }]);
     for (const q of ['BALANCE Mama Tunde', 'balance of mama', 'STATEMENT FOR Mama']) {
       const r = await say(as('staff'), q);
-      expect(r, q).toContain('outstanding balance');
+      expect(r, q).toContain('still owing');
       expect(r, q).not.toMatch(/₦|\d{2,}|wa\.me|statement|Lace/i);
     }
     expect(touched('transactions')).toBe(false);          // no purchase history was even read
@@ -1185,6 +1185,13 @@ describe('room tabs: off for every shop that was not switched on, and a clear li
     for (const a of ['cancel', 'delete', '', undefined]) expect(reqCaps({ intent: 'TAB', tab: { action: a } }).every((c) => can(staff, c)), String(a)).toBe(false);
     expect(reqCaps({ intent: 'TAB', tab: null }).every((c) => can(staff, c))).toBe(false);
     expect(Object.keys(TAB_ACTION_CAPABILITY).sort()).toEqual(['cancel', 'charge', 'checkout', 'deposit', 'open', 'show']);
+  });
+  it('the plain-words commands reach the same routes as the old ones (and staff keep their permissions)', () => {
+    const route = (raw: string, staff = false) => classifyCommand(COMMAND_ROUTES, ctx(staff, raw, false))?.id;
+    for (const raw of ['ASK FOR MONEY', 'GET MY MONEY', 'CHASE', 'ask for my money pidgin']) expect(route(raw), raw).toBe('chase');
+    for (const raw of ['BRING BACK', 'bring back customers', 'WIN BACK', 'WINBACK']) expect(route(raw), raw).toBe('win-back');
+    expect(can({ isStaff: true, business: business() as never }, classifyCommand(COMMAND_ROUTES, ctx(true, 'ASK FOR MONEY', false))!.capability)).toBe(false);   // owner only, as CHASE always was
+    expect(can({ isStaff: true, business: business() as never }, classifyCommand(COMMAND_ROUTES, ctx(true, 'BRING BACK', false))!.capability)).toBe(false);
   });
   it('the checkout buttons are staff-usable, with the same permission as typing CHECKOUT', () => { expect(buttonCapability('TABPM:abc:cash')).toBe('tab_checkout'); expect(can({ isStaff: true, business: business() as never }, 'tab_checkout')).toBe(true); });
 });

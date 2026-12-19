@@ -113,7 +113,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
             </ul>
           </div>
         </div>
-        <p className="mt-4 rounded-2xl bg-mist p-4 text-center text-sm text-slate-700">A part-time assistant to write down sales, chase debts and make adverts can cost <b>₦100,000 a month or more</b>. Unbarmore Starter is <b>{ngn(P.starter.monthly)}</b>, and the first {P.trialDays} days are free.</p>
+        <p className="mt-4 rounded-2xl bg-mist p-4 text-center text-sm text-slate-700">A part-time assistant to write down sales, collect what people owe you and make adverts can cost <b>₦100,000 a month or more</b>. Unbarmore Starter is <b>{ngn(P.starter.monthly)}</b>, and the first {P.trialDays} days are free.</p>
       </section>
 
       <section className="pb-6">

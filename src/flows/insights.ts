@@ -87,7 +87,7 @@ export async function answerQuery(
         `*Customers owing you — ${ngn(total)} total*`,
         ...list.map((d, i) => `${i + 1}. ${d.name} — ${ngn(d.outstanding_debt_ngn)}${d.debt_since && daysSince(d.debt_since) >= 1 ? ` (${daysSince(d.debt_since)}d)` : ''}`),
         '',
-        'Reply *CHASE* for ready-to-forward reminder messages.',
+        'Reply *ASK FOR MONEY* for ready-to-forward reminder messages.',
       ].join('\n');
     }
     case 'top_products': {
@@ -109,7 +109,7 @@ export async function answerQuery(
     case 'dead_stock': {
       if (isServiceShop(b)) return 'You sell services, so there is no stock to go dead. Ask me *who owes me*, *my profit* or *my best customers*.';
       const list = await deadStock(b.id);
-      if (!list.length) return 'No dead stock — everything has sold in the last 21 days. 💪';
+      if (!list.length) return 'Everything is selling. Nothing has sat for 21 days. 💪';
       return [
         '*Not moving (21+ days)*',
         ...list.map((p) => `• ${p.name} — ${p.stock_qty} left, ${daysSince(p.last_sold_at)}d since last sale`),
@@ -129,6 +129,6 @@ export async function answerQuery(
       return ['*Stock left*', ...list.map((p) => `• ${p.name}: ${Math.max(0, Number(p.stock_qty))}`)].join('\n');
     }
     default:
-      return 'I can tell you: profit, who owes you, best sellers, dead stock, expenses, stock left.';
+      return 'I can tell you: profit, who owes you, best sellers, goods that are not selling, expenses, stock left.';
   }
 }

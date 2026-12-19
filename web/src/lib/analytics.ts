@@ -198,7 +198,7 @@ export function expenseInsight(bars: Bar[]): string {
 export function agingInsight(bars: Bar[]): string {
   const total = bars.reduce((a, b) => a + b.value, 0); if (!total) return 'Nobody owes you money.';
   const old = bars[2]!.value + bars[3]!.value;
-  return old > 0 ? `${money(old)} has been owed for over 30 days (${pct(old, total)}% of what you're owed). Chase these first.` : `All ${money(total)} owed to you is under 30 days old. Collect before it gets old.`;
+  return old > 0 ? `${money(old)} has been owed for over 30 days (${pct(old, total)}% of what you're owed). Ask for these first.` : `All ${money(total)} owed to you is under 30 days old. Collect before it gets old.`;
 }
 export function compareInsight(cur: Totals, prev: Totals): string {
   if (!prev.revenue && !prev.spend) return 'Not enough history yet to compare.';

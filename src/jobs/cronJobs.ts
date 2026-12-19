@@ -265,8 +265,8 @@ async function sendCeoReport(biz: Business): Promise<void> {
     const wk = periodRange('this_week');
     const billsNote = await billsProfitNote(biz.id, wk.from, wk.to);                    // bills that fell due this week and are not recorded as paid
     if (billsNote.length) r.text('', ...billsNote);
-    if (rep.debtors.length) r.button('BTN_CHASE_DEBT', '💬 Chase debts');
-    if (rep.deadStock.length) r.button('BTN_DEADSTOCK_PROMO', '🎬 Clear dead stock');
+    if (rep.debtors.length) r.button('BTN_CHASE_DEBT', '💬 Ask for my money');
+    if (rep.deadStock.length) r.button('BTN_DEADSTOCK_PROMO', '🎬 Sell slow goods');
     // Free-window version carries a 1-tap login link to the full dashboard (templates can't carry a per-user token).
     const link = await createOwnerMagicLink(biz.id).catch(() => null);
     if (link) r.text('', `📊 Full charts & AI advisor: ${link}`);

@@ -463,7 +463,7 @@ describe('invoice: customer phone, payment plan, part-payments', () => {
     expect(lines).toEqual([['2 × Lace', 100_000, 53_500], ['1 × Gele', 5_000, 0], ['Delivery', 2_000, 0]]);          // money received fills the lines in order
     expect(m.batches[0]!.reduce((a: number, d: any) => a + d.amount_paid_ngn, 0)).toBe(53_500); expect(m.batches[0]!.every((d: any) => d.customer_name === 'Mama Tunde')).toBe(true);
     expect(m.quotes[0]).toMatchObject({ status: 'paid', paid_method: 'transfer' });
-    const t = body(r); expect(t).toContain('₦53,500 received'); expect(t).toContain('Mama Tunde still owes ₦53,500'); expect(t).toContain('remind you that morning'); expect(t).toContain('CHASE');
+    const t = body(r); expect(t).toContain('₦53,500 received'); expect(t).toContain('Mama Tunde still owes ₦53,500'); expect(t).toContain('remind you that morning'); expect(t).toContain('ASK FOR MONEY');
     const due = m.otherUpdates.find((u) => u.table === 'customers' && 'debt_due_date' in (u.patch as object));
     expect((due!.patch as { debt_due_date: string }).debt_due_date).toBe(m.quotes[0]!.payment_plan[1].due);
   });

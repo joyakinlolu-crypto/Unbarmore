@@ -159,17 +159,17 @@ export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'englis
     `💬 *${ngn(total)} is waiting for you.* Tap a name's link, WhatsApp opens with the message ready, then press send:`,
     ...lines,
     '',
-    more > 0 ? `…and ${more} more. Send these first, then say *CHASE* again.` : '',
+    more > 0 ? `…and ${more} more. Send these first, then say *ASK FOR MONEY* again.` : '',
     hidden > 0 ? `🔒 ${hidden} more customer${hidden > 1 ? 's' : ''} owe you ${ngn(everyone.slice(list.length).reduce((a, d) => a + d.outstanding_debt_ngn, 0))}. The free plan shows your 3 biggest debts. Send *BOOST* for a few days of the full list, or *Starter* for everyone.` : '',
     noNumber > 0 ? `Tip: save their numbers (_Femi's number is 0803…_) and the link opens straight to their chat.` : '',
-    `When someone gives a date, tell me: _Femi will pay Friday_ and I'll remind you that morning. Pidgin: *CHASE PIDGIN* · Yoruba: *CHASE YORUBA*`,
+    `When someone gives a date, tell me: _Femi will pay Friday_ and I'll remind you that morning. Pidgin: *ASK FOR MONEY PIDGIN* · Yoruba: *ASK FOR MONEY YORUBA*`,
   );
 }
 
 export async function deadStockPromoReply(actor: Actor): Promise<Reply> {
-  if (isServiceShop(actor.business)) return reply(actor.phone).text('You sell services, so there is no stock to clear. 💪 To fill your diary, say *WIN BACK* and I will write a come-back message for customers who went quiet.');
+  if (isServiceShop(actor.business)) return reply(actor.phone).text('You sell services, so there is no stock to clear. 💪 To fill your diary, say *BRING BACK* and I will write a come-back message for customers who went quiet.');
   const dead = await deadStock(actor.business.id, 21);
-  if (!dead[0]) return reply(actor.phone).text('No dead stock — everything sold in the last 21 days. 💪');
+  if (!dead[0]) return reply(actor.phone).text('Everything is selling. Nothing has sat for 21 days. 💪');
   return startClearanceVideo(actor, actor.business, dead[0].id);
 }
 

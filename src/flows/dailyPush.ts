@@ -23,7 +23,7 @@ export async function buildDailyPush(biz: Business): Promise<PushPayload> {
     return { ...base, title: `${biz.name}: today in numbers`, body: bits.join(' · ') };
   }
   if (top) {
-    return { ...base, title: `${ngn(owed)} is still owed to you`, body: `${top.name} owes ${ngn(top.outstanding_debt_ngn)} (${daysSince(top.debt_since)} days). Tap to chase.` };
+    return { ...base, title: `${ngn(owed)} is still owed to you`, body: `${top.name} owes ${ngn(top.outstanding_debt_ngn)} (${daysSince(top.debt_since)} days). Tap to ask for your money.` };
   }
   return { ...base, title: 'Sold anything today?', body: 'Send a quick voice note on WhatsApp. It takes 5 seconds.' };
 }

@@ -44,7 +44,7 @@ export function myClientsText(stats: ClientStat[]): string {
     ...top.map((c, i) => `${i + 1}. ${c.name} — ${ngn(c.spent)} spent · ${ago(c.lastBuy)}${c.owes > 0 ? ` · owes ${ngn(c.owes)}` : ''}${c.phone ? ' 📞' : ''}`),
     stats.length > top.length ? `…and ${stats.length - top.length} more in your dashboard.` : '',
     '',
-    gone > 0 ? `👋 ${gone} ${gone === 1 ? 'customer hasn\'t' : 'customers haven\'t'} bought in ${LAPSED_AFTER_DAYS}+ days. Say *WIN BACK* for ready-to-send messages.` : '',
+    gone > 0 ? `👋 ${gone} ${gone === 1 ? 'customer hasn\'t' : 'customers haven\'t'} bought in ${LAPSED_AFTER_DAYS}+ days. Say *BRING BACK* for ready-to-send messages.` : '',
     '📞 = I have their number, so messages open straight to their chat.',
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 }
@@ -53,10 +53,10 @@ export function lapsedText(stats: ClientStat[]): string {
   const list = lapsed(stats);
   if (!list.length) return `🎉 Nobody has gone quiet. Every customer on your list has bought within ${LAPSED_AFTER_DAYS} days.`;
   return [
-    `*Customers who stopped buying (${LAPSED_AFTER_DAYS}+ days)*`,
+    `*Customers who have not bought for ${LAPSED_AFTER_DAYS} days*`,
     ...list.slice(0, 15).map((c, i) => `${i + 1}. ${c.name} — ${ago(c.lastBuy)} · spent ${ngn(c.spent)}`),
     '',
-    'A past customer is the cheapest sale you can make. Say *WIN BACK* and I\'ll write the messages.',
+    'A past customer is the cheapest sale you can make. Say *BRING BACK* and I\'ll write the messages.',
   ].join('\n');
 }
 
@@ -85,7 +85,7 @@ export async function customerMessagesReply(actor: Actor, kind: 'winback' | 'tha
   const pick = pool.slice(0, 5);
   if (!pick.length) {
     return reply(actor.phone).text(kind === 'winback'
-      ? '🎉 Nobody has gone quiet, so there is nobody to win back right now.'
+      ? '🎉 Nobody has gone quiet, so there is nobody to bring back right now.'
       : 'I need a few sales with customer names first. Name the buyer when you log a sale, like "sold 2 lace 50k to Mama Tunde".');
   }
   const msgs = await writeCustomerMessages(actor.business.name, kind, pick.map((c) => ({ name: firstName(c.name), daysSinceLastBuy: c.lastBuy ? daysSince(c.lastBuy) : null, totalSpent: ngn(c.spent) })));

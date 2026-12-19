@@ -223,7 +223,7 @@ export async function quotePaid(actor: Actor, ref: { no?: number; id?: string },
     if (due && q.customer_name) {
       await db.from('customers').update({ debt_due_date: due }).eq('business_id', actor.business.id).eq('name_key', q.customer_name.toLowerCase().replace(/\s+/g, ' ').trim());
     }
-    return r.text('', `🧾 ${quoteLabel(q.quote_no)}: ${ngn(paidNow)} received (${method}). *${q.customer_name} still owes ${ngn(owed)}*${due ? `, due ${dateLabel(due)}. I'll remind you that morning` : ''}. Say *CHASE* any time for a reminder to send.`);
+    return r.text('', `🧾 ${quoteLabel(q.quote_no)}: ${ngn(paidNow)} received (${method}). *${q.customer_name} still owes ${ngn(owed)}*${due ? `, due ${dateLabel(due)}. I'll remind you that morning` : ''}. Say *ASK FOR MONEY* any time for a reminder to send.`);
   } catch (err) {
     await db.from('quotes').update({ status: 'open', paid_at: null, paid_method: null }).eq('id', q.id).eq('business_id', actor.business.id);
     throw err;

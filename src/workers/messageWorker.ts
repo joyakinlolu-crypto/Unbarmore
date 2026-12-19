@@ -681,7 +681,7 @@ async function painReply(actor: Actor, kindIn: PainKind): Promise<Reply> {
         'Tell me who owes you. Type or send a voice note:',
         '_Femi owes me 14k, Kalu 28k, Mama Tunde 9k_',
         '',
-        'Then say *CHASE*. I write a polite reminder for each person and you send it with one tap. When someone promises a day, say _Femi will pay Friday_ and I\'ll remind you that morning.',
+        'Then say *ASK FOR MONEY*. I write a polite reminder for each person and you send it with one tap. When someone promises a day, say _Femi will pay Friday_ and I\'ll remind you that morning.',
       ]
     : kind === 'PAIN_STOCK'
     ? [
@@ -697,7 +697,7 @@ async function painReply(actor: Actor, kindIn: PainKind): Promise<Reply> {
         'Name the customer when you tell me a sale:',
         '_sold 2 lace 50k to Mama Tunde_',
         '',
-        'Every morning I\'ll tell you which customers have gone quiet and who to call. Send *WIN BACK* any time and I\'ll write the messages for you. Sent someone an invoice? I\'ll remind you before it expires.',
+        'Every morning I\'ll tell you which customers have gone quiet and who to call. Send *BRING BACK* any time and I\'ll write the messages for you. Sent someone an invoice? I\'ll remind you before it expires.',
       ]
     : kind === 'PAIN_PROFIT'
     ? [
@@ -717,7 +717,7 @@ async function painReply(actor: Actor, kindIn: PainKind): Promise<Reply> {
     ...body,
     '',
     dashLine(link),
-    '⏰ Every morning at *7 AM* I\'ll remind you who to chase and who to call back. Reply *REMINDERS OFF* to pause.',
+    '⏰ Every morning at *7 AM* I\'ll remind you who owes you and who to call back. Reply *REMINDERS OFF* to pause.',
     'Type *START* to see your progress, or *REFER* to earn cash for every shop you bring.',
   );
 }
@@ -928,7 +928,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     return reply(c.actor.phone).text('✅ Done. Your business name is now your logo on receipts.');
   } }),
   defineRoute({ id: 'my-clients', match: (c) => ['MY CLIENTS', 'MY CUSTOMERS', 'CLIENTS', 'CUSTOMERS'].includes(c.upper), capability: 'view_customers', run: (c) => myClientsReply(c.actor) }),
-  defineRoute({ id: 'win-back', match: (c) => ['WIN BACK', 'WINBACK', 'WIN-BACK'].includes(c.upper), capability: 'customer_outreach', run: (c) => customerMessagesReply(c.actor, 'winback') }),
+  defineRoute({ id: 'win-back', match: (c) => ['WIN BACK', 'WINBACK', 'WIN-BACK', 'BRING BACK', 'BRING BACK CUSTOMERS', 'BRINGBACK'].includes(c.upper), capability: 'customer_outreach', run: (c) => customerMessagesReply(c.actor, 'winback') }),
   defineRoute({ id: 'thank', match: (c) => ['THANK', 'THANK CUSTOMERS', 'THANK BEST CUSTOMERS', 'VIP'].includes(c.upper), capability: 'customer_outreach', run: (c) => customerMessagesReply(c.actor, 'thank_top') }),
   defineRoute({ id: 'getting-started', match: (c) => ['START', 'GETTING STARTED', 'GUIDE', 'HOW IT WORKS', 'HOW DOES THIS WORK', 'HOW DOES IT WORK'].includes(c.upper), capability: 'view_setup_checklist', run: (c) => checklistReply(c.actor) }),
   defineRoute({ id: 'reminders-off', match: (c) => ['REMINDERS OFF', 'STOP', 'UNSUBSCRIBE', 'STOP REMINDERS', 'MORNING OFF'].includes(c.upper), capability: 'business_settings', run: async (c) => {
@@ -1090,21 +1090,21 @@ function helpMenu(actor: Actor): Reply {
     '🧾 Transfer screenshot → suspicious-screenshot check',
     '❓ Ask: "who owes me?", "profit this week"',
     '💬 Paste a customer\'s "too cost" → closing replies',
-    '👥 MY CLIENTS · WIN BACK (customers who stopped buying) · LOGO (your receipt logo) · BUY VIDEOS (3 more videos, no watermark, ₦1,500) · MY NUMBER (the number shown on your videos) · RENAME BUSINESS (change your business name)',
+    '👥 MY CLIENTS · BRING BACK (customers who have not bought lately) · LOGO (your receipt logo) · BUY VIDEOS (3 more videos, no watermark, ₦1,500) · MY NUMBER (the number shown on your videos) · RENAME BUSINESS (change your business name)',
     '🧠 Ask me about your business: pricing, customers, stock, cash flow',
     '',
     '📊 DASHBOARD — charts + an AI advisor on the web (unlimited on paid plans)',
     '📄 Say "invoice for Mama Tunde, 2 lace 50k each" for a branded invoice · INVOICES · INV-014 PAID · MY ACCOUNT (bank details) · MY ADDRESS (shown on receipts and invoices)',
     '🖼️ FLYER — send a photo with "flyer Ankara gown 15k" for a ready poster · MAKE LOGO — a free logo',
     '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me what is in your drawer and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
-    'Commands: INQUIRIES (people who asked your price) · UNDO · CHASE · BALANCE Mama Tunde · PROMO · STATEMENT · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · BRAND COLOUR (Starter and Growth) · REFER · PLANS · RC 1234567',
+    'Commands: INQUIRIES (people who asked your price) · UNDO · ASK FOR MONEY (people who owe you) · BALANCE Mama Tunde · PROMO · STATEMENT · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · BRAND COLOUR (Starter and Growth) · REFER · PLANS · RC 1234567',
   );
 }
 
 /** The reply to "hi" and to "what can you do": short, the same for everyone, free to produce. */
 function welcomeReply(actor: Actor): Reply {
   const r = reply(actor.phone).text(...welcomeLines(actor.business.name)).button('LOGHOW', '📝 Log a sale');
-  if (can(actor, 'chase_debtors')) r.button('BTN_CHASE_DEBT', '💬 Chase debts');       // staff are not offered a button they cannot use
+  if (can(actor, 'chase_debtors')) r.button('BTN_CHASE_DEBT', '💬 Ask for my money');       // staff are not offered a button they cannot use
   return r.button('HELP:more', '🆘 Help');
 }
 

@@ -22,7 +22,7 @@ describe('help topics', () => {
   it('each topic id is unique', () => expect(new Set(HELP_TOPICS.map((t) => t.id)).size).toBe(HELP_TOPICS.length));
   it('only teach commands that exist', () => {
     const text = HELP_TOPICS.flatMap((t) => t.steps).join(' ');
-    for (const c of ['UNDO', 'CHASE', 'BUY VIDEOS', 'MAKE LOGO', 'INVOICES', 'RECEIPT', 'PLANS', 'DASHBOARD', 'REMINDERS OFF', 'DELETE MY DATA', 'MY ACCOUNT', 'MY ADDRESS']) expect(text).toContain(c);
+    for (const c of ['UNDO', 'ASK FOR MONEY', 'BUY VIDEOS', 'MAKE LOGO', 'INVOICES', 'RECEIPT', 'PLANS', 'DASHBOARD', 'REMINDERS OFF', 'DELETE MY DATA', 'MY ACCOUNT', 'MY ADDRESS']) expect(text).toContain(c);
   });
 });
 
@@ -48,7 +48,7 @@ describe('HELP command', () => {
     expect(matchHelpTopic('how do I make a flyer with my logo')?.id).toBe('logo');
   });
   it('returns null when nothing fits, so a person sees it', () => expect(matchHelpTopic('zzz qqq')).toBeNull());
-  it('looks a topic up by id', () => { expect(topicById('debt')?.title).toMatch(/Debts/); expect(topicById('nope')).toBeUndefined(); });
+  it('looks a topic up by id', () => { expect(topicById('debt')?.title).toMatch(/Who owes me/); expect(topicById('nope')).toBeUndefined(); });
 });
 
 describe('help picker', () => {

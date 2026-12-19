@@ -34,7 +34,7 @@ export const PAID_FEATURES: readonly PaidFeature[] = [
   { icon: '🖼️', title: 'Unlimited flyers', detail: 'The free plan makes 3 a month.', plan: 'Starter' },
   { icon: '📈', title: 'Sunday report of your week', detail: 'Sent to you every Sunday. Not on the free plan.', plan: 'Starter' },
   { icon: '🔔', title: 'Price-rise alert', detail: 'Tells you when restocking costs more than before, so you can raise your price in time.', plan: 'Starter' },
-  { icon: '💬', title: 'Chase every customer who owes you', detail: 'The free plan reminds you about your 3 biggest debts.', plan: 'Starter' },
+  { icon: '💬', title: 'Ask every customer who owes you for your money', detail: 'The free plan reminds you about your 3 biggest debts.', plan: 'Starter' },
   { icon: '🎨', title: 'Your own colour and video look', detail: 'Your brand colour on receipts, invoices and flyers, and a choice of video themes.', plan: 'Starter' },
   { icon: '🏷️', title: '30 videos a month with no watermark', detail: 'Your videos carry only your business.', plan: 'Growth' },
   { icon: '👥', title: 'Up to 10 staff numbers', detail: 'Your team records sales on WhatsApp, and you get an alert for each one.', plan: 'Growth' },
@@ -48,7 +48,7 @@ export const PAID_FEATURES: readonly PaidFeature[] = [
 export const LITE_FEATURES: readonly PaidFeature[] = [
   { icon: '✍️', title: 'Unlimited entries', detail: 'The free plan keeps 60 entries a month.', plan: 'Lite' },
   { icon: '🧾', title: 'Unlimited PDF receipts', detail: 'The free plan makes 3 a month.', plan: 'Lite' },
-  { icon: '💬', title: 'Chase every customer who owes you', detail: 'The free plan reminds you about your 3 biggest debts.', plan: 'Lite' },
+  { icon: '💬', title: 'Ask every customer who owes you for your money', detail: 'The free plan reminds you about your 3 biggest debts.', plan: 'Lite' },
   { icon: '🔔', title: 'Price-rise alert', detail: 'Tells you when restocking costs more than before, so you can raise your price in time.', plan: 'Lite' },
   { icon: '🛡️', title: '25 fake transfer checks a month', detail: 'Send a bank screenshot and I check it for tricks. Starter has 150 a month.', plan: 'Lite' },
   { icon: '🖼️', title: '8 flyers a month', detail: 'Starter has unlimited flyers.', plan: 'Lite' },

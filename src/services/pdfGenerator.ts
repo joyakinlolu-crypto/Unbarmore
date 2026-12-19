@@ -367,7 +367,7 @@ export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
       for (const d of s.debtors) line(`${d.name} (${d.days} days)`, ngn(d.amount), d.days > 14 ? BRAND.red : BRAND.ink);
     }
     if (s.deadStock.length) {
-      section('Dead stock (no sale in 21+ days)');
+      section('Goods not selling (no sale in 21+ days)');
       for (const d of s.deadStock) line(`${d.name} — ${d.qty} left`, `${d.days} days`);
     }
     footer(doc);
