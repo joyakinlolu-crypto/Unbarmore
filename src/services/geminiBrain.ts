@@ -51,11 +51,18 @@ export const QUERY_KINDS = ['profit', 'debtors', 'top_products', 'top_customers'
 /** Things people ask for that the product does not do yet. Each gets an honest, fixed reply (see flows/records.ts). */
 export const NOT_SUPPORTED_KINDS = ['I_OWE_SUPPLIER', 'OPENING_CASH', 'BANK_BALANCE', 'PERSONAL_SPENDING', 'INVOICE', 'OTHER'] as const;
 
-export const BrainSchema = z.object({
-  intent: z.enum([
+/**
+ * TWO versions of the router's answer shape. The AI service refuses a shape that is too complex ("too many states for serving"), and every length limit, array limit
+ * and number range adds to that. The plain shape is EXACTLY what every shop had before room tabs; the room-bill intent lives only in the second one, which is sent only
+ * for a shop that has room tabs switched on and which carries NO length, array or range limits (the code checks those after the answer comes back, in tabFromBrain).
+ * tests/tabsBrain.test.ts guards both: the plain one must never grow, and the room part must never get a limit.
+ */
+const BASE_INTENTS = [
     'LOG_TRANSACTION', 'RECORD_DEBTS', 'SET_PRODUCTS', 'UPDATE_CUSTOMER', 'RECORD_CLIENTS', 'RECORD_INQUIRY', 'UNCLEAR_FORWARD', 'CUSTOMER_OUTREACH', 'VERIFY_BANK_ALERT', 'DRAFT_SALES_REPLY', 'CREATE_VIDEO_SCRIPT',
-    'QUERY_BUSINESS', 'CHASE_DEBTS', 'CREATE_QUOTE', 'TAB', 'SAVE_LOGO', 'UNDO_LAST', 'CORRECT_LAST', 'NOT_SUPPORTED', 'BUSINESS_ADVICE', 'ACKNOWLEDGE', 'HELP', 'OFF_TOPIC',
-  ]),
+    'QUERY_BUSINESS', 'CHASE_DEBTS', 'CREATE_QUOTE', 'SAVE_LOGO', 'UNDO_LAST', 'CORRECT_LAST', 'NOT_SUPPORTED', 'BUSINESS_ADVICE', 'ACKNOWLEDGE', 'HELP', 'OFF_TOPIC',
+] as const;
+
+const shapeA = {
   language: z.enum(['english', 'pidgin', 'yoruba', 'hausa', 'igbo']).describe('Language the user spoke/wrote in. Reply in the same register.'),
   transcript: z.string().optional().describe('Verbatim transcript if input was a voice note.'),
   transactions: z.array(TxnLineSchema).optional(),
@@ -109,22 +116,8 @@ export const BrainSchema = z.object({
       })).min(2).max(6),
     }).optional().describe('ONLY if the owner offers a payment plan or instalments ("half now, half in 2 weeks", "pay in 3 months", "deposit 50k and balance end of month"). Instalments in time order. Omit when they just want one payment.'),
   }).optional().describe('CREATE_QUOTE: the items of the invoice.'),
-  tab: z.object({
-    action: z.enum(['open', 'charge', 'deposit', 'show', 'checkout', 'cancel']).describe('open = a guest is checking in / a new room bill; charge = something added to a room\'s bill; deposit = more deposit money received for a room; show = they want to see a room\'s bill (room omitted = all open rooms); checkout = the guest is leaving and the bill is settled; cancel = drop the room bill.'),
-    room: z.string().max(24).optional().describe('The room or table as said: "Room 4", "Suite A", "Table 3". Keep the word and the number.'),
-    guest_name: z.string().max(60).optional().describe('The guest\'s name, only if said.'),
-    guest_phone: z.string().max(30).optional().describe('open only: the guest\'s phone number exactly as said, only if said. Never invent one.'),
-    nights: z.number().int().min(1).max(60).optional().describe('open only: how many nights, if said.'),
-    rate_ngn: Naira.optional().describe('open only: the price of ONE night, if said ("30k a night" = 30000). If only a total for all nights was said, divide it by the nights.'),
-    amount_ngn: Naira.optional().describe('deposit: the deposit amount. open: the deposit paid now, if said.'),
-    payment_method: z.enum(['cash', 'transfer', 'pos', 'owes']).optional().describe('How the deposit (open, deposit) or the final balance (checkout) is paid. owes = the guest will pay the balance later.'),
-    items: z.array(z.object({
-      item_name: z.string().max(80),
-      quantity: z.number().positive().describe('Default 1.'),
-      total_ngn: Naira.describe('The TOTAL for this line, not per unit: "2 jollof 6k" is 6000; "2 beer 1500 each" is 3000.'),
-      section: z.enum(['Rooms', 'Food', 'Bar', 'Other']).optional().describe('Only if the owner named the section; otherwise omit.'),
-    })).max(20).optional().describe('charge only: what was added to the room.'),
-  }).optional().describe('TAB: a room bill action (room tabs shops only).'),
+};
+const shapeB = {
   video_request: z
     .object({ product_name: z.string().optional(), price_ngn: Naira.optional(), delivery_info: z.string().optional() })
     .optional(),
@@ -137,7 +130,26 @@ export const BrainSchema = z.object({
     })
     .optional(),
   reply_text: z.string().optional().describe('Only for HELP, BUSINESS_ADVICE or OFF_TOPIC: the reply text in the user\'s language.'),
+};
+
+/** The room-bill answer. Deliberately plain: no maxLength, maxItems, minimum or maximum anywhere (see above). */
+const TabSchema = z.object({
+  action: z.enum(['open', 'charge', 'deposit', 'show', 'checkout', 'cancel']),
+  room: z.string().optional(),
+  guest_name: z.string().optional(),
+  guest_phone: z.string().optional(),
+  nights: z.number().optional(),
+  rate_ngn: z.number().optional(),
+  amount_ngn: z.number().optional(),
+  payment_method: z.enum(['cash', 'transfer', 'pos', 'owes']).optional(),
+  items: z.array(z.object({ item_name: z.string(), quantity: z.number(), total_ngn: z.number(), section: z.string().optional() })).optional(),
 });
+
+/** What every shop without room tabs gets: unchanged from before room tabs. */
+export const BrainSchemaPlain = z.object({ intent: z.enum(BASE_INTENTS), ...shapeA, ...shapeB });
+/** A shop with room tabs on: the same, plus the TAB intent and its answer. */
+export const BrainSchemaTabs = z.object({ intent: z.enum([...BASE_INTENTS, 'TAB']), ...shapeA, tab: TabSchema.optional(), ...shapeB });
+export const BrainSchema = BrainSchemaTabs;     // the full shape: what a result may contain (the type, and the tests)
 export type BrainResult = z.infer<typeof BrainSchema>;
 
 const videoScriptSchema = (mini: boolean) => z.object({
@@ -313,7 +325,7 @@ export async function routeMessage(input: BrainInput): Promise<BrainResult> {
   const text = [input.text, input.image?.caption].filter(Boolean).join('\n');
   parts.push({ text: text || (input.audio ? '(voice note)' : '(image)') });
 
-  return generateStructured({ schema: BrainSchema, system: ROUTER_SYSTEM(input.business, !!input.forwarded), parts });
+  return generateStructured({ schema: (input.business.tabs ? BrainSchemaTabs : BrainSchemaPlain) as z.ZodType<BrainResult>, system: ROUTER_SYSTEM(input.business, !!input.forwarded), parts });
 }
 
 /** Image-only path when user is mid-flow and we already know it's a bank alert / receipt. */
