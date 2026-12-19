@@ -61,7 +61,7 @@ describe('client list and win-back', () => {
   it('an empty list explains how to start', () => { expect(myClientsText([])).toContain('no customers on your list yet'); });
   it('"gone quiet" = bought before, not in 30+ days, biggest spenders first; never-bought leads are not "lapsed"', () => {
     expect(lapsed(stats).map((c) => c.name)).toEqual(['Kalu', 'Bisi']);
-    expect(lapsedText(stats)).toContain('1. Kalu — last bought 45 days ago');
+    expect(lapsedText(stats)).toContain('1. Kalu: 45 days · spent');
     expect(lapsedText([stat({})])).toContain('Nobody has gone quiet');
   });
   it('win-back: AI-written messages with a tap-to-send link only for people whose number we have', async () => {
