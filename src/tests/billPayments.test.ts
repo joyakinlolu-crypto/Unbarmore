@@ -186,7 +186,7 @@ describe('Paid: one tap records ONE normal expense and links it', () => {
   it('MY BILLS shows the balance of a part-paid bill and "overdue" only after the date', async () => {
     const b = bill(); await payBill(owner, b.id, null, 250000);
     expect(txt(await myBillsReply(owner))).toMatch(/₦250,000 of ₦600,000 recorded · balance ₦350,000/);
-    setToday('2027-03-10'); expect(txt(await myBillsReply(owner))).toMatch(/⚠️ overdue: was due 1 Mar \(9 days ago\)/);
+    setToday('2027-03-10'); expect(txt(await myBillsReply(owner))).toMatch(/⚠️ late: was due 1 Mar \(9 days ago\)/);
   });
 });
 

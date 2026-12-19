@@ -92,7 +92,7 @@ describe('7 AM note: who to follow up today', () => {
     const t = text(m);
     expect(t).toContain('☀️ *Good morning, Ada Fabrics!*');
     expect(t).toContain('Yesterday: Sales ₦95,000 · Profit ₦40,000');
-    expect(t).toContain('• Kalu owes you ₦28,000: 3 days overdue');
+    expect(t).toContain('• Kalu owes you ₦28,000: 3 days late');
     expect(t).toContain('• Olowoyeye owes you ₦20,000: due today');
     expect(t).toContain('• Femi owes you ₦14,000: due in 2 days');
     expect(t).toContain('👉 *Start with Kalu: ₦28,000.*');

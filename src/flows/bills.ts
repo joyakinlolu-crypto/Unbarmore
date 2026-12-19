@@ -127,7 +127,7 @@ function line(b: BillRow, today: string, n: number, states: BillStates): string 
   const o = cur.occ, paid = o?.paid ?? 0;
   const s = dueState(cur.due, b.frequency, today);
   const when = s.state === 'past'
-    ? `⚠️ overdue: was due ${fmtShort(cur.due)} (${inWords(cur.due, today)}). Tap Paid on the reminder, or send _BILL PAID ${b.name.toLowerCase()}_`
+    ? `⚠️ late: was due ${fmtShort(cur.due)} (${inWords(cur.due, today)}). Tap Paid on the reminder, or send _BILL PAID ${b.name.toLowerCase()}_`
     : `next due ${fmtShort(cur.due)} (${inWords(cur.due, today)})`;
   const part = paid > 0 ? `\n   ${ngn(paid)} of ${ngn(o?.expected ?? b.expected_amount_ngn)} recorded · balance ${ngn(owed(b, o))}` : '';
   const save = s.state === 'later' || s.state === 'soon' ? setAsidePerMonth(o?.expected ?? b.expected_amount_ngn, b.frequency) : null;
