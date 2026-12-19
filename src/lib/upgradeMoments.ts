@@ -38,7 +38,7 @@ export function firstDaysLines(f: FirstDaysFacts): string[] {
     `You recorded *${f.entries} ${f.entries === 1 ? 'entry' : 'entries'}*${f.sales > 0 ? ` (${ngn(f.sales)} in sales)` : ''}.`,
     f.owed > 0 ? `${ngn(f.owed)} is still owed to you by ${f.owedCount} ${f.owedCount === 1 ? 'person' : 'people'}.` : '',
     f.debtPayments > 0 ? `Debt payments you recorded: ${ngn(f.debtPayments)}.` : '',
-    f.openInquiries > 0 ? `${f.openInquiries} ${f.openInquiries === 1 ? 'customer who asked' : 'customers who asked'} your price ${f.openInquiries === 1 ? 'is' : 'are'} in your notebook.` : '',
+    f.openInquiries > 0 ? `${f.openInquiries} ${f.openInquiries === 1 ? 'person' : 'people'} asked your price and ${f.openInquiries === 1 ? 'has' : 'have'} not bought yet.` : '',
   ].filter(Boolean);
   return [
     '📋 *Your first days with Unbarmore:*', bits.join(' '),

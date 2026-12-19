@@ -143,10 +143,10 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   const urgent = debts.find((d) => d.late !== null && d.late >= 0);
   const upcoming = debts.find((d) => d.late !== null && d.late < 0);
   let focus: string;
-  if (urgent) focus = `👉 *Start with ${urgent.name}: ${ngn(urgent.amount)}.* A kind message this morning beats chasing later.`;
+  if (urgent) focus = `👉 *Start with ${urgent.name}: ${ngn(urgent.amount)}.* A kind message this morning is better than waiting.`;
   else if (debts[0] && debts[0].late === null) focus = `👉 *Start with ${debts[0].name}:* ${ngn(debts[0].amount)} is still waiting. A friendly nudge today.`;
   else if (upcoming) focus = `👉 Get ready: ${upcoming.name}'s ${ngn(upcoming.amount)} is due soon. Remind them early.`;
-  else if (inq[0]) focus = `👉 *${inq[0].customer_name ? `Message ${inq[0].customer_name} today.* They` : 'Follow up on an inquiry today.* Someone'} asked about the ${inq[0].item} ${agoText(inq[0].created_at, todayYmd())}. A short follow-up wins sales people forget about.`;
+  else if (inq[0]) focus = `👉 *${inq[0].customer_name ? `Message ${inq[0].customer_name} today.* They` : 'Start with this one.* Someone'} asked about the ${inq[0].item} ${agoText(inq[0].created_at, todayYmd())}. A short follow-up wins sales people forget about.`;
   else if (inst[0]) focus = instalmentFocus(inst[0]);
   else if (quotes[0]) focus = quoteFocus(quotes[0]);
   else if (quiet[0]) focus = `👉 *Message ${quiet[0].name} today.* A past customer is the cheapest sale you can make.`;
@@ -163,15 +163,15 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   else if (!target && inq[0]) lines.push(inq[0].link ? `👉 Tap to send ${firstName(labelOf(inq[0]))}'s message: ${inq[0].link}` : `💬 _${inq[0].customer_name ? `You have no number for ${firstName(inq[0].customer_name)}` : 'No name or number for this one'}. Open that chat and send:_ "${inq[0].text}"`);
   if (f.isMonday && f.inquiryWeek && f.inquiryWeek.opened > 0) {
     const w = f.inquiryWeek;
-    lines.push('', `🙋 *Inquiries last week:* ${w.opened} asked, ${w.won} became ${w.won === 1 ? 'a sale' : 'sales'}${w.wonNgn ? ` (${ngn(w.wonNgn)})` : ''}${w.lost ? `, ${w.lost} got no answer${w.lostQuotedNgn ? ` (about ${ngn(w.lostQuotedNgn)})` : ''}` : ''}.`);
+    lines.push('', `🙋 *Asked your price last week:* ${w.opened}. ${w.won} bought${w.wonNgn ? ` (${ngn(w.wonNgn)})` : ''}${w.lost ? `, ${w.lost} got no answer${w.lostQuotedNgn ? ` (about ${ngn(w.lostQuotedNgn)})` : ''}` : ''}.`);
   }
   if (f.appNudge) lines.push('', appNudgeText(f.appNudge));
   if (f.isMonday) lines.push('', '_Reply REMINDERS OFF to pause these morning and evening notes._');
 
   // A tap is an inbound message: it keeps the free 24-hour WhatsApp window open for tomorrow's note too.
   const buttons: Button[] = [];
-  if (debts.length) buttons.push({ id: 'BTN_CHASE_DEBT', title: '💬 Chase debts' });
-  if (quiet.length) buttons.push({ id: 'WINBACK', title: '👋 Win back' });
+  if (debts.length) buttons.push({ id: 'BTN_CHASE_DEBT', title: '💬 Ask for my money' });
+  if (quiet.length) buttons.push({ id: 'WINBACK', title: '👋 Bring them back' });
   if (f.appNudge) buttons.push({ id: 'DASHLINK', title: '📲 Open my app' });
   buttons.push({ id: 'LOGHOW', title: '📝 Log a sale' });
   return { lines, buttons: buttons.slice(0, 3), hasWork: items.length > 0 };

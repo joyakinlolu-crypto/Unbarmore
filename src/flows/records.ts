@@ -370,7 +370,7 @@ export async function confirmAction(actor: Actor, kv: KV, tk: string): Promise<R
     await kv.set(undoKey(actor.phone, undoToken), JSON.stringify(undo), 'EX', UNDO_TTL_S);
     const total = p.items.reduce((a, i) => a + i.amount, 0);
     return reply(actor.phone)
-      .text(`✅ Added ${p.items.length} ${p.items.length === 1 ? 'debt' : 'debts'}: *${ngn(total)}* owed to you.`, '', 'Say *WHO DEY OWE ME* to see them, or *CHASE* for ready-to-send reminders.')
+      .text(`✅ Added ${p.items.length} ${p.items.length === 1 ? 'debt' : 'debts'}: *${ngn(total)}* owed to you.`, '', 'Say *WHO DEY OWE ME* to see them, or *ASK FOR MONEY* for ready-to-send reminders.')
       .button(`ACTUNDO:${undoToken}`, '↩️ Undo');
   }
 

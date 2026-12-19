@@ -277,7 +277,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   if (shield) {
     r.text(
       '',
-      `🛡️ *Inflation Shield:* ${shield.name} cost went up ${ngn(shield.oldCost)} → ${ngn(shield.newCost)} (+${shield.pct}%).`,
+      `🛡️ *Price-rise alert:* ${shield.name} now costs you ${ngn(shield.newCost)} (it was ${ngn(shield.oldCost)}, up ${shield.pct}%).`,
       `If you still sell at ${ngn(shield.oldSell)}, you lose ${ngn(shield.lossPerUnit)} profit on every one.`,
       `Suggested new price: *${ngn(shield.suggested)}*`,
     );

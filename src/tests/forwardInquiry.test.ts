@@ -295,7 +295,7 @@ describe('who is this? (always optional)', () => {
     expect(due).toHaveLength(1); expect(due[0]!.link).toBeNull();
     const base = { businessName: 'Acenook', yesterday: null, debts: [], quiet: [], lowStock: [], unconfirmed: 0, productsUpdated: 0, customersAdded: 0, isMonday: false, praise: null, appNudge: null, inquiries: due } as unknown as MorningFacts;
     const t = composeMorning(base).lines.join('\n');
-    expect(t).toMatch(/Someone asked about ankara gown size 14, 2 days ago/); expect(t).toMatch(/Follow up on an inquiry today/); expect(t).toMatch(/No name or number for this one. Open that chat and send:_ "Good day, this is Acenook/);
+    expect(t).toMatch(/Someone asked about ankara gown size 14, 2 days ago/); expect(t).toMatch(/Start with this one\.\* Someone asked about the ankara gown size 14/); expect(t).toMatch(/No name or number for this one. Open that chat and send:_ "Good day, this is Acenook/);
   });
   it('a sale to somebody never closes an inquiry that has no name (it would be a guess)', async () => {
     expect(await winInquiriesFor(BID, [{ name: 'Ada', amount: 14_000 }])).toEqual([]);

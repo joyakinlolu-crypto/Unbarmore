@@ -251,12 +251,12 @@ describe('INQUIRIES, WON and DROP', () => {
   it('lists what is open with a tap-to-send link for those with a number', async () => {
     h.state.tables.inquiries = [Q(), Q({ id: 'q2', customer_name: 'Bode', customer_key: 'bode', customer_phone: null, item: 'ankara gown', quoted_ngn: null })];
     const r = await say(OWNER, 'INQUIRIES');
-    expect(r).toMatch(/Open inquiries \(2\)/); expect(r).toMatch(/Chinedu Okafor\*: 3 bags of rice \(₦30,000\), 2 days ago/); expect(r).toMatch(/https:\/\/wa\.me\/2348031234567\?text=/);
+    expect(r).toMatch(/People who asked but have not bought \(2\)/); expect(r).toMatch(/Chinedu Okafor\*: 3 bags of rice \(₦30,000\), 2 days ago/); expect(r).toMatch(/https:\/\/wa\.me\/2348031234567\?text=/);
     expect(r).toMatch(/Bode\*: ankara gown, 2 days ago/); expect(r).toMatch(/DROP name/);
   });
   it('says plainly when there are none, and shows how to add one', async () => {
     h.state.tables.inquiries = [];
-    expect(await say(OWNER, 'inquiries')).toMatch(/No open inquiries[\s\S]*Chinedu asked for 3 bags of rice/);
+    expect(await say(OWNER, 'inquiries')).toMatch(/Nobody is waiting on a price from you[\s\S]*Chinedu asked for 3 bags of rice/);
   });
   it('WON Chinedu closes it as a sale; DROP closes it as lost; a name nobody asked under goes to the AI as before', async () => {
     h.state.tables.inquiries = [Q()];
@@ -315,8 +315,8 @@ describe('the morning follow-up', () => {
     const due = await dueInquiries(biz, '2026-12-07');
     const base = { businessName: 'Acenook', yesterday: null, debts: [{ name: 'Kalu', amount: 28_000, late: 3, age: 20 }], quiet: [], lowStock: [], unconfirmed: 0, productsUpdated: 0, customersAdded: 0, isMonday: true, praise: null, appNudge: null, inquiries: due, inquiryWeek: { opened: 6, won: 2, wonNgn: 85_000, lost: 3, lostQuotedNgn: 120_000 } } as unknown as MorningFacts;
     const t = composeMorning(base).lines.join('\n');
-    expect(t).toContain('Start with Kalu'); expect(t).toMatch(/Inquiries last week:\* 6 asked, 2 became sales \(₦85,000\), 3 got no answer \(about ₦120,000\)/);
-    expect(composeMorning({ ...base, isMonday: false } as MorningFacts).lines.join('\n')).not.toMatch(/Inquiries last week/);
+    expect(t).toContain('Start with Kalu'); expect(t).toMatch(/Asked your price last week:\* 6\. 2 bought \(₦85,000\), 3 got no answer \(about ₦120,000\)/);
+    expect(composeMorning({ ...base, isMonday: false } as MorningFacts).lines.join('\n')).not.toMatch(/Asked your price last week/);
   });
 });
 

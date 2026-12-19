@@ -18,7 +18,7 @@ export async function customerHasBalanceText(businessId: string, nameRaw: string
   const rows = (data ?? []) as { name: string; outstanding_debt_ngn: number }[];
   if (!rows.length) return `I have no customer called "${nameRaw.slice(0, 40)}" yet.`;
   const owes = (r: { outstanding_debt_ngn: number }) => Number(r.outstanding_debt_ngn) > 0;
-  if (rows.length === 1) return owes(rows[0]!) ? `Yes, ${rows[0]!.name} has an outstanding balance. Please confirm with the owner before proceeding.` : `No outstanding balance is recorded for ${rows[0]!.name}.`;
+  if (rows.length === 1) return owes(rows[0]!) ? `Yes, ${rows[0]!.name} is still owing. Please check with the owner before you go ahead.` : `${rows[0]!.name} is not owing anything.`;
   // Several customers share that name: do NOT list them. A list of names with a debt flag each would let staff read the customer list five at a time.
   return 'More than one customer has a similar name. Please type the full name.';
 }

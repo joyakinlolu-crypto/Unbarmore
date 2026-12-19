@@ -11,7 +11,7 @@ export function welcomeLines(shop: string): string[] {
     '',
     'Try one:',
     '• Tell me a sale: _sold 2 bags rice 30k cash_',
-    '• Tap *Chase debts* and I will write the reminder for each person who owes you',
+    '• Tap *Ask for my money* and I will write the reminder for each person who owes you',
     '• Stuck? Tap *Help*. Want the full list? Send *MENU*.',
   ];
 }

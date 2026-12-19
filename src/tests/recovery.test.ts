@@ -134,7 +134,7 @@ describe('CHASE: one message, a tap-to-send link per customer', () => {
     expect(t).toContain('₦42,000 is waiting for you');
     expect(t).toContain('https://wa.me/2348031234567?text=');
     expect(t).toContain('no number saved'); expect(t).toContain('Hello Kalu');
-    expect(t).toContain('Femi will pay Friday'); expect(t).toContain('CHASE PIDGIN');
+    expect(t).toContain('Femi will pay Friday'); expect(t).toContain('ASK FOR MONEY PIDGIN');
     expect(m.updated.some((u) => u.table === 'customers' && 'last_reminder_sent_at' in (u.patch as object))).toBe(true);
   });
   it('shows a promised day and how long ago they were last reminded', async () => {
@@ -181,7 +181,7 @@ describe('7 AM note carries a one-tap reminder for the debt to chase first', () 
 
 describe('warning before another credit sale', () => {
   it('warns on a big or old balance, with the amount and days', () => {
-    expect(creditWarningText('Ada', 45_000, 21)).toMatch(/Ada.*₦45,000.*21 days.*CHASE/);
+    expect(creditWarningText('Ada', 45_000, 21)).toMatch(/Ada.*₦45,000.*21 days.*ASK FOR MONEY/);
     expect(creditWarningText('Ada', 3_000, 20)).toContain('₦3,000');
   });
   it('stays quiet for small, recent balances', () => {

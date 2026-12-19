@@ -24,7 +24,7 @@ const PHRASES: Record<string, string> = {
   'menu': 'MENU', 'help': 'HELP', 'commands': 'MENU',
   'boost': 'BOOST', 'buy videos': 'BUY VIDEOS', 'buy video': 'BUY VIDEOS', 'extra videos': 'BUY VIDEOS', 'more videos': 'BUY VIDEOS',
   'withdraw': 'WITHDRAW', 'cash out': 'WITHDRAW', 'withdraw money': 'WITHDRAW',
-  'win back': 'WIN BACK', 'quiet customers': 'WIN BACK',
+  'win back': 'WIN BACK', 'quiet customers': 'WIN BACK', 'bring back': 'WIN BACK', 'bring back customers': 'WIN BACK',
 };
 
 export function voiceCommand(transcript: string | null | undefined): string | null {

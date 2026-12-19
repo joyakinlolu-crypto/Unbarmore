@@ -24,7 +24,7 @@ export async function askIsInquiry(actor: Actor, snippet: string, kind: ForwardK
   const what = kind === 'voice' ? 'a voice message' : kind === 'image' ? 'a picture' : 'a message';
   return reply(actor.phone)
     .text(`📨 You forwarded ${what}.`, ...(kind === 'text' && snippet ? [`“${previewOf(snippet, 100)}”`] : []), '', '*Is this from a customer asking about something you sell?*')
-    .button(`FWD:inq:${token}`, '✅ Yes, an inquiry').button(`FWD:no:${token}`, '❌ No, ignore it');
+    .button(`FWD:inq:${token}`, '✅ Yes, they asked').button(`FWD:no:${token}`, '❌ No, ignore it');
 }
 
 /** The owner tapped Yes / No on that question. */

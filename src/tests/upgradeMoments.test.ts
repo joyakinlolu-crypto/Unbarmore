@@ -51,7 +51,7 @@ describe('moment 3: your first days, in counted figures', () => {
   it('says only what was counted, and that day 14 deletes nothing', () => {
     const t = firstDaysLines({ entries: 12, sales: 340_000, owed: 45_000, owedCount: 3, debtPayments: 20_000, openInquiries: 2, trialEnds: 'Mon 22 Dec' }).join('\n');
     expect(t).toContain('You recorded *12 entries* (₦340,000 in sales)');
-    expect(t).toContain('₦45,000 is still owed to you by 3 people'); expect(t).toContain('Debt payments you recorded: ₦20,000'); expect(t).toContain('2 customers who asked your price are in your notebook');
+    expect(t).toContain('₦45,000 is still owed to you by 3 people'); expect(t).toContain('Debt payments you recorded: ₦20,000'); expect(t).toContain('2 people asked your price and have not bought yet');
     expect(t).toContain('Your free trial runs to Mon 22 Dec'); expect(t).toContain('nothing is deleted and your records stay'); expect(t).toContain('Starter* (₦10,000/month)');
     expect(t).not.toMatch(/got back|recovered for you|saved you|earned you/i);
   });

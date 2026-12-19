@@ -99,7 +99,7 @@ export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): 
       const link = setupLinkFor(lead, botNumber);
       return link ? `Here it is: ${link} Just send that message and Unbarmore will guide you from there.` : 'Here it is. (The setup link is not available: WHATSAPP_DISPLAY_NUMBER is not set.)';
     }
-    case 'who': return 'Sorry for the surprise! I am from Unbarmore. We make a WhatsApp assistant that helps small businesses track sales and profit, chase payments and make flyers. I found your business on Google Maps. If you would rather not hear from me, just say STOP.';
+    case 'who': return 'Sorry for the surprise! I am from Unbarmore. We make a WhatsApp assistant that helps small businesses track sales and profit, collect what customers owe you and make flyers. I found your business on Google Maps. If you would rather not hear from me, just say STOP.';
     case 'how': return 'I found your business listing on Google Maps. I am sorry if this was unwelcome. Reply STOP and I will not message you again.';
     case 'price': return `It is free for ${TRIAL_DAYS} days. After that Starter is ${naira(starter.monthly)} a month, or ${naira(starter.annual)} a year (two months free). Try it with one real sale or one customer who owes you. ${tryIt('yes')}`;
     case 'no': return 'No problem, thank you for your time. I will not message you again.';

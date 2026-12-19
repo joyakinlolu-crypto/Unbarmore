@@ -231,7 +231,7 @@ export async function checkoutTab(actor: Actor, labelRaw: string, pay: TabMethod
     return r.text('', ...billLines(label, tab.guest_name, items, pays).slice(0, 1),
       `✅ *${label} checked out.* ${money(b.charged)} is now in your sales, by section.`,
       b.refund > 0 ? `💰 Hand back *${money(b.refund)}* of the deposit to the guest. I have not recorded that: it is money you hold for them.` : '',
-      still > 0 ? `*${tab.guest_name}* still owes ${money(still)}. Say *CHASE* for a reminder to send.` : '');
+      still > 0 ? `*${tab.guest_name}* still owes ${money(still)}. Say *ASK FOR MONEY* for a reminder to send.` : '');
   } catch (err) {
     await db.from('tabs').update({ status: 'open', closed_at: null, closed_by_user_id: null, checkout_batch_id: null }).eq('id', tab.id).eq('business_id', actor.business.id);
     throw err;

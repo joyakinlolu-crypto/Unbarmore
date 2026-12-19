@@ -9,14 +9,14 @@ export const WARN_DEBT_DAYS = 14;
 /** Pure: "Ada already owes ₦45,000 (21 days)". null = no warning. */
 export function creditWarningText(name: string, owes: number, days: number): string | null {
   if (!(owes >= WARN_DEBT_NGN || (owes > 0 && days >= WARN_DEBT_DAYS))) return null;
-  return `⚠️ *${name}* already owes you ${ngn(owes)}${days >= 1 ? ` (${days} days)` : ''}, and this sale adds more on credit. Collect first? Say *CHASE* for the reminder.`;
+  return `⚠️ *${name}* already owes you ${ngn(owes)}${days >= 1 ? ` (${days} days)` : ''}, and this sale adds more on credit. Collect first? Say *ASK FOR MONEY* for the reminder.`;
 }
 
 /**
  * Before the owner confirms a credit sale, say so if that customer is already a slow payer. Stops the leak at the door,
  * which is cheaper than chasing later. Pure arithmetic on records we already hold: no AI call, no cost.
  */
-export const STAFF_CREDIT_WARNING = '⚠️ This customer has an outstanding balance. Please confirm with the owner before proceeding.';
+export const STAFF_CREDIT_WARNING = '⚠️ This customer is still owing. Please check with the owner before you go ahead.';
 
 /** `amounts: false` (staff) → a plain yes/no, never the amount or how long it has been owed. */
 export async function creditWarning(businessId: string, drafts: TxnDraft[], opts: { amounts?: boolean } = {}): Promise<string | null> {

@@ -39,9 +39,9 @@ export function reminderText(o: { customer: string; amountNgn: number; business:
   return T[o.lang ?? 'english'][toneForAge(days)]({ name: firstName(o.customer), amount: ngn(o.amountNgn), biz: o.business, days });
 }
 
-/** "CHASE", "CHASE PIDGIN", "CHASE YORUBA". null = not a chase command. */
+/** "ASK FOR MONEY" (the words people are shown), and the older "CHASE": each with PIDGIN or YORUBA after it. null = not this command. */
 export function parseChaseCommand(text: string): { lang: ReminderLang } | null {
-  const m = text.trim().match(/^chase(?:\s+(?:in\s+)?(english|pidgin|yoruba))?$/i);
+  const m = text.trim().match(/^(?:chase|ask\s+for\s+(?:my\s+)?money|get\s+(?:my\s+)?money)(?:\s+(?:in\s+)?(english|pidgin|yoruba))?$/i);
   return m ? { lang: ((m[1] ?? 'english').toLowerCase() as ReminderLang) } : null;
 }
 

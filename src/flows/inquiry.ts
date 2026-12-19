@@ -7,7 +7,7 @@ import { ngn, watDateKey } from '../lib/money.js';
 import { normalisePhone, waLink } from '../lib/waLink.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 
-const NOT_READY = 'Inquiries need a quick update on my side. The team has been told. Please try again in a little while.';
+const NOT_READY = 'This part needs a quick update on my side. The team has been told. Please try again in a little while.';
 const missingTable = (e: { code?: string; message?: string } | null | undefined) => !!e && (e.code === '42P01' || e.code === 'PGRST205' || /does not exist|Could not find the table/i.test(e.message ?? ''));
 
 /** What the brain hands over for RECORD_INQUIRY. */
@@ -39,7 +39,7 @@ export async function recordInquiry(actor: Actor, input: InquiryInput, source: '
   const today = watDateKey();
   const { count, error: ce } = await db.from('inquiries').select('id', { count: 'exact', head: true }).eq('business_id', actor.business.id).eq('status', 'open');
   if (ce) { if (missingTable(ce)) { void alertAdmin('system', 'Inquiry notebook used but migration 036 is not applied', `${actor.business.name}`, { key: 'inq-036', cooldownS: 86_400 }); return reply(actor.phone).text(NOT_READY); } throw new Error(`[inquiry] ${ce.message}`); }
-  if ((count ?? 0) >= MAX_OPEN) return reply(actor.phone).text(`You have ${MAX_OPEN} open inquiries already. Close some first: say *INQUIRIES* to see them, then *DROP name* or *WON name*.`);
+  if ((count ?? 0) >= MAX_OPEN) return reply(actor.phone).text(`You already have ${MAX_OPEN} people waiting on a price. Close some first: say *INQUIRIES* to see them, then *DROP name* or *WON name*.`);
   const quoted = typeof input.quoted_ngn === 'number' && input.quoted_ngn >= 0 && input.quoted_ngn < 1e9 ? Math.round(input.quoted_ngn) : null;
   const phone = input.customer_phone ? normalisePhone(input.customer_phone) : null;
   const when = firstFollowUpOn(today, input.follow_up_on);
@@ -54,7 +54,7 @@ export async function recordInquiry(actor: Actor, input: InquiryInput, source: '
   if (opts.forwarded) lines.push('', '💬 *You can reply with:*', `“${safeSuggestedReply(input.suggested_reply, snippet, quoted)}”`);
   if (!name) {
     await redis().set(NAMING_KEY(actor.phone), id, 'EX', NAMING_TTL_S).catch(() => undefined);
-    lines.push('', '👤 Who is this? *Optional.* Send their name or number, or share their contact. I will keep it with this inquiry.');
+    lines.push('', '👤 Who is this? *Optional.* Send their name or number, or share their contact. I will keep it with what they asked.');
   } else if (!opts.forwarded) lines.push('If they buy, just record the sale and I will close this for you.');
   return reply(actor.phone).text(...lines).button(`INQX:${id}`, '🗑️ Remove');
 }
@@ -70,8 +70,8 @@ export async function nameInquiry(actor: Actor, id: string, who: { name?: string
   const { data, error } = await db.from('inquiries').update(patch).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').select('item').maybeSingle();
   if (error) return reply(actor.phone).text(missingTable(error) ? NOT_READY : 'I could not save that. Please try again.');
   await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined);
-  if (!data) return reply(actor.phone).text('That inquiry is already closed.');
-  return reply(actor.phone).text(`👤 Got it${name ? `: *${name}*` : ''}${phone ? ` (…${phone.slice(-4)})` : ''}, kept with their inquiry about ${data.item}.`, phone ? 'The follow-up will come with a tap-to-send link.' : 'If you get their number later, send it and I will add it.');
+  if (!data) return reply(actor.phone).text('That one is already closed.');
+  return reply(actor.phone).text(`👤 Got it${name ? `: *${name}*` : ''}${phone ? ` (…${phone.slice(-4)})` : ''}, kept with what they asked about: ${data.item}.`, phone ? 'The follow-up will come with a tap-to-send link.' : 'If you get their number later, send it and I will add it.');
 }
 
 /** The inquiry the bot is waiting to hear a name for (set a moment ago), or the newest open one without a name from the last 24 hours. */
@@ -93,7 +93,7 @@ export async function removeInquiry(actor: Actor, id: string | undefined): Promi
   if (!id) return reply(actor.phone).text('Thanks! I could not match that.');
   const { data, error } = await db.from('inquiries').update({ status: 'lost', closed_at: new Date().toISOString() }).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').select('customer_name').maybeSingle();
   if (error) return reply(actor.phone).text(missingTable(error) ? NOT_READY : 'I could not remove that. Please try again.');
-  return reply(actor.phone).text(data ? `🗑️ Removed: ${data.customer_name ?? 'that inquiry'}.` : 'That one is already closed.');
+  return reply(actor.phone).text(data ? `🗑️ Removed: ${data.customer_name ?? 'that person'}.` : 'That one is already closed.');
 }
 
 export async function openInquiries(businessId: string, limit = 12): Promise<OpenInquiry[]> {
@@ -108,13 +108,13 @@ export async function inquiriesReply(actor: Actor, business: string = actor.busi
   const list = await openInquiries(actor.business.id, 10);
   const today = watDateKey();
   const stats = await inquiryWeek(actor.business.id, addDaysYmd(today, -7), today).catch(() => null);
-  const head = stats && stats.opened > 0 ? [`📈 *Last 7 days:* ${stats.opened} inquir${stats.opened === 1 ? 'y' : 'ies'}, ${stats.won} became ${stats.won === 1 ? 'a sale' : 'sales'}${stats.wonNgn ? ` (${ngn(stats.wonNgn)})` : ''}${stats.lost ? `, ${stats.lost} got no answer${stats.lostQuotedNgn ? ` (about ${ngn(stats.lostQuotedNgn)})` : ''}` : ''}.`, ''] : [];
-  if (!list.length) return reply(actor.phone).text(...head, '🙋 *No open inquiries.*', 'When someone asks your price and does not buy, tell me: _Chinedu asked for 3 bags of rice, I told him 30k each_. I will remind you to follow up.');
+  const head = stats && stats.opened > 0 ? [`📈 *Last 7 days:* ${stats.opened} ${stats.opened === 1 ? 'person' : 'people'} asked your price, ${stats.won} bought${stats.wonNgn ? ` (${ngn(stats.wonNgn)})` : ''}${stats.lost ? `, ${stats.lost} got no answer${stats.lostQuotedNgn ? ` (about ${ngn(stats.lostQuotedNgn)})` : ''}` : ''}.`, ''] : [];
+  if (!list.length) return reply(actor.phone).text(...head, '🙋 *Nobody is waiting on a price from you.*', 'When someone asks your price and does not buy, tell me: _Chinedu asked for 3 bags of rice, I told him 30k each_. I will remind you to follow up.');
   const lines = list.map((i) => {
     const link = waLink(i.customer_phone, nudgeText({ customer: i.customer_name, item: i.item, quotedNgn: i.quoted_ngn, nudge: i.nudges_sent >= 1 ? 2 : 1, business }));
     return `• *${labelOf(i)}*: ${describeInquiry(i)}, ${agoText(i.created_at, today)}${link ? `\n   👉 ${link}` : i.customer_name ? '' : `\n   _No name or number yet. Open that chat and send:_ "${nudgeText({ customer: null, item: i.item, quotedNgn: i.quoted_ngn, nudge: i.nudges_sent >= 1 ? 2 : 1, business })}"`}`;
   });
-  return reply(actor.phone).text(...head, `🙋 *Open inquiries (${list.length})*`, ...lines, '', 'When they buy, record the sale and I close it. Not interested? Say *DROP name*. Bought? Say *WON name*.');
+  return reply(actor.phone).text(...head, `🙋 *People who asked but have not bought (${list.length})*`, ...lines, '', 'When they buy, record the sale and I close it. Not interested? Say *DROP name*. Bought? Say *WON name*.');
 }
 
 /** WON name / DROP name. null when nobody open matches, so the message carries on as before. */

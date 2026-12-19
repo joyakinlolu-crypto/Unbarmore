@@ -15,7 +15,7 @@ const CHECKS: Record<string, (detail: string) => void> = {
   'Unlimited flyers': (d) => { expect(S.flyers).toBe(-1); expect(d).toContain(`${F.flyers} a month`); },
   'Sunday report of your week': (d) => { expect(S.ceo_reports_used_this_month).toBe(-1); expect(S.outboundCeoTemplate).toBe(true); expect(F.ceo_reports_used_this_month).toBe(0); expect(F.outboundCeoTemplate).toBe(false); expect(d).toMatch(/Not on the free plan/); },
   'Price-rise alert': () => { expect(S.inflationShield).toBe(true); expect(F.inflationShield).toBe(false); },
-  'Chase every customer who owes you': (d) => { expect(S.chaseDebtors).toBe(-1); expect(d).toContain(`${F.chaseDebtors} biggest debts`); },
+  'Ask every customer who owes you for your money': (d) => { expect(S.chaseDebtors).toBe(-1); expect(d).toContain(`${F.chaseDebtors} biggest debts`); },
   'Your own colour and video look': () => { expect(S.brandColour).toBe(true); expect(S.themes).toBe(true); expect(F.brandColour).toBe(false); expect(F.themes).toBe(false); },
   '30 videos a month with no watermark': () => { expect(G.videos_used_this_month).toBe(30); expect(G.watermark).toBe('none'); expect(S.watermark).not.toBe('none'); },
   'Up to 10 staff numbers': () => { expect(G.maxStaff).toBe(10); expect(S.maxStaff).toBe(0); },
@@ -44,7 +44,7 @@ describe('the Lite lines (shown only while Lite is on sale) are true too', () =>
   const LITE_CHECKS: Record<string, () => void> = {
     'Unlimited entries': () => { expect(L.tx_logged_this_month).toBe(-1); },
     'Unlimited PDF receipts': () => { expect(L.pdf_receipts_used_this_month).toBe(-1); },
-    'Chase every customer who owes you': () => { expect(L.chaseDebtors).toBe(-1); },
+    'Ask every customer who owes you for your money': () => { expect(L.chaseDebtors).toBe(-1); },
     'Price-rise alert': () => { expect(L.inflationShield).toBe(true); },
     '25 fake transfer checks a month': () => { expect(L.ocr_scans_used_this_month).toBe(25); expect(S.ocr_scans_used_this_month).toBe(150); },
     '8 flyers a month': () => { expect(L.flyers).toBe(8); expect(S.flyers).toBe(-1); },
