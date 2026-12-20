@@ -169,8 +169,22 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
       .button(`RCPT:${batchId}:${mode ? `${mode}+anon` : 'anon'}`, '🧾 Receipt anyway');
   }
 
+  const made = await makeReceipt(actor, batchId, rows, { suffix: line ? `-${Number(line[1]) + 1}` : buyer ? `-${createHash('sha1').update(buyer[1]!.toLowerCase()).digest('hex').slice(0, 5).toUpperCase()}` : '', quotaTag: mode ?? '' });
+  if (!made.ok) return quotaReply(actor, 'pdf_receipts_used_this_month');
+  return reply(actor.phone).document(made.url, `Receipt-${made.receiptNumber}.pdf`).text(made.caption);
+}
+
+// ───────────── making the receipt PDF ─────────────
+
+export type MadeReceipt = { ok: true; url: string; receiptNumber: string; caption: string } | { ok: false };
+
+/**
+ * Makes the receipt PDF for these confirmed rows (the one place receipts are made, for WhatsApp and for the app): the same layout, the customer's balance rules,
+ * the owner's logo and colour, the plan's allowance (only the FIRST making of a receipt counts) and the stored copy. `suffix` tells receipts of the same entry apart.
+ */
+export async function makeReceipt(actor: Actor, batchId: string, rows: ReceiptRow[], opts: { suffix: string; quotaTag: string }): Promise<MadeReceipt> {
   const firstTime = !rows.some((t) => t.receipt_pdf_url);
-  if (firstTime && !(await consumeQuota(actor.business, 'pdf_receipts_used_this_month', 1, namedOpRef(`batch:${batchId}:receipt:${mode ?? ''}`)))) return quotaReply(actor, 'pdf_receipts_used_this_month');
+  if (firstTime && !(await consumeQuota(actor.business, 'pdf_receipts_used_this_month', 1, namedOpRef(`batch:${batchId}:receipt:${opts.quotaTag}`)))) return { ok: false };
   // INTERIM (replaced by the usage ledger): a PDF that could not be made must not use up the monthly allowance.
   try {
 
@@ -191,7 +205,7 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
     const amountPaid = rows.reduce((a, t) => a + Number(t.amount_paid_ngn), 0);
     const method = rows.find((t) => t.payment_method)?.payment_method ?? '';
     const saleDate = rows[0]!.transaction_date;
-    const receiptNumber = `${new Date(new Date(saleDate).getTime() + 3600_000).toISOString().slice(2, 10).replace(/-/g, '')}-${batchId.slice(0, 4).toUpperCase()}${line ? `-${Number(line[1]) + 1}` : buyer ? `-${createHash('sha1').update(buyer[1]!.toLowerCase()).digest('hex').slice(0, 5).toUpperCase()}` : ''}`;
+    const receiptNumber = `${new Date(new Date(saleDate).getTime() + 3600_000).toISOString().slice(2, 10).replace(/-/g, '')}-${batchId.slice(0, 4).toUpperCase()}${opts.suffix}`;
     const date = fmtDate(saleDate);
 
     const pdf = await receiptPdf({
@@ -205,9 +219,7 @@ export async function customerReceiptReply(actor: Actor, batchId: string | null,
     });
     const path = await uploadFile('pdf-receipts', `${actor.business.id}/${receiptNumber}.pdf`, pdf, 'application/pdf');
     await setReceiptUrl(batchId, path);
-    return reply(actor.phone)
-      .document(await signedUrl('pdf-receipts', path), `Receipt-${receiptNumber}.pdf`)
-      .text(receiptCaption({ businessName: actor.business.name, receiptNumber, customer, lines, amountPaid, method, remaining, date, balanceScope }));
+    return { ok: true, url: await signedUrl('pdf-receipts', path), receiptNumber, caption: receiptCaption({ businessName: actor.business.name, receiptNumber, customer, lines, amountPaid, method, remaining, date, balanceScope }) };
   } catch (e) {
     if (firstTime) await refundUnlessLedgered(() => refundQuota(actor.business.id, 'pdf_receipts_used_this_month')).catch(() => undefined);
     throw e;

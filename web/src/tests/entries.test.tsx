@@ -12,6 +12,7 @@ vi.mock('@/lib/whatsapp', () => ({ botNumber: () => '2348000000000' }));
 import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/entries/route';
 import { buildEntry, entryProblem, whole, type FormState } from '@/lib/entryRules';
+import ReceiptActions from '@/components/ReceiptActions';
 
 const OLD = { ...process.env };
 const calls: { url: string; headers: Record<string, string>; body: any }[] = [];
@@ -102,5 +103,41 @@ describe('the New entry page', () => {
   it('the admin\'s read-only view and a site where the link to the WhatsApp side is not set show a plain note, not a form', async () => {
     st.session = session({ readOnly: true }); expect(await page()).toContain('Read-only admin view'); st.session = session(); delete process.env.INTERNAL_ALERT_KEY;
     const h = await page(); expect(h).toContain('not switched on yet'); expect(h).not.toContain('Save');
+  });
+});
+
+describe('receipts from the app', () => {
+  const rreq = (body: unknown, headers: Record<string, string> = {}) => new NextRequest('https://unbarmore.vercel.app/api/receipts', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const TX = '11111111-1111-1111-1111-111111111111';
+  let rec: typeof import('@/app/api/receipts/route');
+  beforeEach(async () => { rec = await import('@/app/api/receipts/route'); botAnswer = { status: 200, json: { ok: true, message: 'Receipt ready.', url: 'https://files.test/r.pdf', filename: 'Receipt-1.pdf', secret: 'leak' } }; });
+  it('asks the WhatsApp side for the receipt, with the business and person from the LOGIN, and returns the link to open it', async () => {
+    const r = await rec.POST(rreq({ transaction_id: TX, deliver: 'app', business_id: 'someone-else', user_id: 'x' }));
+    expect(r.status).toBe(200); const j = await r.json(); expect(j).toMatchObject({ ok: true, url: 'https://files.test/r.pdf', filename: 'Receipt-1.pdf' }); expect(JSON.stringify(j)).not.toContain('leak');
+    expect(calls[0]!.url).toBe('https://bot.example.com/internal/receipt'); expect(calls[0]!.body).toEqual({ business_id: 'business-0001', user_id: 'user-0001', transaction_id: TX, deliver: 'app' });
+  });
+  it('sending to the owner\'s WhatsApp is the other choice; nothing else is accepted', async () => {
+    await rec.POST(rreq({ transaction_id: TX, deliver: 'whatsapp' })); expect(calls[0]!.body.deliver).toBe('whatsapp');
+    for (const b of [{ transaction_id: TX, deliver: 'email' }, { transaction_id: 'not-a-uuid', deliver: 'app' }, { deliver: 'app' }, {}, 'not json']) expect((await rec.POST(rreq(b as never))).status, JSON.stringify(b)).toBe(400);
+    expect(calls).toHaveLength(1);
+  });
+  it('not logged in: 401; the admin\'s view: 403; another website: 403; not JSON: 415; the link to the WhatsApp side missing: 503', async () => {
+    st.session = null; expect((await rec.POST(rreq({ transaction_id: TX, deliver: 'app' }))).status).toBe(401);
+    st.session = session({ readOnly: true }); expect((await rec.POST(rreq({ transaction_id: TX, deliver: 'app' }))).status).toBe(403);
+    st.session = session(); expect((await rec.POST(rreq({ transaction_id: TX, deliver: 'app' }, { origin: 'https://evil.example' }))).status).toBe(403);
+    expect((await rec.POST(rreq('x', { 'content-type': 'text/plain' }))).status).toBe(415);
+    delete process.env.BOT_URL; expect((await rec.POST(rreq({ transaction_id: TX, deliver: 'app' }))).status).toBe(503);
+    expect(calls).toHaveLength(0);
+  });
+  it('a refusal (allowance, outside the 24-hour window) comes back with its reason; a failure says to try again', async () => {
+    botAnswer = { status: 409, json: { ok: false, code: 'window', message: 'Say Hi on WhatsApp, then tap again.' } }; const a = await rec.POST(rreq({ transaction_id: TX, deliver: 'whatsapp' })); expect(a.status).toBe(409); expect((await a.json()).code).toBe('window');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('down'); })); const f = await rec.POST(rreq({ transaction_id: TX, deliver: 'app' })); expect(f.status).toBe(502); expect((await f.json()).message).toMatch(/try again/);
+  });
+});
+
+describe('the receipt button', () => {
+  it('starts as one plain "Receipt" button: the print and WhatsApp choices appear once the receipt is made', () => {
+    const h = renderToStaticMarkup(<ReceiptActions id="11111111-1111-1111-1111-111111111111" bot="2348000000000" />);
+    expect(h).toContain('Receipt'); expect(h).not.toContain('Open / print receipt'); expect(h).not.toContain('Send to my WhatsApp');
   });
 });

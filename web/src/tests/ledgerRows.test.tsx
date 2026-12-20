@@ -20,13 +20,13 @@ describe('Money rows', () => {
     const html = renderToStaticMarkup(await Ledger({ searchParams: Promise.resolve({}) }));
     expect(html.match(/<details/g)).toHaveLength(2);
     expect(html).toContain('Still owed');
-    expect(html).toContain('/api/receipt/t1');
+    expect(html.match(/Receipt<\/button>/g)).toHaveLength(1);                                // a Receipt button on the sale (made on tap), so it works for entries made in the app too
     expect(html).toContain('Get payment reminders');
     expect(html).toContain('Something wrong? Tell me');
     expect(html.match(/Remove this entry/g)).toHaveLength(2);                              // every record can be removed (two taps, with a question first)
     // the expense row has no debt and no receipt, so those actions are absent for it
     expect(html.match(/Get payment reminders/g)).toHaveLength(1);
-    expect(html.match(/\/api\/receipt\//g)).toHaveLength(1);
+    expect(html).not.toContain('/api/receipt/');                                              // the old link only worked once a receipt had been made on WhatsApp
   });
 
   it('filter buttons show friendly names and link to the real type codes, and the chosen one is highlighted', async () => {

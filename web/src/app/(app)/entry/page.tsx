@@ -20,7 +20,7 @@ export default async function NewEntry() {
       </header>
       {readOnly ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Read-only admin view: nothing can be recorded here.</p>
         : !botConfigured() ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Recording in the app is not switched on yet. Please send your entries on WhatsApp for now.</p>
-        : <EntryForm customers={rows.map((c) => c.name)} owing={owing} />}
+        : <EntryForm customers={rows.map((c) => c.name)} owing={owing} bot={botNumber()} />}
     </main>
   );
 }

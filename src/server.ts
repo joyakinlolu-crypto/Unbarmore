@@ -1,4 +1,5 @@
 import { internalRecord } from './flows/appRecord.js';
+import { internalReceipt } from './flows/appReceipt.js';
 import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { env } from './config/env.js';
@@ -72,6 +73,12 @@ app.post('/internal/alert', { config: { rateLimit: { max: 30, timeWindow: '1 min
 // The website records an entry through the same code WhatsApp uses (src/flows/appRecord.ts). Server to server only: the shared key is the same one the website uses for alerts.
 app.post('/internal/record', { config: { rateLimit: { max: 90, timeWindow: '1 minute' } } }, async (req, res) => {
   const out = await internalRecord(req.headers['x-internal-key'], env.INTERNAL_ALERT_KEY, req.body);
+  return res.code(out.status).send(out.body);
+});
+
+// The website asks for a customer receipt through the same maker WhatsApp uses (src/flows/appReceipt.ts). Same shared key as /internal/record.
+app.post('/internal/receipt', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, res) => {
+  const out = await internalReceipt(req.headers['x-internal-key'], env.INTERNAL_ALERT_KEY, req.body);
   return res.code(out.status).send(out.body);
 });
 
