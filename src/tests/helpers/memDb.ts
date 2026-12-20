@@ -10,6 +10,7 @@ const UNIQUE: Record<string, { cols: string[]; partial?: string }[]> = {
   outreach_leads: [{ cols: ['phone_e164'] }, { cols: ['code'] }, { cols: ['source_platform', 'source_ref'], partial: 'source_ref' }],
 };
 const DEFAULTS: Record<string, () => Row> = {
+  quotes: () => ({ status: 'open', paid_method: null, paid_at: null, created_at: new Date().toISOString() }),
   tabs: () => ({ status: 'open', opened_at: new Date().toISOString(), closed_at: null, checkout_batch_id: null, closed_by_user_id: null, expected_end: null }),
   tab_items: () => ({ created_at: new Date().toISOString(), voided_at: null }),
   tab_payments: () => ({ created_at: new Date().toISOString() }),

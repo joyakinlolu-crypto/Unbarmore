@@ -45,6 +45,7 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
         <Link href="/ledger?tab=customers" className={`flex-1 rounded-full py-2 text-center ${customersTab ? 'bg-white shadow-sm' : 'text-slate-500'}`}>Customers</Link>
         <Link href="/ledger?tab=stock" className={`flex-1 rounded-full py-2 text-center ${stockTab ? 'bg-white shadow-sm' : 'text-slate-500'}`}>Stock</Link>
       </div>
+      <Link href="/invoices" className="flex items-center justify-center rounded-xl border border-royal py-3 text-sm font-semibold text-royal">📄 Invoices</Link>
       <a href={`/api/export?month=${month}`} className="flex items-center justify-center gap-2 rounded-xl bg-royal py-3 text-sm font-semibold text-white">
         <FileText size={16} /> Download this month’s statement (PDF)
       </a>

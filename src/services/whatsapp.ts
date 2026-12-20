@@ -164,6 +164,8 @@ export class Reply {
   image(link: string): this { this.media = { kind: 'image', link }; return this; }
   footer(t: string): this { this.footerText = clip(t, 60); return this; }
   quoting(messageId: string): this { this.replyTo = messageId; return this; }
+  /** The file attached to this message, if it is a document: the same file the web page opens. */
+  get documentLink(): { link: string; filename: string } | null { return this.media?.kind === 'document' ? { link: this.media.link, filename: this.media.filename } : null; }
   get isEmpty(): boolean { return this.lines.length === 0 && !this.media; }
   /** The words of this message with WhatsApp's bold and italic marks removed, for showing the same answer on a web page. */
   plainText(): string { return tidy(this.lines).replace(/[*_]/g, ''); }

@@ -1,0 +1,54 @@
+/** Invoices in the app: the web side forwards only what the logged-in OWNER sends, in the exact shape the WhatsApp side expects. Staff are never let in. */
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => { process.env.JWT_SECRET = 'x'.repeat(40); process.env.SUPABASE_URL = 'http://x.co'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'; });
+vi.mock('server-only', () => ({}));
+const st = vi.hoisted(() => ({ session: null as null | Record<string, unknown> }));
+vi.mock('@/lib/auth', () => ({ getSession: async () => st.session }));   // the owner session only: there is no staff route to it
+
+import { NextRequest } from 'next/server';
+import { POST } from '@/app/api/invoices/route';
+import InvoicesBoard from '@/components/InvoicesBoard';
+import { resetImportBrake } from '@/lib/importRules';
+
+const OLD = { ...process.env };
+const calls: { url: string; headers: Record<string, string>; body: any }[] = [];
+let botAnswer: { status: number; json: unknown } = { status: 200, json: { ok: true, message: 'ok', invoices: [], secret: 'x' } };
+const ID = '11111111-1111-4111-8111-111111111111';
+const session = (o: Record<string, unknown> = {}) => ({ sub: 'user-0001', business_id: 'business-0001', role: 'owner', business: { id: 'business-0001' }, ...o });
+const req = (body: unknown, headers: Record<string, string> = {}) => new NextRequest('https://unbarmore.vercel.app/api/invoices', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+beforeEach(() => {
+  process.env.BOT_URL = 'https://bot.example.com/'; process.env.INTERNAL_ALERT_KEY = 'k'.repeat(24); calls.length = 0; st.session = session(); resetImportBrake();
+  botAnswer = { status: 200, json: { ok: true, message: 'ok', invoices: [], secret: 'x' } };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: any) => { calls.push({ url, headers: init.headers, body: JSON.parse(init.body) }); return { ok: botAnswer.status < 400, status: botAnswer.status, json: async () => botAnswer.json } as Response; }));
+});
+afterEach(() => { process.env = { ...OLD }; vi.unstubAllGlobals(); });
+
+describe('POST /api/invoices', () => {
+  it('creates: only the allowed fields go on, with the business and person from the LOGIN, and the answer is trimmed to what the page needs', async () => {
+    const r = await POST(req({ action: 'create', request_id: 'req-12345678', customer: ' Mama Ngozi ', phone: '0803', delivery: 2000, valid_days: 5, evil: 'x', business_id: 'other', user_id: 'other', lines: [{ item: 'Lace', qty: 2, unit: 50000, junk: 1 }] }));
+    expect(r.status).toBe(200); expect((await r.json()).secret).toBeUndefined();
+    expect(calls[0]!.url).toBe('https://bot.example.com/internal/invoices'); expect(calls[0]!.headers['x-internal-key']).toBe('k'.repeat(24));
+    expect(calls[0]!.body).toMatchObject({ business_id: 'business-0001', user_id: 'user-0001', action: 'create', request_id: 'req-12345678', customer: 'Mama Ngozi', phone: '0803', delivery: 2000, valid_days: 5, lines: [{ item: 'Lace', qty: 2, unit: 50000 }] });
+    expect(JSON.stringify(calls[0]!.body)).not.toContain('evil'); expect(JSON.stringify(calls[0]!.body)).not.toContain('junk'); expect(calls[0]!.body.business_id).toBe('business-0001');
+  });
+  it('each action needs its own proper fields: a real id, a real method, a whole number of days, 1 to 15 lines', async () => {
+    for (const b of [{ action: 'paid', id: ID, method: 'cash' }, { action: 'paid', id: ID, method: 'transfer', amount: 5000 }, { action: 'extend', id: ID, days: 7 }, { action: 'cancel', id: ID }, { action: 'pdf', id: ID, deliver: 'app' }, { action: 'list' }]) expect((await POST(req(b))).status, JSON.stringify(b)).toBe(200);
+    for (const b of [{ action: 'paid', id: 'x', method: 'cash' }, { action: 'paid', id: ID, method: 'bitcoin' }, { action: 'extend', id: ID, days: 1.5 }, { action: 'pdf', id: ID, deliver: 'email' }, { action: 'create', request_id: 'bad id', lines: [{ item: 'a', qty: 1, unit: 1 }] },
+      { action: 'create', request_id: 'req-12345678', lines: [] }, { action: 'create', request_id: 'req-12345678', lines: Array.from({ length: 16 }, () => ({ item: 'a', qty: 1, unit: 1 })) }, { action: 'wipe' }, 'not json', null]) expect((await POST(req(b as never))).status, JSON.stringify(b)).toBe(400);
+  });
+  it('not logged in: 401. Admin read-only: 403. Another website: 403. Not JSON: 415. None reach the bot', async () => {
+    calls.length = 0; st.session = null; expect((await POST(req({ action: 'list' }))).status).toBe(401);
+    st.session = session({ readOnly: true }); expect((await POST(req({ action: 'list' }))).status).toBe(403);
+    st.session = session(); expect((await POST(req({ action: 'list' }, { origin: 'https://evil.example' }))).status).toBe(403);
+    expect((await POST(req('x', { 'content-type': 'text/plain' }))).status).toBe(415); expect(calls).toHaveLength(0);
+  });
+  it('a refusal keeps its reason and status; a key problem is never shown as the owner\'s', async () => {
+    botAnswer = { status: 409, json: { ok: false, code: 'refused', message: 'That is more than the invoice' } };
+    const r = await POST(req({ action: 'paid', id: ID, method: 'cash', amount: 999999 })); expect(r.status).toBe(409); expect((await r.json()).message).toContain('more than');
+    botAnswer = { status: 401, json: { ok: false } }; expect((await POST(req({ action: 'list' }))).status).toBe(502);
+    delete process.env.BOT_URL; expect((await POST(req({ action: 'list' }))).status).toBe(503);
+  });
+});
+describe('the board', () => { it('starts by loading', () => { expect(renderToStaticMarkup(<InvoicesBoard />)).toContain('Loading invoices'); }); });

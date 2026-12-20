@@ -27,7 +27,7 @@ export interface QuoteRequest {
   note?: string;
 }
 
-interface QuoteRow {
+export interface QuoteRow {
   id: string; business_id: string; quote_no: number; customer_name: string | null; lines: QuoteLine[];
   delivery_fee_ngn: number; total_ngn: number; valid_until: string | null; note: string | null;
   status: 'open' | 'paid' | 'cancelled'; paid_method: string | null;
@@ -36,12 +36,12 @@ interface QuoteRow {
 const NOT_READY = 'Invoices need a quick update on my side. Please try again in a little while.';
 const MAX_LINES = 15;
 
-const toRow = (r: Record<string, unknown>): QuoteRow => ({
+export const toRow = (r: Record<string, unknown>): QuoteRow => ({
   ...(r as unknown as QuoteRow), customer_phone: (r.customer_phone as string | null) ?? null, payment_plan: Array.isArray(r.payment_plan) ? (r.payment_plan as PlanInstalment[]) : null, delivery_fee_ngn: Number(r.delivery_fee_ngn), total_ngn: Number(r.total_ngn), quote_no: Number(r.quote_no),
   lines: (r.lines as QuoteLine[]).map((l) => ({ item: l.item, qty: Number(l.qty), unit: Number(l.unit), ...(l.detail ? { detail: l.detail } : {}) })),
 });
 
-async function findQuote(businessId: string, ref: { no?: number; id?: string }): Promise<QuoteRow | null> {
+export async function findQuote(businessId: string, ref: { no?: number; id?: string }): Promise<QuoteRow | null> {
   let q = db.from('quotes').select('*').eq('business_id', businessId);
   q = ref.id ? q.eq('id', ref.id) : q.eq('quote_no', ref.no!);
   const { data } = await q.maybeSingle();
@@ -49,7 +49,7 @@ async function findQuote(businessId: string, ref: { no?: number; id?: string }):
 }
 
 /** Builds the PDF, stores it, and returns the signed link. Used on create and on extend (a new date = a new PDF, same number). */
-async function pdfFor(actor: Actor, q: QuoteRow): Promise<{ url: string; filename: string }> {
+export async function pdfFor(actor: Actor, q: QuoteRow): Promise<{ url: string; filename: string }> {
   const plan = PLANS[actor.business.subscription_tier];
   const lines = q.lines.map((l) => ({ item: l.item, detail: l.detail ?? null, qty: l.qty, unit: l.unit, amount: lineTotal(l) }));
   const pdf = await quotePdf({
@@ -92,15 +92,17 @@ function quoteMessage(actor: Actor, q: QuoteRow, doc: { url: string; filename: s
   return r;
 }
 
-export async function createQuote(actor: Actor, req: QuoteRequest): Promise<Reply> {
-  if (needsBusinessName(actor.business)) return nameFirstReply(actor, 'invoice');   // the name is asked after the first win: never issue an invoice from "My Business"
+/** The invoice as made, with the saved row and its PDF (the web page needs them); `createQuote` below is the WhatsApp reply alone. */
+export interface MadeQuote { reply: Reply; row?: QuoteRow; doc?: { url: string; filename: string } }
+export async function createQuoteFull(actor: Actor, req: QuoteRequest): Promise<MadeQuote> {
+  if (needsBusinessName(actor.business)) return { reply: await nameFirstReply(actor, 'invoice') };   // the name is asked after the first win: never issue an invoice from "My Business"
   const lines: QuoteLine[] = req.lines.filter((l) => l.item_name?.trim() && l.quantity > 0 && l.unit_price_ngn >= 0).slice(0, MAX_LINES)
     .map((l) => ({ item: l.item_name.trim().slice(0, 60), qty: l.quantity, unit: Math.round(l.unit_price_ngn), ...(cleanDetail(l.item_detail) ? { detail: cleanDetail(l.item_detail) } : {}) }));
-  if (!lines.length) return reply(actor.phone).text('I need the items and prices for an invoice, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k, valid 3 days_');
+  if (!lines.length) return { reply: reply(actor.phone).text('I need the items and prices for an invoice, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k, valid 3 days_') };
   const delivery = Math.max(0, Math.round(req.delivery_fee_ngn ?? 0));
   const total = quoteTotal(lines, delivery);
-  if (!(total > 0)) return reply(actor.phone).text('That invoice adds up to ₦0. Please give me the prices, like: _2 lace 50k each_');
-  if (!(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) return quotaReply(actor, 'pdf_receipts_used_this_month');
+  if (!(total > 0)) return { reply: reply(actor.phone).text('That invoice adds up to ₦0. Please give me the prices, like: _2 lace 50k each_') };
+  if (!(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) return { reply: await quotaReply(actor, 'pdf_receipts_used_this_month') };
   // A failure is retried and the retry reuses this charge (the ledger); only without the ledger is the allowance given back at once.
   const giveBack = () => refundUnlessLedgered(() => refundQuota(actor.business.id, 'pdf_receipts_used_this_month')).catch(() => undefined);
   // ONE invoice per request (migration 026): a retry finds the invoice its first attempt made, instead of taking the next invoice number.
@@ -131,30 +133,33 @@ export async function createQuote(actor: Actor, req: QuoteRequest): Promise<Repl
     row = await byKey();
     for (let attempt = 0; attempt < 3 && !row; attempt++) {
       const last = await db.from('quotes').select('quote_no').eq('business_id', actor.business.id).order('quote_no', { ascending: false }).limit(1).maybeSingle();
-      if (last.error) return failed();
+      if (last.error) return { reply: await failed() };
       const no = Number(last.data?.quote_no ?? 0) + 1;
       const base = { business_id: actor.business.id, quote_no: no, customer_name: customer, lines, delivery_fee_ngn: delivery, total_ngn: total, valid_until: until, note: req.note?.trim().slice(0, 160) || null };
       let ins = await db.from('quotes').insert({ ...base, customer_phone: phone, payment_plan: paymentPlan, ...(opKey ? { op_key: opKey } : {}) }).select('*').single();
       // Migration 013 not run yet: save the invoice without the new columns rather than failing. This invoice still shows the phone and plan.
       if (ins.error && (ins.error.code === '42703' || ins.error.code === 'PGRST204' || /column/i.test(ins.error.message))) ins = await db.from('quotes').insert(base).select('*').single();
       if (!ins.error) row = { ...toRow(ins.data as Record<string, unknown>), customer_phone: phone, payment_plan: paymentPlan };
-      else if (ins.error.code !== '23505') return failed();   // 23505 = two invoices at once took the same number (or the same request): try the next number
+      else if (ins.error.code !== '23505') return { reply: await failed() };   // 23505 = two invoices at once took the same number (or the same request): try the next number
       if (!row) row = await byKey();                          // …unless it was the same request that already made it
     }
-    if (!row) return failed();
+    if (!row) return { reply: await failed() };
 
     // Remember the customer's number, so reminders and later invoices open their chat. Never blocks the invoice.
     if (customer && phone && !actor.isStaff) {       // staff never create or change a customer's record this way
       try { const id = await upsertCustomer(actor.business.id, customer); await db.from('customers').update({ phone_number: phone }).eq('id', id).is('phone_number', null); } catch { /* optional */ }
     }
     const skipped = req.payment_plan?.instalments?.length && !paymentPlan ? 'I could not make sense of the payment plan, so this invoice has none. Tell me again, like: _half now, half in 2 weeks_.' : '';
-    const msg = quoteMessage(actor, row, await pdfFor(actor, row));
-    return skipped ? msg.text('', skipped) : msg;
+    const doc = await pdfFor(actor, row);
+    const msg = quoteMessage(actor, row, doc);
+    return { reply: skipped ? msg.text('', skipped) : msg, row, doc };
   } catch (e) {
     await giveBack();
     throw e;
   }
 }
+
+export const createQuote = async (actor: Actor, req: QuoteRequest): Promise<Reply> => (await createQuoteFull(actor, req)).reply;
 
 export async function quotesListReply(actor: Actor): Promise<Reply> {
   if (!can(actor, 'view_invoices')) return ownerOnlyReply(actor, 'view_invoices');   // who owes how much on open invoices
