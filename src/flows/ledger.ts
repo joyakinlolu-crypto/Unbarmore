@@ -32,6 +32,7 @@ import { dayLabel, lagosDay } from '../lib/dateSpec.js';
 export const BTN = {
   confirm: (batch: string) => `TXC:${batch}`,
   edit: (batch: string) => `TXE:${batch}`,
+  delivery: (batch: string) => `TXV:${batch}`,       // 🚚 Customer paid delivery: the delivery money is the customer's, so it goes on the sale and the receipt
   each: (batch: string) => `TXP:${batch}`,           // Each, not total: the figure said was the price of ONE unit
   discard: (batch: string) => `TXX:${batch}`,
   undo: (batch: string) => `TXU:${batch}`,
@@ -133,6 +134,8 @@ export async function proposeBatch(
   // "Sold 3 to Segun and 2 to Mrs O" right after "sold 5 honey" is usually the buyers of that sale, not two new sales: say so, and offer the shortcut.
   const offer = await buyerOffer(actor, drafts).catch(() => null);
   if (offer) r.text('', offer);
+  const delivery = deliveryOffer(drafts);
+  if (delivery) r.text('', delivery.text);
   if (opts.dateDoubt && !opts.occurredAt) r.text('', `❓ *Was this sold today?* You wrote “${opts.dateDoubt}”, and I could not tell which day that is. Tap *Yes, today* to save it for today, or *Change date* to choose the day.`);
   r.text('', '_Reply UNDO within 5 min to reverse._')
     .button(BTN.confirm(batchId), opts.dateDoubt && !opts.occurredAt ? '✅ Yes, today' : '✅ Confirm')
@@ -140,6 +143,7 @@ export async function proposeBatch(
   // Three buttons is the most WhatsApp allows: the buyer shortcut takes the third place when it applies (the day can still be set by typing DATE Monday)
   const doubtful = !!opts.dateDoubt && !opts.occurredAt;
   if (unit.length) r.button(BTN.each(batchId), '🔁 Each, not total');
+  else if (delivery && !doubtful) r.button(BTN.delivery(batchId), '🚚 Customer paid it');
   else r.button(offer && !doubtful ? BTN.asBuyers(batchId) : BTN.date(batchId), offer && !doubtful ? '👥 Use as buyers' : '📅 Change date');
   return r;
 }
@@ -457,6 +461,42 @@ export const QUOTA_MSG = {
   ceo_reports_used_this_month: () => 'CEO reports are on paid plans.',
 };
 
+
+// ───────────── delivery the customer paid for ─────────────
+
+const isDeliveryCost = (d: { tx_type: string; category?: string | null; description?: string | null }) =>
+  d.tx_type === 'expense' && (d.category === 'Logistics/Dispatch' || /\b(delivery|dispatch|logistics|waybill|shipping)\b/i.test(d.description ?? ''));
+const isDeliveryLine = (d: { tx_type: string; description?: string | null }) => d.tx_type === 'sale' && /^delivery\b/i.test((d.description ?? '').trim());
+
+/** A sale and a delivery cost in the same entry: the owner may have paid the rider with money the customer handed over. Ask, never guess. */
+export function deliveryOffer(drafts: Pick<TxnDraft, 'tx_type' | 'category' | 'description' | 'total_amount_ngn'>[]): { amount: number; text: string } | null {
+  const costs = drafts.filter(isDeliveryCost);
+  if (costs.length !== 1 || !drafts.some((d) => d.tx_type === 'sale') || drafts.some(isDeliveryLine)) return null;
+  const amount = Number(costs[0]!.total_amount_ngn);
+  return { amount, text: `🚚 You paid *${ngn(amount)}* for delivery. If the *customer paid for it*, tap *Customer paid it*: I add it to their bill and receipt, and your profit stays right. If the delivery was your own cost, just tap Confirm.` };
+}
+
+/** [🚚 Customer paid it]: add a "Delivery" sale line (same customer, same way of paying, paid in full) beside the delivery cost, which stays, so cash and profit are true. */
+export async function customerPaidDelivery(actor: Actor, batchId: string): Promise<Reply> {
+  const rows = await getBatchRows(batchId);
+  if (!canTouchBatch(actor, rows) || rows.some((x) => x.status !== 'pending_confirm')) return reply(actor.phone).text('That entry has expired. Send it again.');
+  const offer = deliveryOffer(rows.map((x) => ({ tx_type: x.tx_type, category: x.category, description: x.description, total_amount_ngn: Number(x.total_amount_ngn) })));
+  const sale = rows.find((x) => x.tx_type === 'sale');
+  if (!offer || !sale) return reply(actor.phone).text('That delivery is already on the entry. Tap *Confirm* to save it, or *Edit* to resend it.');
+  const cost = rows.find(isDeliveryCost)!;
+  const ins = await db.from('transactions').insert({
+    business_id: actor.business.id, batch_id: batchId, logged_by_user_id: actor.user.id, customer_id: sale.customer_id, product_id: null, tx_type: 'sale',
+    category: sale.category, description: 'Delivery', quantity: 1, unit_price_ngn: offer.amount, total_amount_ngn: offer.amount, amount_paid_ngn: offer.amount,
+    payment_method: sale.payment_method ?? cost.payment_method, source_channel: sale.source_channel, status: 'pending_confirm',
+    created_at: new Date(Date.parse(String(rows[rows.length - 1]!.created_at ?? new Date().toISOString())) + 1).toISOString(),
+    ...(sale.transaction_date ? { transaction_date: sale.transaction_date } : {}),
+  });
+  if (ins.error) throw new Error(`[delivery] insert failed: ${ins.error.message}`);
+  const fresh = await getBatchRows(batchId);
+  const drafts = fresh.map((x) => ({ ...x, customer_name: x.customers?.name ?? null }) as unknown as TxnDraft);
+  return reply(actor.phone).text('🚚 Done, the customer pays for delivery. Your cost stays, so your profit is not changed:', ...drafts.map(draftLine), '', '_Reply UNDO within 5 min to reverse._')
+    .button(BTN.confirm(batchId), '✅ Confirm').button(BTN.edit(batchId), '✏️ Edit').button(BTN.date(batchId), '📅 Change date');
+}
 
 /** "Each, not total": make the still-waiting lines per-unit, then show the corrected card with the same Confirm / Edit buttons. */
 export async function eachNotTotal(actor: Actor, batchId: string): Promise<Reply> {

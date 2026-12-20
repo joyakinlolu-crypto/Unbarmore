@@ -105,7 +105,7 @@ export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { tra
 
 /** Buttons: the part of the id before the first ":". An id not listed here needs 'unknown_button', which staff never have (true default-deny). */
 const BUTTON_CAPABILITY: Record<string, Capability> = {
-  TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXP: 'record_sale', TXB: 'record_sale', TXA: 'record_sale', TXD: 'backdate_entries', TXU: 'undo_own_entry', RCPT: 'make_receipt',
+  TXC: 'record_sale', TXX: 'record_sale', TXE: 'record_sale', TXP: 'record_sale', TXV: 'record_sale', TXB: 'record_sale', TXA: 'record_sale', TXD: 'backdate_entries', TXU: 'undo_own_entry', RCPT: 'make_receipt',
   QRY: 'view_business_totals', HELP: 'use_help', MSK: 'use_help', LOGHOW: 'use_help', VRES: 'make_video', VFIX: 'make_video', VREAL: 'make_video', STF: 'view_subscription', PHOTO: 'make_flyer', INQX: 'record_inquiry', FWD: 'record_inquiry', FBK: 'view_subscription', BTN_DEADSTOCK_PROMO: 'make_video',
   ACTOK: 'confirm_record_action', ACTNO: 'confirm_record_action', ACTUNDO: 'confirm_record_action', VOIDPICK: 'void_entries', VOIDYES: 'void_entries', VOIDNO: 'void_entries', BILLOK: 'manage_bills', BILLNO: 'manage_bills', BILLSKIP: 'manage_bills', BILLLINK: 'manage_bills', BILLUNLINK: 'manage_bills', BILLPAY: 'record_expense', BILLPART: 'record_expense',
   LOGO: 'business_settings', LOGOC: 'business_settings', THEME: 'business_settings', ONB_SKIP: 'business_settings', ONB_NSKIP: 'business_settings', ONB_ASKIP: 'business_settings', ONB_KIND: 'business_settings', ONB_SRC: 'business_settings', REFY: 'business_settings',
