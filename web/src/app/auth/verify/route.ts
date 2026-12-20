@@ -13,8 +13,8 @@ h1{font-size:20px;margin:0 0 8px}p{margin:0 0 20px;color:#64748b;font-size:15px}
 button,a.b{display:block;width:100%;box-sizing:border-box;padding:14px;border:0;border-radius:12px;background:#2563EB;color:#fff;font-size:16px;font-weight:600;text-decoration:none}</style></head>
 <body><div class="c">${error
   ? `<h1>Link expired</h1><p>Login links work once and last 15 minutes.</p><a class="b" href="/login">Get a new link</a>`
-  : `<h1>Welcome back 👋</h1><p>Tap below to open your Unbarmore dashboard.</p>
-<form method="post" action="/auth/verify"><input type="hidden" name="token" value="${token}"><button type="submit">Open my dashboard</button></form>`}
+  : `<h1>Welcome back 👋</h1><p>Tap below to open Unbarmore.</p>
+<form method="post" action="/auth/verify"><input type="hidden" name="token" value="${token}"><button type="submit">Open Unbarmore</button></form>`}
 </div></body></html>`;
 
 const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
@@ -38,5 +38,5 @@ export async function POST(req: NextRequest) {
   const claims = token ? await redeemToken(token) : null;
   if (!claims) return NextResponse.redirect(new URL('/login?error=expired', req.url), 303);
   await startSession(claims);
-  return NextResponse.redirect(new URL('/dashboard', req.url), 303);
+  return NextResponse.redirect(new URL(claims.role === 'staff' ? '/staff' : '/dashboard', req.url), 303);
 }

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { getAnySession } from '@/lib/auth';
 import { botConfigured, callBot } from '@/lib/botApi';
 import { requestOriginOk } from '@/lib/origin';
 
@@ -10,7 +10,7 @@ interface BotAnswer { ok: boolean; code?: string; message?: string; repeat?: str
 /** Record a sale, expense or customer payment from the app. The WhatsApp side does the work with the same rules as a WhatsApp entry. The business and the person come ONLY from the login. */
 export async function POST(req: NextRequest) {
   if (!requestOriginOk(req)) return NextResponse.json({ ok: false, code: 'forbidden', message: 'Please use the app.' }, { status: 403 });
-  const session = await getSession();
+  const session = await getAnySession();       // the owner or a staff member: the WhatsApp side applies what each may do
   if (!session) return NextResponse.json({ ok: false, code: 'unauthorized', message: 'Please log in again.' }, { status: 401 });
   if (session.readOnly) return NextResponse.json({ ok: false, code: 'read_only', message: 'Read-only admin view: nothing can be recorded here.' }, { status: 403 });
   if (!(req.headers.get('content-type') ?? '').includes('application/json')) return NextResponse.json({ ok: false, code: 'invalid', message: 'Please try again.' }, { status: 415 });

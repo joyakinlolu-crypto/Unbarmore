@@ -17,7 +17,7 @@ export interface Business {
   billing_cycle: 'monthly' | 'annual'; subscription_expires_at: string; trial_ends_at: string;
   referral_code: string; referral_wallet_ngn: number; total_value_recovered_ngn: number;
   google_sheet_id: string | null; business_category: string | null;
-  logo_url: string | null; created_at: string; videos_used_this_month: number;
+  logo_url: string | null; created_at: string; videos_used_this_month: number; staff_can_record_expenses_and_restock?: boolean | null;
 }
 /** `readOnly`/`viewingAs`: the platform admin is looking at this shop as its owner would. Every write path must refuse when `readOnly`. */
 export interface Session extends SessionClaims { business: Business; readOnly?: boolean; viewingAs?: boolean }
@@ -29,7 +29,7 @@ export async function redeemToken(raw: string): Promise<SessionClaims | null> {
   const { data, error } = await db.rpc('consume_magic_token', { p_token_hash: hashToken(raw) });
   const row = (data as { user_id: string; business_id: string; role: string }[] | null)?.[0];
   if (error || !row) return null;
-  return { sub: row.user_id, business_id: row.business_id, role: 'owner' };
+  return { sub: row.user_id, business_id: row.business_id, role: row.role === 'staff' ? 'staff' : 'owner' };
 }
 
 /**
@@ -67,7 +67,7 @@ const isMissing = (e: { code?: string } | null) => !!e && ['42703', '42P01', 'PG
  * Cookie → JWT → live DB check. The JWT alone is not enough: a deactivated user, a deleted business or an ended session
  * must lose access immediately, not when the cookie runs out.
  */
-export const getSession = cache(async (): Promise<Session | null> => {
+const loadSession = cache(async (): Promise<Session | null> => {
   const jar = await cookies();
   // Admin "view as shop": needs BOTH a valid admin cookie and a valid view-as cookie. Never writable, never a real user.
   const viewId = await verifyViewAs(jar.get(VIEWAS_COOKIE)?.value);
@@ -91,18 +91,44 @@ export const getSession = cache(async (): Promise<Session | null> => {
   if (u.error) throw new Error(`session lookup failed: ${u.error.message}`);
   if (ss?.error && !isMissing(ss.error)) throw new Error(`session row lookup failed: ${ss.error.message}`);
   const row = u.data as unknown as { is_active: boolean; role: 'owner' | 'staff'; sessions_valid_after?: string | null; businesses: Business } | null;
-  if (!row || !row.is_active || row.role !== 'owner') return null;
+  if (!row || !row.is_active || (row.role !== 'owner' && row.role !== 'staff')) return null;
+  // A staff member of a shop that is no longer on a plan with staff gets nothing (the same rule as WhatsApp).
+  if (row.role === 'staff' && !['growth_15k'].includes(row.businesses.subscription_tier)) return null;
   const sess = (ss?.error ? null : (ss?.data as (SessionRow & { last_seen_at: string }) | null)) ?? null;
   if (evaluateSession(claims, sess, row.sessions_valid_after ?? null) !== 'ok') return null;
   // "Last used" for the device list, at most about once an hour per device.
   if (claims.sid && sess && Date.now() - Date.parse(sess.last_seen_at) > 3600_000) {
     try { after(async () => { await db.rpc('touch_web_session', { p_session_id: claims.sid }); }); } catch { /* outside a request: skip */ }
   }
-  return { ...claims, business: row.businesses };
+  return { ...claims, role: row.role, business: row.businesses };   // the role comes from the DATABASE, never from the cookie
 });
+
+/**
+ * THE OWNER'S SESSION. Staff never get one: every owner page and route calls this, so a staff member is refused everywhere by default.
+ * Only the few places made for staff call `getAnySession` / `requireStaffSession` below.
+ */
+export const getSession = cache(async (): Promise<Session | null> => {
+  const s = await loadSession();
+  return s && s.role === 'owner' ? s : null;
+});
+
+/** An owner OR a staff member. Used only by the entry and receipt routes, which pass the person on to the WhatsApp side that applies the real permissions. */
+export const getAnySession = loadSession;
 
 export async function requireSession(): Promise<Session> {
   const s = await getSession();
+  if (!s) {
+    // A staff member who opened an owner page goes to their own page, not to a login loop.
+    const any = await loadSession();
+    redirect(any?.role === 'staff' ? '/staff' : '/login');
+  }
+  return s;
+}
+
+/** The staff member's own pages. An owner who lands here goes to the dashboard. */
+export async function requireStaffSession(): Promise<Session> {
+  const s = await loadSession();
   if (!s) redirect('/login');
+  if (s.role !== 'staff') redirect('/dashboard');
   return s;
 }

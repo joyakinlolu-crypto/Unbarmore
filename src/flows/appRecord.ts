@@ -7,8 +7,9 @@ import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { PLANS } from '../config/plans.js';
 import {
-  claimOutbound, confirmBatch, consumeQuota, createPendingBatch, db, getBatchRows, refundQuota, releaseOutbound, resolveOwnerActor, undoBatch, type Actor, type TxnDraft,
+  claimOutbound, confirmBatch, consumeQuota, createPendingBatch, db, getBatchRows, refundQuota, releaseOutbound, resolveAppActor, undoBatch, type Actor, type TxnDraft,
 } from '../db/supabase.js';
+import { can, txCapability } from '../lib/permissions.js';
 import { realBuyerName } from '../lib/placeholderName.js';
 import { ngn, watDateKey } from '../lib/money.js';
 import { duplicateWarning } from './duplicateWarning.js';
@@ -83,7 +84,10 @@ export function draftsFor(entry: AppEntry, customer: { name: string } | null): {
 }
 
 export async function recordFromApp(actor: Actor, requestId: string, entry: AppEntry, opts: { allowRepeat?: boolean } = {}): Promise<AppRecordResult> {
-  if (actor.isStaff) return fail('not_allowed', 'Only the owner can record from the app.');
+  // The same permissions as WhatsApp: a staff member may record sales and customer payments, and expenses only while the owner has switched that on. Never another day.
+  const needs = txCapability(entry.kind === 'sale' ? 'sale' : entry.kind === 'expense' ? 'expense' : 'debt_repayment');
+  if (!can(actor, needs)) return fail('not_allowed', entry.kind === 'expense' ? 'Only the owner can record expenses. Ask the owner.' : 'You can not record that from the app.');
+  if (actor.isStaff && entry.date && entry.date !== watDateKey()) return fail('not_allowed', 'Only the owner can record an entry for another day.');
   const when = entryMoment(entry.date);
   if (when.error) return fail('invalid', when.error);
 
@@ -91,10 +95,11 @@ export async function recordFromApp(actor: Actor, requestId: string, entry: AppE
   let customer: { id: string; name: string; owes: number } | null = null;
   if (entry.kind === 'customer_paid') {
     const { data } = await db.from('customers').select('id, name, outstanding_debt_ngn').eq('business_id', actor.business.id).eq('name_key', nameKey(entry.customer_name)).maybeSingle();
-    if (!data) return fail('no_customer', `I do not have a customer called ${entry.customer_name}. Pick a name from the list.`);
+    if (!data) return fail('no_customer', `I do not have a customer called ${entry.customer_name}. Check the spelling.`);
     customer = { id: String(data.id), name: String(data.name), owes: Number(data.outstanding_debt_ngn) };
-    if (!(customer.owes > 0)) return fail('owes_less', `${customer.name} does not owe you anything.`);
-    if (entry.amount_ngn > customer.owes) return fail('owes_less', `${customer.name} owes you ${ngn(customer.owes)}, and you entered ${ngn(entry.amount_ngn)}.`);
+    // Staff are never told how much a customer owes (the same rule as WhatsApp: a yes or a no, never the amount).
+    if (!(customer.owes > 0)) return fail('owes_less', `${customer.name} does not owe anything.`);
+    if (entry.amount_ngn > customer.owes) return fail('owes_less', actor.isStaff ? `That is more than ${customer.name} owes. Please check the amount, or ask the owner.` : `${customer.name} owes you ${ngn(customer.owes)}, and you entered ${ngn(entry.amount_ngn)}.`);
   }
   const built = draftsFor(entry, customer);
   if ('error' in built) return built.error;
@@ -121,7 +126,7 @@ export async function recordFromApp(actor: Actor, requestId: string, entry: AppE
     if (applied === 0) { await refundQuota(actor.business.id, 'tx_logged_this_month', 1); return { ok: true, already: true, saved: [], notes: [], message: 'Already saved ✅' }; }
     const rows = await getBatchRows(batchId);
     const notes: string[] = [];
-    if (entry.kind === 'sale' && customer === null) {
+    if (entry.kind === 'sale' && customer === null && !actor.isStaff) {       // price inquiries are the owner's own notebook
       const buyers = new Map<string, number>();
       for (const t of rows) if (t.tx_type === 'sale' && t.customers?.name) buyers.set(t.customers.name, (buyers.get(t.customers.name) ?? 0) + Number(t.total_amount_ngn));
       if (buyers.size) { const won = await winInquiriesFor(actor.business.id, [...buyers].map(([n, amount]) => ({ name: n, amount }))).catch(() => []); if (won.length) notes.push(`${won.join(', ')} asked about this earlier, and it is now a sale.`); }
@@ -145,8 +150,8 @@ export async function internalRecord(keyHeader: unknown, wantKey: string | undef
   if (!want || key.length !== want.length || !timingSafeEqual(Buffer.from(key), Buffer.from(want))) return { status: 401, body: { ok: false, code: 'unauthorized', message: 'no' } };
   const parsed = AppRecordRequestSchema.safeParse(body);
   if (!parsed.success) return { status: 400, body: { ok: false, code: 'invalid', message: 'Please check the entry and try again.' } };
-  const actor = await resolveOwnerActor(parsed.data.business_id, parsed.data.user_id);
-  if (!actor) return { status: 403, body: { ok: false, code: 'not_allowed', message: 'Only the owner can record from the app.' } };
+  const actor = await resolveAppActor(parsed.data.business_id, parsed.data.user_id);
+  if (!actor) return { status: 403, body: { ok: false, code: 'not_allowed', message: 'You can not record from the app.' } };
   const result = await recordFromApp(actor, parsed.data.request_id, parsed.data.entry, { allowRepeat: parsed.data.allow_repeat });
   return { status: result.ok ? 200 : result.code === 'failed' ? 500 : 409, body: result };
 }

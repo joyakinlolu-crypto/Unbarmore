@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { getSession } from '@/lib/auth';
+import { getAnySession } from '@/lib/auth';
 import { ngn, waLink } from '@/lib/format';
 import { firstMessage, LITE_FEATURES, LITE_NOT_INCLUDED, liteOnSale, SITE_PRICES as P } from '@/lib/pricing';
 import { botNumber } from '@/lib/whatsapp';
@@ -42,7 +42,7 @@ const FAQ = [
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ ref?: string; src?: string }> }) {
   // Someone already logged in goes straight to their dashboard; a failed lookup just shows the page.
-  try { if (await getSession()) redirect('/dashboard'); } catch (e) { if ((e as { digest?: string })?.digest?.startsWith('NEXT_REDIRECT')) throw e; }
+  try { const who = await getAnySession(); if (who) redirect(who.role === 'staff' ? '/staff' : '/dashboard'); } catch (e) { if ((e as { digest?: string })?.digest?.startsWith('NEXT_REDIRECT')) throw e; }
   const { ref, src } = await searchParams;
   // ?src=flyer (or video, radio...) tags the visitor's first message so the WEEKLY report shows which channel brought them.
   const go = waLink(botNumber(), firstMessage(ref, src ?? 'web'));

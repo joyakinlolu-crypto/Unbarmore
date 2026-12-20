@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { process.env.JWT_SECRET = 'x'.repeat(40); process.env.SUPABASE_URL = 'http://x.co'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'; process.env.WHATSAPP_DISPLAY_NUMBER = '2348000000000'; });
 vi.mock('server-only', () => ({}));
 const st = vi.hoisted(() => ({ session: null as null | Record<string, unknown>, customers: [] as Record<string, unknown>[] }));
-vi.mock('@/lib/auth', () => ({ getSession: async () => st.session, requireSession: async () => st.session, READ_ONLY_MESSAGE: 'ro' }));
+vi.mock('@/lib/auth', () => ({ getSession: async () => st.session, getAnySession: async () => st.session, requireSession: async () => st.session, READ_ONLY_MESSAGE: 'ro' }));
 vi.mock('@/lib/supabase', () => ({ db: { from: () => { const c: any = { select: () => c, eq: () => c, order: () => c, limit: () => Promise.resolve({ data: st.customers }) }; return c; } } }));
 vi.mock('@/lib/whatsapp', () => ({ botNumber: () => '2348000000000' }));
 
