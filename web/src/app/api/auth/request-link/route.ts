@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   if (!phone) return NextResponse.json({ ok: false, error: 'Enter a valid WhatsApp number' }, { status: 400 });
 
   try {
-    const { data: user } = await db.from('business_users').select('id, business_id').eq('phone_number', phone).eq('role', 'owner').eq('is_active', true).maybeSingle();
+    const { data: user } = await db.from('business_users').select('id, business_id').eq('phone_number', phone).in('role', ['owner', 'staff']).eq('is_active', true).maybeSingle();
     if (user) {
       const { data: s } = await db.from('whatsapp_sessions').select('last_inbound_at').eq('phone_number', phone).maybeSingle();
       const inWindow = s && Date.now() - new Date(s.last_inbound_at as string).getTime() < 23 * 3600_000;

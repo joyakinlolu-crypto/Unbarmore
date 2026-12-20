@@ -161,8 +161,8 @@ describe('the staff allowlist', () => {
   const staff = (flag?: unknown) => ({ isStaff: true, business: { staff_can_record_expenses_and_restock: flag as never } });
   const owner = { isStaff: false, business: {} };
   it('every approved staff capability is allowed', () => {
-    for (const c of ['record_sale', 'record_payment', 'create_invoice', 'make_receipt', 'make_flyer', 'make_video', 'draft_sales_reply', 'view_product_price_stock', 'view_dead_stock', 'check_transfer_screenshot', 'undo_own_entry', 'use_help', 'check_customer_has_balance']) expect(can(staff(), c), c).toBe(true);
-    expect(STAFF_ALLOWED.size).toBe(19);   // 14 + the five room-tab capabilities (open, charge, deposit, view, checkout)
+    for (const c of ['record_sale', 'record_payment', 'create_invoice', 'make_receipt', 'make_flyer', 'make_video', 'draft_sales_reply', 'view_product_price_stock', 'view_dead_stock', 'check_transfer_screenshot', 'undo_own_entry', 'use_help', 'check_customer_has_balance', 'open_staff_app']) expect(can(staff(), c), c).toBe(true);
+    expect(STAFF_ALLOWED.size).toBe(20);   // 14 + the five room-tab capabilities (open, charge, deposit, view, checkout) + their own page in the app
   });
   it('unknown, misspelt or future capabilities are refused to staff', () => {
     for (const c of ['view_profit', 'view_statement', 'something_new', 'RECORD_SALE', '', 'invoice_mark_paid']) expect(can(staff(), c), c).toBe(false);
@@ -180,7 +180,7 @@ const OWNER_ONLY_COMMANDS = [
   'STATEMENT', 'statement', 'CHASE', 'CHASE PIDGIN', 'chase yoruba', 'WHO DEY OWE ME', 'who dey owe me?', 'MY CLIENTS', 'MY CUSTOMERS', 'CLIENTS', 'WIN BACK', 'WINBACK', 'THANK', 'VIP',
   'INVOICES', 'QUOTES', 'INV-014 PAID', 'INV-014 PAID CASH', 'INV-014 EXTEND 3', 'INV-014 CANCEL', 'REFER', 'WALLET', 'REFERRAL', 'WITHDRAW', 'CASH OUT', 'USE CREDIT', 'KEEP CASH',
   'THEME', 'RC 123456', 'ADD STAFF 08031234567 Ngozi', 'SHEET', 'RENAME BUSINESS Ada Fabrics', 'LOGO', 'MAKE LOGO', 'MY NUMBER 08031234567', 'BUY VIDEOS', 'REMINDERS OFF', 'STOP',
-  'PLANS', 'UPGRADE', 'STARTER', 'BOOST', 'I HAVE PAID', 'DASHBOARD', 'LOGIN', 'CLOSE', 'COUNT 85000', 'SET ASIDE 40 20 40', 'Femi will pay Friday', 'START', 'DELETE MY DATA',
+  'PLANS', 'UPGRADE', 'STARTER', 'BOOST', 'I HAVE PAID', 'CLOSE', 'COUNT 85000', 'SET ASIDE 40 20 40', 'Femi will pay Friday', 'START', 'DELETE MY DATA',
   'STAFF EXPENSES ON', 'STAFF EXPENSES OFF', 'STAFF EXPENSES', 'MY ACCOUNT GTBank 0123456789 Ada Fabrics',
 ];
 describe('typed commands: staff are refused BEFORE any data is read or changed', () => {
@@ -691,12 +691,19 @@ describe('typed commands: a route nobody classified is denied to staff', () => {
 });
 
 describe('typed commands: the real routing for staff and owners', () => {
-  const OWNER_ONLY_IDS = COMMAND_ROUTES.map((r) => r.id).filter((id) => !STAFF_ROUTE_IDS.includes(id));
+  const OWNER_ONLY_IDS = COMMAND_ROUTES.map((r) => r.id).filter((id) => !STAFF_ROUTE_IDS.includes(id) && id !== 'dashboard');   // 'dashboard': staff get their OWN page link, tested below
   it.each(OWNER_ONLY_IDS)('route "%s": staff are refused before any data function runs', async (id) => {
     const reply = await say(as('staff'), ROUTE_EXAMPLES[id]!);
     expect(reply, id).toMatch(/owner/i);
     expect(dataTouches(), JSON.stringify(dataTouches())).toEqual([]);
     expect(writes().filter((w) => !IDENTITY.has(w.name))).toEqual([]);
+  });
+  it.each(['DASHBOARD', 'LOGIN', 'APP', 'WEB'])('"%s": a staff member is never given the owner\'s dashboard; they get their own page (or a wait message), and nothing of the business is read', async (cmd) => {
+    const reply = await say(as('staff'), cmd);
+    expect(reply).not.toContain(OWNER_ONLY_TEXT); expect(reply).not.toMatch(/dashboard and business advisor/i);
+    expect(reply).toMatch(/Your Unbarmore page|several links/);
+    // the ONLY thing touched is a login link for THIS staff member's own account
+    expect(dataTouches().map((d: any) => [d.k, d.name, d.args?.p_user_id, d.args?.p_business_id])).toEqual([['rpc', 'issue_magic_token', 'u-staff', 'b1']]);
   });
   it.each(COMMAND_ROUTES.map((r) => r.id))('route "%s": the owner is never refused', async (id) => {
     h.state.tables.customers = CUSTOMERS; h.state.tables.products = PRODUCTS;
@@ -1033,7 +1040,7 @@ describe('staff-accessible handlers: the menu and welcome do not offer owner thi
 });
 
 // ═════════════════ 15. the exact approved staff routes ═════════════════
-const APPROVED_STAFF_ROUTES = ['add-buyer', 'balance', 'calendar', 'flyer-help', 'greeting', 'help-text', 'menu', 'product-card', 'promo', 'receipt', 'support', 'tab', 'undo'];   // tab: room tabs. Staff run the front desk; cancelling a tab is owner-only INSIDE it (capability by command), and SECTIONS is its own owner-only route
+const APPROVED_STAFF_ROUTES = ['add-buyer', 'balance', 'calendar', 'dashboard', 'flyer-help', 'greeting', 'help-text', 'menu', 'product-card', 'promo', 'receipt', 'support', 'tab', 'undo'];   // tab: room tabs. Staff run the front desk; cancelling a tab is owner-only INSIDE it (capability by command), and SECTIONS is its own owner-only route
 /** Which routes can a staff member actually use? Decided by the route's own classification applied to its own example, not by a capability name list. */
 const staffRouteIds = () => COMMAND_ROUTES.filter((r) => {
   const examples = r.id === 'invoice-action' ? ['INV-014 PAID', 'INV-014 EXTEND 3', 'INV-014 CANCEL'] : r.id === 'tab' ? ['ROOM 4 CHECKOUT', 'ROOM 4 CANCEL'] : [ROUTE_EXAMPLES[r.id]!];
@@ -1041,10 +1048,10 @@ const staffRouteIds = () => COMMAND_ROUTES.filter((r) => {
 }).map((r) => r.id).sort();
 
 describe('the staff route allowlist is enforced by exact route id', () => {
-  it('exactly these 13 routes are usable by staff (including the invoice routes, whose permission depends on the text)', () => {
-    expect(APPROVED_STAFF_ROUTES).toHaveLength(13);
+  it('exactly these 14 routes are usable by staff (including the invoice routes, whose permission depends on the text)', () => {
+    expect(APPROVED_STAFF_ROUTES).toHaveLength(14);
     expect(staffRouteIds()).toEqual([...APPROVED_STAFF_ROUTES].sort());
-    expect([...STAFF_ROUTE_IDS, 'tab'].sort()).toEqual([...APPROVED_STAFF_ROUTES].sort());   // 'tab' decides by the command typed (like the invoice routes), so it is not in the fixed-capability list
+    expect([...STAFF_ROUTE_IDS, 'tab', 'dashboard'].sort()).toEqual([...APPROVED_STAFF_ROUTES].sort());   // 'tab' decides by the command typed (like the invoice routes), so it is not in the fixed-capability list
   });
   it('a new route that reuses a capability staff already have is NOT silently staff-accessible: the exact-id test fails until the approved list is changed on purpose', () => {
     (COMMAND_ROUTES as unknown[]).push({ id: 'sneaky-new-route', match: (c: { upper: string }) => c.upper === 'SNEAKY', capability: 'use_help', run: () => null });

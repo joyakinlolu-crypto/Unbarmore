@@ -167,6 +167,20 @@ export async function resolveOwnerActor(businessId: string, userId: string): Pro
   return { phone: user.phone_number, business: withBoost(stored), user, isStaff: false };
 }
 
+/**
+ * Who is behind a logged-in web session: the owner OR a staff member of the shop. The person is looked up by id, inside the business named in the login, and must be active.
+ * A staff member of a shop that is no longer on a plan with staff gets nothing (the same rule as WhatsApp).
+ */
+export async function resolveAppActor(businessId: string, userId: string): Promise<Actor | null> {
+  const { data } = await db.from('business_users').select('*, businesses(*)').eq('id', userId).eq('business_id', businessId).eq('is_active', true).in('role', ['owner', 'staff']).maybeSingle();
+  if (!data) return null;
+  const { businesses: stored, ...user } = data as BusinessUser & { businesses: Business };
+  const business = withBoost(stored);
+  const isStaff = user.role === 'staff';
+  if (isStaff && PLANS[business.subscription_tier].maxStaff === 0) return null;
+  return { phone: user.phone_number, business, user, isStaff };
+}
+
 export async function resolveActor(phone: string): Promise<Actor | null> {
   const { data } = await db
     .from('business_users')

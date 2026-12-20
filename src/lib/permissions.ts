@@ -30,6 +30,7 @@ export const STAFF_ALLOWED: ReadonlySet<string> = new Set([
   'use_help',                  // help, menu, greetings, small talk, "I can't do that" answers
   'general_advice',            // free advice with NO business data given to the model
   'check_customer_has_balance', // a yes/no for ONE named customer. Never the amount, never a list.
+  'open_staff_app',            // the staff's own page in the web app: record a sale or a customer payment, and see only their own entries
   // Room tabs (only on a shop an admin switched them on for): the front desk runs the day. Cancelling a tab and the section totals stay with the owner.
   'tab_open', 'tab_charge', 'tab_deposit', 'tab_view', 'tab_checkout',
 ]);
@@ -39,7 +40,7 @@ const STAFF_CONDITIONAL: ReadonlySet<string> = new Set(['record_expense', 'recor
 
 export const ALL_CAPABILITIES = [
   // routine (staff allowed)
-  'record_sale', 'record_payment', 'create_invoice', 'make_receipt', 'make_flyer', 'make_video', 'draft_sales_reply', 'view_product_price_stock', 'view_dead_stock', 'check_transfer_screenshot', 'undo_own_entry', 'use_help', 'general_advice', 'check_customer_has_balance',
+  'record_sale', 'record_payment', 'create_invoice', 'make_receipt', 'make_flyer', 'make_video', 'draft_sales_reply', 'view_product_price_stock', 'view_dead_stock', 'check_transfer_screenshot', 'undo_own_entry', 'use_help', 'general_advice', 'check_customer_has_balance', 'open_staff_app',
   // allowed to staff only while the owner switch is on
   'record_expense', 'record_restock',
   // owner only: absent from STAFF_ALLOWED, so refused to staff

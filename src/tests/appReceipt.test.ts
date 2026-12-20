@@ -71,13 +71,12 @@ describe('opening a receipt to print', () => {
 });
 
 describe('what is refused', () => {
-  it('an expense, an unsaved entry, an unknown entry, another business\'s entry, a staff user', async () => {
+  it('an expense, an unsaved entry, an unknown entry, another business\'s entry', async () => {
     seed(tx(TX, { tx_type: 'expense' }), tx(TX2, { status: 'pending_confirm' }), tx(TX3, { business_id: 'other-business' }));
     expect(await receiptForApp(actor(), TX, 'app')).toMatchObject({ ok: false, code: 'not_receipt' });
     expect(await receiptForApp(actor(), TX2, 'app')).toMatchObject({ ok: false, code: 'not_found' });
     expect(await receiptForApp(actor(), TX3, 'app')).toMatchObject({ ok: false, code: 'not_found' });
     expect(await receiptForApp(actor(), '99999999-9999-9999-9999-999999999999', 'app')).toMatchObject({ ok: false, code: 'not_found' });
-    expect(await receiptForApp(actor({ staff: true }), TX, 'app')).toMatchObject({ ok: false, code: 'not_allowed' });
     expect(spy.pdfs).toHaveLength(0);
   });
   it('the shop has no real name yet: asked to set it first, no receipt with "My Business" on it', async () => { seed(tx(TX)); expect(await receiptForApp(actor({ name: 'My Business' }), TX, 'app')).toMatchObject({ ok: false, code: 'name' }); expect(spy.pdfs).toHaveLength(0); });
@@ -102,13 +101,28 @@ describe('sending it to the owner\'s own WhatsApp', () => {
 describe('the server\'s door', () => {
   const body = { business_id: B, user_id: 'user-owner-1', transaction_id: TX, deliver: 'app' };
   const seedOwner = () => { mem.tables.business_users = [{ id: 'user-owner-1', business_id: B, phone_number: '2348031234567', full_name: 'Joy', role: 'owner', is_active: true, businesses: { id: B, name: 'Mama Tunde Fabrics', owner_phone: '2348031234567', subscription_tier: 'growth_15k', logo_url: null } }]; seed(tx(TX)); mem.tables.business_users![0]!.businesses = (actor() as { business: unknown }).business as never; };
-  it('no key or a wrong key: 401; a malformed body: 400; a staff user or another business: 403', async () => {
+  it('no key or a wrong key: 401; a malformed body: 400; an inactive user, another business, or staff on a plan without staff: 403', async () => {
     seedOwner();
     for (const [k, want] of [[undefined, KEY], ['wrong'.padEnd(24, 'x'), KEY], [KEY, undefined]] as const) expect((await internalReceipt(k, want, body)).status).toBe(401);
     for (const b of [null, {}, { ...body, deliver: 'email' }, { ...body, transaction_id: 'not-a-uuid' }]) expect((await internalReceipt(KEY, KEY, b)).status).toBe(400);
     expect((await internalReceipt(KEY, KEY, { ...body, business_id: 'business-two' })).status).toBe(403);
-    mem.tables.business_users![0]!.role = 'staff'; expect((await internalReceipt(KEY, KEY, body)).status).toBe(403);
+    mem.tables.business_users![0]!.is_active = false; expect((await internalReceipt(KEY, KEY, body)).status).toBe(403);
+    mem.tables.business_users![0]!.is_active = true; mem.tables.business_users![0]!.role = 'staff'; (mem.tables.business_users![0]!.businesses as { subscription_tier: string }).subscription_tier = 'starter_5k';
+    expect((await internalReceipt(KEY, KEY, body)).status).toBe(403);     // a shop no longer on a plan with staff: staff get nothing
     expect(spy.pdfs).toHaveLength(0);
+  });
+  it('a staff member: only receipts for entries THEY recorded; another person\'s entry looks like it does not exist; no receipt is made', async () => {
+    seedOwner(); mem.tables.business_users![0]!.role = 'staff';
+    mem.tables.transactions = [tx(TX, { logged_by_user_id: 'someone-else' }), tx(TX2, { logged_by_user_id: 'user-owner-1', batch_id: 'batch-bbbb-2222', customer_id: null })];
+    const other = await internalReceipt(KEY, KEY, body); expect(other.status).toBe(409); expect(other.body).toMatchObject({ ok: false, code: 'not_found' });
+    expect(spy.pdfs).toHaveLength(0);
+    expect((await internalReceipt(KEY, KEY, { ...body, transaction_id: TX2 })).status).toBe(200);
+    expect(spy.pdfs).toHaveLength(1);
+  });
+  it('a staff member\'s own entry that shares a batch and customer with someone else\'s entry makes NO receipt (it would show the other person\'s line)', async () => {
+    seedOwner(); mem.tables.business_users![0]!.role = 'staff';
+    mem.tables.transactions = [tx(TX, { logged_by_user_id: 'user-owner-1' }), tx(TX2, { logged_by_user_id: 'someone-else' })];
+    expect((await internalReceipt(KEY, KEY, body)).status).toBe(409); expect(spy.pdfs).toHaveLength(0);
   });
   it('the owner with the key: 200 and the receipt; a refusal is 409', async () => {
     seedOwner(); const ok = await internalReceipt(KEY, KEY, body); expect(ok.status).toBe(200); expect(ok.body).toMatchObject({ ok: true });

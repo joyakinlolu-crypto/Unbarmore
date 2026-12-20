@@ -68,7 +68,7 @@ import { exportReply } from '../flows/exportData.js';
 import { changeDateFromText, startChangeDate } from '../flows/dateChange.js';
 import { dateHint, FUTURE_TEXT, parseDateSpec, splitDate, TOO_OLD_TEXT } from '../lib/dateSpec.js';
 import { detectVoice, parseVideoCaption, type Voice } from '../lib/videoCaption.js';
-import { createOwnerMagicLink } from '../services/webLink.js';
+import { createOwnerMagicLink, createUserMagicLink } from '../services/webLink.js';
 import { withInterimNotice } from '../lib/interim.js';
 import { claimInbound, type ClaimState } from '../lib/inboundClaim.js';
 import { currentOpScope, runInScope } from '../lib/opScope.js';
@@ -821,7 +821,11 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
 
 /** One-tap sign-in link to the web app (also behind the 📲 Open my app button on the morning note). */
 async function dashboardReply(actor: Actor): Promise<Reply> {
-  if (actor.isStaff) return reply(actor.phone).text('The dashboard shows the whole business\'s money, so it is for the owner only.');
+  if (actor.isStaff) {
+    const mine = await createUserMagicLink(actor.business.id, actor.user.id);
+    if (!mine) return reply(actor.phone).text('You asked for several links just now. Please wait a few minutes and try again.');
+    return reply(actor.phone).text('📲 *Your Unbarmore page:*', mine, '', 'One tap, no password. The link works once and expires in 15 minutes. Add it to your Home Screen to open it like an app. You can record a sale or a payment there, and see what you recorded today.');
+  }
   const link = await createOwnerMagicLink(actor.business.id);
   if (!link) return reply(actor.phone).text('You asked for several links just now. Please wait a few minutes and try again.');
   return reply(actor.phone).text(
@@ -858,7 +862,8 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'export', match: (c) => c.t.match(/^(?:export|backup|download|send me|give me|get)(?:\s+(?:all\s+)?(?:of\s+)?(?:my|the))?(?:\s+(?:data|records?|sales|ledger|books|csv|excel|spreadsheet|backup|file))*(?:\s+(?:for\s+)?(?:this\s+|the\s+)?(?:last\s+)?(week|month|all|everything))?$/i), capability: 'export_records',
     run: (c, m) => { const w = (m?.[1] ?? 'all').toLowerCase(); return exportReply(c.actor, w === 'week' ? 'week' : w === 'month' ? 'month' : 'all'); } }),
   defineRoute({ id: 'plans', match: (c) => ['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(c.upper), capability: 'view_subscription', run: (c) => plansMenu(c.actor) }),
-  defineRoute({ id: 'dashboard', match: (c) => ['DASHBOARD', 'WEB', 'CHAT', 'LOGIN'].includes(c.upper), capability: 'open_dashboard', run: (c) => dashboardReply(c.actor) }),
+  // The owner gets the dashboard; a staff member gets their OWN page (record a sale, see their own entries): the permission is decided by who asks.
+  defineRoute({ id: 'dashboard', match: (c) => ['DASHBOARD', 'WEB', 'CHAT', 'LOGIN', 'APP'].includes(c.upper), capability: (_m, c) => (c.actor.isStaff ? 'open_staff_app' : 'open_dashboard'), run: (c) => dashboardReply(c.actor) }),
   defineRoute({ id: 'starter', match: (c) => c.upper === 'STARTER', capability: 'view_subscription', run: async (c) => {
     const { actor } = c;
     if (!paymentsLive()) return paymentsSoonReply(actor.phone);
@@ -1048,7 +1053,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     if (!PLANS[b.subscription_tier].maxStaff) return reply(actor.phone).text(`Staff numbers are on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo): up to 10 staff, each sale audited to you.`).button('PLANS', '⭐ See plans');
     const res = await addStaff(b.id, normalisePhone(m[1]!), m[2]!.trim());
     return reply(actor.phone).text(
-      res === 'ok' ? `✅ ${m[2]} can now log sales from ${m[1]}. You'll get an audit of everything they log.`
+      res === 'ok' ? `✅ ${m[2]} can now log sales from ${m[1]}. You'll get an audit of everything they log.\n\nThey can also use their own page in the app: they send *APP* to this number and get a one-tap link.`
         : res === 'limit' ? 'You have reached 10 staff numbers.' : 'That number is already linked to a business.',
     );
   } }),

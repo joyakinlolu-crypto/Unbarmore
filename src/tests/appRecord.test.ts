@@ -122,7 +122,28 @@ describe('the allowance, repeats, double taps and failures', () => {
     expect(txs().every((t) => t.status === 'undone')).toBe(true); expect(spy.refunds).toBe(1);
     spy.confirmFails = false; expect(await recordFromApp(actor(), id, SALE, { allowRepeat: true })).toMatchObject({ ok: true });
   });
-  it('staff cannot use this door', async () => { expect(await recordFromApp(actor({ staff: true }), rid(), SALE)).toMatchObject({ ok: false, code: 'not_allowed' }); expect(txs()).toHaveLength(0); });
+});
+
+describe('a staff member in the app: the same permissions as on WhatsApp', () => {
+  const staff = (flag = false) => ({ ...(actor({ staff: true }) as object), user: { id: 'u-staff', role: 'staff', full_name: 'Ngozi', phone_number: '2348099999999' }, business: { ...((actor() as { business: object }).business), staff_can_record_expenses_and_restock: flag } }) as never;
+  it('may record a sale: saved under THEIR name, counted once, and the owner is told (the same afterConfirm as WhatsApp)', async () => {
+    expect(await recordFromApp(staff(), rid(), SALE)).toMatchObject({ ok: true });
+    expect(txs()).toHaveLength(1); expect(txs()[0]).toMatchObject({ logged_by_user_id: 'u-staff', source_channel: 'web_form', status: 'confirmed' }); expect(spy.sheet).toBe(1);
+  });
+  it('may not record an expense unless the owner switched it on', async () => {
+    const e: AppEntry = { kind: 'expense', category: 'Food', amount_ngn: 1500, method: 'cash' };
+    expect(await recordFromApp(staff(), rid(), e)).toMatchObject({ ok: false, code: 'not_allowed' }); expect(txs()).toHaveLength(0);
+    expect(await recordFromApp(staff(true), rid(), e)).toMatchObject({ ok: true }); expect(txs()).toHaveLength(1);
+  });
+  it('may not date an entry on another day (only the owner catches up)', async () => {
+    expect(await recordFromApp(staff(), rid(), { ...SALE, date: '2020-01-01' })).toMatchObject({ ok: false, code: 'not_allowed' }); expect(txs()).toHaveLength(0);
+  });
+  it('a customer payment: recorded, but they are never told how much the customer owes', async () => {
+    mem.tables.customers = [{ id: 'c1', business_id: 'b1', name: 'Femi Ade', name_key: 'femi ade', outstanding_debt_ngn: 20_000 }];
+    const r = await recordFromApp(staff(), rid(), { kind: 'customer_paid', customer_name: 'Femi Ade', amount_ngn: 90_000, method: 'cash' });
+    expect(r).toMatchObject({ ok: false, code: 'owes_less' }); expect(JSON.stringify(r)).not.toMatch(/20,000|20000/);
+    expect(await recordFromApp(actor(), rid(), { kind: 'customer_paid', customer_name: 'Femi Ade', amount_ngn: 90_000, method: 'cash' })).toMatchObject({ message: expect.stringContaining('₦20,000') });   // the owner still hears the amount
+  });
 });
 
 describe('what the website may send', () => {
@@ -152,11 +173,11 @@ describe('the server\'s door', () => {
     expect(txs()).toHaveLength(0);
   });
   it('a malformed body: 400', async () => { seedOwner(); for (const b of [null, {}, { ...body, entry: { kind: 'sale' } }, { ...body, request_id: 'bad id!' }, { ...body, user_id: '' }]) expect((await internalRecord(KEY, KEY, b)).status).toBe(400); });
-  it('a user who is not the owner of that business, a staff user, or an inactive user: 403', async () => {
+  it('a user of another business, an inactive user, or staff on a plan without staff: 403', async () => {
     seedOwner();
     expect((await internalRecord(KEY, KEY, { ...body, business_id: 'business-two' })).status).toBe(403);
-    mem.tables.business_users![0]!.role = 'staff'; expect((await internalRecord(KEY, KEY, body)).status).toBe(403);
-    mem.tables.business_users![0]!.role = 'owner'; mem.tables.business_users![0]!.is_active = false; expect((await internalRecord(KEY, KEY, body)).status).toBe(403);
+    mem.tables.business_users![0]!.role = 'staff'; (mem.tables.business_users![0]!.businesses as { subscription_tier: string }).subscription_tier = 'starter_5k'; expect((await internalRecord(KEY, KEY, body)).status).toBe(403);
+    (mem.tables.business_users![0]!.businesses as { subscription_tier: string }).subscription_tier = 'growth_15k'; mem.tables.business_users![0]!.role = 'owner'; mem.tables.business_users![0]!.is_active = false; expect((await internalRecord(KEY, KEY, body)).status).toBe(403);
     expect(txs()).toHaveLength(0);
   });
   it('the owner with the right key: 200 and saved; a refusal is 409 with a message', async () => {

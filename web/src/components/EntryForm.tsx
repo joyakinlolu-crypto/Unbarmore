@@ -11,7 +11,8 @@ const lagosDaysAgo = (n: number) => new Date(Date.now() + 3_600_000 - n * 86_400
 
 interface Saved { saved: { id?: string; type?: string; description: string; total_ngn: number; paid_ngn: number; owed_ngn: number }[]; notes: string[]; message: string }
 
-export default function EntryForm({ customers, owing, bot }: { customers: string[]; owing: OwingCustomer[]; bot?: string | null }) {
+/** `staff`: a staff member's form. No list of customers or what they owe, no other day, and only the kinds they may record (the WhatsApp side checks it again). */
+export default function EntryForm({ customers, owing, bot, staff = false, kinds }: { customers: string[]; owing: OwingCustomer[]; bot?: string | null; staff?: boolean; kinds?: Kind[] }) {
   const [kind, setKind] = useState<Kind>('sale');
   const [item, setItem] = useState(''); const [qty, setQty] = useState('1'); const [amount, setAmount] = useState('');
   const [paid, setPaid] = useState<Paid>('full'); const [paidAmt, setPaidAmt] = useState('');
@@ -52,9 +53,9 @@ export default function EntryForm({ customers, owing, bot }: { customers: string
       <ul className="space-y-1 text-sm">{done.saved.map((s) => <li key={s.description}>• {s.description}: <b>{naira(s.total_ngn)}</b>{s.owed_ngn > 0 ? ` (${naira(s.paid_ngn)} paid, ${naira(s.owed_ngn)} still owed)` : ''}</li>)}</ul>
       {done.notes.map((n) => <p key={n} className="text-sm text-profit">🎯 {n}</p>)}
       {done.saved.filter((s) => s.id && (s.type === 'sale' || s.type === 'debt_repayment')).slice(0, 1).map((s) => <ReceiptActions key={s.id} id={s.id!} bot={bot} />)}
-      <div className="grid grid-cols-2 gap-2">
+      <div className={`grid gap-2 ${staff ? '' : 'grid-cols-2'}`}>
         <button onClick={again} className="rounded-xl bg-accent py-3 font-bold text-white">Add another</button>
-        <Link href="/ledger" className="rounded-xl border border-accent py-3 text-center font-bold text-accent">See my money</Link>
+        {!staff && <Link href="/ledger" className="rounded-xl border border-accent py-3 text-center font-bold text-accent">See my money</Link>}
       </div>
     </section>
   );
@@ -62,7 +63,7 @@ export default function EntryForm({ customers, owing, bot }: { customers: string
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(false); }} onChange={edited} className="space-y-4">
       <div className="flex gap-2" role="tablist" aria-label="What happened">
-        {([['sale', 'Sale'], ['expense', 'Expense'], ['customer_paid', 'Customer paid']] as const).map(([k, l]) => (
+        {([['sale', 'Sale'], ['expense', 'Expense'], ['customer_paid', 'Customer paid']] as const).filter(([k]) => !kinds || kinds.includes(k)).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => { setKind(k); edited(); }} className={chip(kind === k)}>{l}</button>
         ))}
       </div>
@@ -91,22 +92,25 @@ export default function EntryForm({ customers, owing, bot }: { customers: string
       </>)}
 
       {kind === 'customer_paid' && (<>
-        {owing.length === 0 ? <p className="rounded-xl bg-mist p-4 text-sm text-slate-600">Nobody owes you right now, so there is no payment to record.</p> : (<>
+        {staff ? (<>
+          <label className="block text-sm font-medium">Who paid?<input value={debtor} onChange={(e) => setDebtor(e.target.value)} maxLength={60} placeholder="Customer name" className={field} /></label>
+          <label className="block text-sm font-medium">How much did they pay (₦)?<input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="numeric" className={field} /></label>
+        </>) : owing.length === 0 ? <p className="rounded-xl bg-mist p-4 text-sm text-slate-600">Nobody owes you right now, so there is no payment to record.</p> : (<>
           <label className="block text-sm font-medium">Who paid?
             <select value={debtor} onChange={(e) => setDebtor(e.target.value)} className={field}>{owing.map((o) => <option key={o.name} value={o.name}>{o.name} · owes {naira(o.owes)}</option>)}</select></label>
           <label className="block text-sm font-medium">How much did they pay (₦)?<input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="numeric" placeholder={owedBy ? String(owedBy.owes) : ''} className={field} /></label>
         </>)}
       </>)}
 
-      {(kind !== 'sale' || paid !== 'none') && (kind !== 'customer_paid' || owing.length > 0) && (
+      {(kind !== 'sale' || paid !== 'none') && (kind !== 'customer_paid' || staff || owing.length > 0) && (
         <div><p className="text-sm font-medium">How was it paid?</p>
           <div className="mt-1 flex gap-2">{([['cash', 'Cash'], ['transfer', 'Transfer'], ['pos', 'POS']] as const).map(([k, l]) => <button key={k} type="button" onClick={() => { setMethod(k); edited(); }} className={chip(method === k)}>{l}</button>)}</div>
         </div>
       )}
 
-      <details className="text-sm"><summary className="cursor-pointer text-slate-500">Today. Tap to choose another day</summary>
-        <input type="date" value={date} min={lagosDaysAgo(90)} max={lagosToday()} onChange={(e) => setDate(e.target.value || lagosToday())} className={field} /></details>
-      <datalist id="customer-names">{customers.map((c) => <option key={c} value={c} />)}</datalist>
+      {!staff && <details className="text-sm"><summary className="cursor-pointer text-slate-500">Today. Tap to choose another day</summary>
+        <input type="date" value={date} min={lagosDaysAgo(90)} max={lagosToday()} onChange={(e) => setDate(e.target.value || lagosToday())} className={field} /></details>}
+      <datalist id="customer-names">{(staff ? [] : customers).map((c) => <option key={c} value={c} />)}</datalist>
 
       {repeat && (
         <div className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" role="alert">
@@ -116,7 +120,7 @@ export default function EntryForm({ customers, owing, bot }: { customers: string
         </div>
       )}
       {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-alert" role="alert">{error}</p>}
-      <button disabled={busy || (kind === 'customer_paid' && owing.length === 0)} className="w-full rounded-xl bg-accent py-3.5 text-base font-bold text-white disabled:opacity-40">
+      <button disabled={busy || (kind === 'customer_paid' && !staff && owing.length === 0)} className="w-full rounded-xl bg-accent py-3.5 text-base font-bold text-white disabled:opacity-40">
         {busy ? 'Saving…' : `Save${total ? ` ${naira(total)}` : ''}`}
       </button>
       <p className="text-center text-xs text-slate-400">The same books as WhatsApp. Whatever you send on WhatsApp also shows here.</p>
