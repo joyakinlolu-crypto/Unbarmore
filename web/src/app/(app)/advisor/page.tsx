@@ -16,5 +16,5 @@ export default async function Advisor({ searchParams }: { searchParams: Promise<
   ]);
   const u = ((used.data as { used: number; free_limit: number }[] | null) ?? [])[0];
   const initial = ((hist.data ?? []) as Msg[]).reverse();
-  return <Chat initial={initial} tier={b.subscription_tier} bot={botNumber()} freeLeft={free && u ? Math.max(0, u.free_limit - u.used) : null} freeLimit={u?.free_limit ?? 3} prefill={prefill} />;
+  return <Chat name={b.name} initial={initial} tier={b.subscription_tier} bot={botNumber()} freeLeft={free && u ? Math.max(0, u.free_limit - u.used) : null} freeLimit={u?.free_limit ?? 3} prefill={prefill} />;
 }
