@@ -727,3 +727,38 @@ describe('a message with follow-ups (the flyer, then what to do next)', () => {
     expect(sentBodies()).toHaveLength(2);
   });
 });
+
+describe('room and table bills: asked once, only of shops that look like they need them', () => {
+  const followUps = async (biz: Record<string, unknown>, payload: Record<string, unknown> = {}) => {
+    midway('ONBOARDING_REFERRAL', payload, biz);
+    const r = await handle(tap(OWNER, 'ONB_SRC:facebook'), null) as { followUps: { toPayload(): Record<string, unknown> }[] } | null;
+    return (r?.followUps ?? []).map((f) => out(f));
+  };
+  it('a guest house, hotel, lodge, restaurant or bar (in its name or in what it does) is asked after the welcome, with two buttons, and nothing is switched on by the question', async () => {
+    for (const [biz, payload] of [[{ name: 'Sunrise Guest House' }, {}], [{ name: 'Ada Ventures' }, { about: 'a small hotel in Ikeja' }], [{ name: 'Mama Put Kitchen' }, {}], [{ name: 'The Bar' }, {}]] as const) {
+      const f = await followUps({ ...biz }, { ...payload });
+      expect(f, JSON.stringify(biz)).toHaveLength(1); expect(f[0]).toContain('running bill for each room or table'); expect(buttonIds(f[0]!)).toEqual(['ROOMS:on', 'ROOMS:off']);
+    }
+    expect(bizUpdates().some((u) => 'tabs_enabled' in u)).toBe(false);
+  });
+  it('a fabric shop, a barber or a shop that already has it on is not asked', async () => {
+    expect(await followUps({ name: 'Ada Fabrics' }, { about: 'Ankara and lace' })).toEqual([]);
+    expect(await followUps({ name: 'Barber Kings' })).toEqual([]);
+    expect(await followUps({ name: 'Sunrise Guest House', tabs_enabled: true })).toEqual([]);
+  });
+  it('tapping Yes switches room bills on and says how to start; tapping No leaves them off', async () => {
+    as('owner', { name: 'Sunrise Guest House' }); session('IDLE', {}, OWNER);
+    const yes = await press(OWNER, 'ROOMS:on');
+    expect(bizUpdates().some((u) => u.tabs_enabled === true)).toBe(true); expect(yes).toContain('Room and table bills are on'); expect(yes).toContain('OPEN ROOM 4');
+    const before = bizUpdates().length;
+    const no = await press(OWNER, 'ROOMS:off');
+    expect(bizUpdates().slice(before).some((u) => u.tabs_enabled === false)).toBe(true); expect(no).toContain('ROOMS ON');
+  });
+  it('typing ROOMS ON / ROOMS OFF / ROOM BILLS ON does the same, for the owner, even when they are already on', async () => {
+    as('owner', { name: 'Sunrise Guest House', tabs_enabled: true }); session('IDLE', {}, OWNER);
+    expect(await say(OWNER, 'ROOMS OFF')).toContain('are off');
+    expect(bizUpdates().some((u) => u.tabs_enabled === false)).toBe(true);
+    as('owner', { name: 'Sunrise Guest House' }); session('IDLE', {}, OWNER);
+    expect(await say(OWNER, 'room bills on')).toContain('are on'); expect(bizUpdates().some((u) => u.tabs_enabled === true)).toBe(true);
+  });
+});
