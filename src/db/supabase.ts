@@ -14,7 +14,7 @@ export const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, 
 export type StudioTheme = 'clean_minimalist' | 'luxury_boutique' | 'outdoor_lifestyle';
 export type TxType = 'sale' | 'expense' | 'restock' | 'debt_repayment';
 export type PayMethod = 'transfer' | 'cash' | 'pos' | 'credit';
-export type SourceChannel = 'whatsapp_text' | 'whatsapp_voice' | 'whatsapp_image' | 'sms_forward';
+export type SourceChannel = 'whatsapp_text' | 'whatsapp_voice' | 'whatsapp_image' | 'sms_forward' | 'web_form';
 
 export interface Business {
   id: string;
@@ -157,6 +157,14 @@ export async function addBoostDays(businessId: string, days: number): Promise<st
   const { data, error } = await db.rpc('extend_boost', { p_business_id: businessId, p_days: days });
   if (error) throw new Error(`[db:addBoostDays] ${error.message}`);
   return String(data);
+}
+
+/** The owner as the website sees them (a logged-in session has a user id and a business id, not a phone). Owner only: staff do not log in to the website. */
+export async function resolveOwnerActor(businessId: string, userId: string): Promise<Actor | null> {
+  const { data } = await db.from('business_users').select('*, businesses(*)').eq('id', userId).eq('business_id', businessId).eq('is_active', true).eq('role', 'owner').maybeSingle();
+  if (!data) return null;
+  const { businesses: stored, ...user } = data as BusinessUser & { businesses: Business };
+  return { phone: user.phone_number, business: withBoost(stored), user, isStaff: false };
 }
 
 export async function resolveActor(phone: string): Promise<Actor | null> {

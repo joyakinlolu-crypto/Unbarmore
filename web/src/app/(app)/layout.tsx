@@ -1,5 +1,6 @@
 import { isPaidTier } from '@/lib/tiers';
 import { MessageCircle } from 'lucide-react';
+import AutoRefresh from '@/components/AutoRefresh';
 import InstallBanner from '@/components/InstallBanner';
 import Nav from '@/components/Nav';
 import { requireSession } from '@/lib/auth';
@@ -43,7 +44,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </span>
       </header>
       <InstallBanner />
+      <AutoRefresh />
       {children}
+      {!session.readOnly && <a href="/entry" aria-label="Record a new entry in the app" className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-[7.5rem] z-20 flex h-14 items-center gap-1.5 rounded-full bg-accent px-5 text-sm font-bold text-white shadow-lg shadow-blue-900/20">＋ Entry</a>}
       <a href={`https://wa.me/${botNumber()}?text=${encodeURIComponent('Hi')}`} target="_blank" rel="noopener" aria-label="Log a sale or expense on WhatsApp"
         className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-20 flex h-14 items-center gap-2 rounded-full bg-[#25D366] px-5 text-sm font-bold text-white shadow-lg shadow-emerald-900/25 active:scale-95">
         <MessageCircle size={20} aria-hidden /> Log

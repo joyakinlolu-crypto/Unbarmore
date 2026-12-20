@@ -87,7 +87,7 @@ export function draftLine(d: TxnDraft): string {
  * screenshots/receipts are already metered by the OCR quota and must not be charged twice.
  */
 export const countsTowardTxQuota = (source: SourceChannel): boolean =>
-  source === 'whatsapp_voice' || source === 'whatsapp_text' || source === 'sms_forward';
+  source === 'whatsapp_voice' || source === 'whatsapp_text' || source === 'sms_forward' || source === 'web_form';   // an entry counts the same wherever it is made
 
 /** Soft guard so "1 message = 1 unit" can't be abused by pasting a whole notebook into a single message. */
 export const MAX_LINES_PER_MESSAGE = 25;
@@ -297,7 +297,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   return r;
 }
 
-async function afterConfirm(actor: Actor, rows: (TxnRow & { customers: { name: string } | null })[]) {
+export async function afterConfirm(actor: Actor, rows: (TxnRow & { customers: { name: string } | null })[]) {
   if (actor.business.google_sheet_id && PLANS[actor.business.subscription_tier].sheetsSync) {
     await appendLedgerRows(actor.business.google_sheet_id, rows, actor.user.full_name).catch(() => undefined);
   }
