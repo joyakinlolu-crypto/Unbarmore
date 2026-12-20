@@ -188,8 +188,8 @@ async function Customers(bid: string, bizName: string, o: { q: string; filter: C
   if (!all.length) {
     return (
       <div className="space-y-3 py-8 text-center">
-        <p className="text-slate-500">No customers on your list yet. Name the buyer when you log a sale, or send me your customer list (Excel or CSV) on WhatsApp.</p>
-        <a href={waLink(bot, 'add my customers: Femi 08031234567, Kalu 08051234567')} target="_blank" rel="noopener" className="inline-block rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-white">Add customers on WhatsApp</a>
+        <p className="text-slate-500">No customers on your list yet. Add them here, or just name the buyer when you record a sale.</p>
+        <Link href="/import" className="inline-block rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-white">＋ Add customers</Link>
       </div>
     );
   }
@@ -232,8 +232,9 @@ async function Customers(bid: string, bizName: string, o: { q: string; filter: C
           })}
         </ul>
       )}
+      <Link href="/import" className="flex items-center justify-center rounded-xl bg-royal py-3 text-sm font-semibold text-white">＋ Add customers</Link>
       <a href="/api/customers/export" className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 py-3 text-sm font-semibold text-royal"><Download size={16} /> Download all customers (CSV)</a>
-      <p className="text-center text-xs text-slate-400">The green button opens WhatsApp with a message ready. Want to add or update many customers? Send an Excel or CSV file to the bot.</p>
+      <p className="text-center text-xs text-slate-400">The green button opens WhatsApp with a message ready. Many customers to add? Type them in a list or upload an Excel or CSV file.</p>
     </>
   );
 }
@@ -255,8 +256,8 @@ async function Stock(bid: string) {
   if (!rows.length) {
     return (
       <div className="space-y-3 py-8 text-center">
-        <p className="text-slate-500">No products yet. Send me your price list (Excel or CSV) and I’ll set up your stock in one go.</p>
-        <a href={waLink(bot, 'Here is my product list')} target="_blank" rel="noopener" className="inline-block rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-white">Send my product list on WhatsApp</a>
+        <p className="text-slate-500">No products yet. Add them here, or upload your price list (Excel or CSV) and I’ll set up your stock in one go.</p>
+        <Link href="/import?tab=products" className="inline-block rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-white">＋ Add products</Link>
       </div>
     );
   }
@@ -273,6 +274,7 @@ async function Stock(bid: string) {
           {sum.slow > 0 ? <><b>{ngn(sum.slowValue)}</b> not moving for 3+ weeks</> : 'nothing stuck'}
         </p>
       </div>
+      <Link href="/import?tab=products" className="flex items-center justify-center rounded-xl bg-royal py-2.5 text-sm font-semibold text-white">＋ Add or update products</Link>
       {sum.slow > 0 && <a href={waLink(bot, 'PROMO')} target="_blank" rel="noopener" className="flex items-center justify-center rounded-xl bg-[#25D366] py-2.5 text-sm font-semibold text-white">Turn stuck stock into cash on WhatsApp</a>}
       <ul className="space-y-2">
         {list.map((p) => {

@@ -1,0 +1,57 @@
+/** Reading what the owner typed or pasted into the Add customers / Add products box. Pure, so it can be tested. The WhatsApp side reads and cleans everything again before saving. */
+export interface CustomerLine { name: string; phone?: string }
+export interface ProductLine { name: string; price?: number; cost?: number; quantity?: number }
+export const MAX_LINES = 500;
+export const MAX_FILE_BYTES = 2 * 1024 * 1024;
+
+/** "₦15,000" · "15000" · "15k" · "1.5m" → 15000 …; anything else → undefined. */
+export function money(raw: string): number | undefined {
+  const t = raw.replace(/[₦,\s]|ngn|naira/gi, '').toLowerCase();
+  const m = /^(\d+(?:\.\d+)?)(k|m)?$/.exec(t);
+  if (!m) return undefined;
+  const n = Number(m[1]) * (m[2] === 'k' ? 1_000 : m[2] === 'm' ? 1_000_000 : 1);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : undefined;
+}
+
+const PHONE = /(?:\+?234|0)[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{4}|\+?\d{10,13}/;
+const lines = (text: string) => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+/** One customer per line: "Femi Ade 08031234567", "Kalu, 0805 123 4567" or just "Mama Tunde". */
+export function parseCustomerLines(text: string): { rows: CustomerLine[]; unread: string[]; tooMany: boolean } {
+  const rows: CustomerLine[] = [], unread: string[] = [];
+  for (const line of lines(text)) {
+    const phone = PHONE.exec(line)?.[0];
+    const name = (phone ? line.replace(phone, ' ') : line).replace(/[,;:\t|–-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!/\p{L}{2}/u.test(name)) { unread.push(line); continue; }
+    rows.push(phone ? { name, phone: phone.replace(/[\s-]/g, '') } : { name });
+  }
+  return { rows: rows.slice(0, MAX_LINES), unread, tooMany: rows.length > MAX_LINES };
+}
+
+/** One product per line: "Honey, 5000, 3000, 12" = name, selling price, cost price, number in stock. Prices may be written 5k or ₦5,000. A line with only "Lace 15000" is a price. */
+export function parseProductLines(text: string): { rows: ProductLine[]; unread: string[]; tooMany: boolean } {
+  const rows: ProductLine[] = [], unread: string[] = [];
+  for (const line of lines(text)) {
+    // a comma between digits and exactly three digits (5,000) is a thousands comma, not a separator
+    let parts = line.split(/[;\t|]+|(?<!\d),|,(?!\d{3}(?!\d))/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length === 1) {                                           // "Lace 15000" or "Lace 15k"
+      const m = /^(.*?\p{L}.*?)[\s:=-]+(₦?\s?[\d,.]+\s?[km]?)$/iu.exec(line);
+      if (m) parts = [m[1]!.trim(), m[2]!.trim()];
+    }
+    const name = (parts[0] ?? '').replace(/[:=-]+$/, '').trim();
+    const price = parts[1] ? money(parts[1]) : undefined, cost = parts[2] ? money(parts[2]) : undefined;
+    const q = parts[3] ? Number(parts[3].replace(/[,\s]/g, '')) : undefined;
+    const quantity = q !== undefined && Number.isFinite(q) && q >= 0 ? q : undefined;
+    const bad = (parts[1] && price === undefined) || (parts[2] && cost === undefined) || (parts[3] && quantity === undefined);
+    if (!/\p{L}{2}/u.test(name) || bad || (price === undefined && cost === undefined && quantity === undefined)) { unread.push(line); continue; }
+    rows.push({ name, ...(price !== undefined ? { price } : {}), ...(cost !== undefined ? { cost } : {}), ...(quantity !== undefined ? { quantity } : {}) });
+  }
+  return { rows: rows.slice(0, MAX_LINES), unread, tooMany: rows.length > MAX_LINES };
+}
+
+export const FILE_OK = /\.(csv|xlsx|txt)$/i;
+
+const hits = new Map<string, number[]>();
+/** A small brake on repeat taps per shop (the WhatsApp side limits it too): more than 30 tries in a minute is refused. */
+export function tooManyImportTries(id: string, now = Date.now()): boolean { const r = (hits.get(id) ?? []).filter((t) => now - t < 60_000); r.push(now); hits.set(id, r); return r.length > 30; }
+export const resetImportBrake = (): void => hits.clear();
