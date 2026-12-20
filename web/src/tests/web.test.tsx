@@ -157,14 +157,14 @@ describe('advisor snapshot (fixes to the supplied draft)', () => {
   });
 });
 
-import Chat from '@/components/Chat';
+import Chat, { greetingFor } from '@/components/Chat';
 describe('free-tier upgrade CTA (limit = 3)', () => {
   const msgs = [{ id: '1', role: 'user' as const, content: 'q' }, { id: '2', role: 'assistant' as const, content: 'a' }];
   it('shows the Starter CTA and locks the input once the free chats are used up', () => {
     const html = renderToStaticMarkup(<Chat initial={msgs} tier="trial" bot="2348000000000" freeLeft={0} freeLimit={3} />);
     expect(html).toContain('Upgrade to Starter (₦10,000/mo) for Unlimited CFO Chat');
     expect(html).toContain('That was your 3 free chats this month.');
-    expect(html).toContain('wa.me/2348000000000?text=STARTER');
+    expect(html).toContain('href="/plans"');
     expect(html).toMatch(/<textarea[^>]*disabled/);
   });
   it('shows a counter, no CTA, while chats remain; and nothing for paid tiers', () => {
@@ -260,5 +260,28 @@ describe('advisor snapshot: TRUE profit (database has migration 005)', () => {
     const p = buildAdvisorSystemPrompt(await run({ cogs_ngn: '300000', gross_profit_ngn: '200000', unpriced_revenue_ngn: '0', net_profit_ngn: '120000' }), { finalFreeMessage: false });
     expect(p).toMatch(/Estimated margin protected .* \(an ESTIMATE, not cash, not money recovered\)/);
     expect(p).not.toContain('Value Already Recovered by Unbarmore');
+  });
+});
+
+describe('the advisor welcomes you every time', () => {
+  const old = [{ id: 'm1', role: 'user' as const, content: 'Who owes me?' }, { id: 'm2', role: 'assistant' as const, content: 'Femi owes ₦30,000.' }];
+  it('opens with a greeting, your shop\'s name, "what is on your mind today?" and four starting questions, in plain words', () => {
+    const h = renderToStaticMarkup(<Chat initial={old} tier="starter_5k" bot="1" freeLeft={null} freeLimit={3} name="Acenook" />);
+    expect(h).toContain('Acenook'); expect(h).toContain('What is on your mind today?'); expect((h.match(/rounded-2xl border border-blue-100 bg-blue-50/g) ?? []).length).toBe(4);
+    for (const w of ['Where is my money leaking', 'put the price up on', 'customers should I call back', 'WhatsApp post']) expect(h).toContain(w);
+  });
+  it('the earlier conversation is kept but tucked away: one tap to see it, not on the screen when you arrive', () => {
+    const h = renderToStaticMarkup(<Chat initial={old} tier="starter_5k" bot="1" freeLeft={null} freeLimit={3} name="Acenook" />);
+    expect(h).toContain('Show earlier chat (2)'); expect(h).not.toContain('Femi owes ₦30,000.');
+    expect(renderToStaticMarkup(<Chat initial={[]} tier="starter_5k" bot="1" freeLeft={null} freeLimit={3} name="Acenook" />)).not.toContain('Show earlier chat');
+  });
+  it('the greeting follows the time in Lagos (UTC+1), including the small hours', () => {
+    const at = (utcHour: number) => greetingFor(new Date(Date.UTC(2026, 11, 20, utcHour, 30)));
+    expect([at(5), at(11), at(16), at(19), at(22), at(1)]).toEqual(['Good morning', 'Good afternoon', 'Good evening', 'Good evening', 'Good evening', 'Good evening']);
+    expect(at(3)).toBe('Good morning');   // 04:30 in Lagos
+  });
+  it('the "ran out of free chats" card sends you to the Plans page in the app', () => {
+    const h = renderToStaticMarkup(<Chat initial={old} tier="trial" bot="1" freeLeft={0} freeLimit={3} />);
+    expect(h).toContain('href="/plans"');
   });
 });

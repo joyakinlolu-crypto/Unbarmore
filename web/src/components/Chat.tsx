@@ -5,14 +5,24 @@ import { Md } from './Md';
 
 export interface Msg { id: string; role: 'user' | 'assistant'; content: string }
 const CHIPS = [
-  'Where am I leaking money this month?',
-  'How should I re-price my top products against inflation?',
-  'Give me a 7-day WhatsApp Status promo plan to clear slow stock',
-  'Draft a polite payment reminder for my biggest debtor',
+  'Where is my money leaking this month?',
+  'Which customers should I call back this week, and what do I say?',
+  'Write me a WhatsApp post to sell my best product this weekend',
+  'Which of my products should I put the price up on?',
 ];
 
-export default function Chat({ initial, tier, bot, freeLeft, freeLimit, prefill = '' }: { initial: Msg[]; tier: string; bot: string; freeLeft: number | null; freeLimit: number; prefill?: string }) {
-  const [msgs, setMsgs] = useState<Msg[]>(initial);
+/** "Good morning" / "Good afternoon" / "Good evening" by the time in Lagos. */
+export function greetingFor(now: Date): string {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Africa/Lagos' }).format(now));
+  return h >= 17 || h < 4 ? 'Good evening' : h < 12 ? 'Good morning' : 'Good afternoon';
+}
+
+export default function Chat({ initial, tier, bot, freeLeft, freeLimit, prefill = '', name = '' }: { initial: Msg[]; tier: string; bot: string; freeLeft: number | null; freeLimit: number; prefill?: string; name?: string }) {
+  // Every visit opens with a welcome and a fresh page. The earlier conversation is kept (the advisor still remembers it) and is one tap away.
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [showEarlier, setShowEarlier] = useState(false);
+  const [hello, setHello] = useState('Hello');
+  useEffect(() => setHello(greetingFor(new Date())), []);
   const [input, setInput] = useState(prefill); // a chart's "ask your advisor" link pre-fills the question; the owner presses send
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<'slow' | 'fail' | null>(null);
@@ -20,7 +30,7 @@ export default function Chat({ initial, tier, bot, freeLeft, freeLimit, prefill 
   const [copied, setCopied] = useState<string | null>(null);
   const exhausted = left !== null && left <= 0;
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [msgs, left]);
+  useEffect(() => { if (msgs.length) end.current?.scrollIntoView({ block: 'end' }); }, [msgs, left]);
 
   async function send(text: string) {
     const message = text.trim();
@@ -57,12 +67,29 @@ export default function Chat({ initial, tier, bot, freeLeft, freeLimit, prefill 
     try { await navigator.clipboard.writeText(t); setCopied(id); setTimeout(() => setCopied(null), 1500); } catch { /* blocked */ }
   };
 
+  const bubble = (m: Msg) => (
+    <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
+      <div className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed ${m.role === 'user' ? 'bg-royal text-white' : 'bg-mist text-ink'}`}>
+        {m.role === 'user' ? m.content : m.content ? <Md text={m.content} /> : <span className="animate-pulse text-slate-400">Checking your numbers…</span>}
+        {m.role === 'assistant' && m.content && !busy && (
+          <div className="mt-2 flex gap-3 border-t border-slate-200 pt-2 text-xs text-slate-500">
+            <button onClick={() => copy(m.id, m.content)} className="flex items-center gap-1">{copied === m.id ? <Check size={14} /> : <Copy size={14} />}{copied === m.id ? 'Copied' : 'Copy'}</button>
+            <a href={`https://wa.me/?text=${encodeURIComponent(m.content.replace(/\*\*/g, '*'))}`} className="flex items-center gap-1" target="_blank" rel="noopener">Send on WhatsApp</a>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex h-[calc(100dvh-7.5rem)] flex-col">
       <div className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
         {msgs.length === 0 && (
           <div className="space-y-3 pt-2">
-            <p className="text-center text-sm text-slate-500">Ask me anything about your money. I can see your last 30 days.</p>
+            <div className="rounded-2xl bg-mist p-4">
+              <p className="text-lg font-extrabold">{hello}{name ? `, ${name}` : ''} 👋</p>
+              <p className="mt-0.5 text-[15px] text-slate-600">What is on your mind today? Ask me about your money, your customers, your marketing, your stock or your prices. I can see your last 30 days.</p>
+            </div>
             <div className="flex flex-col gap-2">
               {CHIPS.map((c) => (
                 <button key={c} onClick={() => send(c)} className="rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-left text-sm font-medium text-royal active:bg-blue-100">{c}</button>
@@ -70,24 +97,21 @@ export default function Chat({ initial, tier, bot, freeLeft, freeLimit, prefill 
             </div>
           </div>
         )}
-        {msgs.map((m) => (
-          <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
-            <div className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed ${m.role === 'user' ? 'bg-royal text-white' : 'bg-mist text-ink'}`}>
-              {m.role === 'user' ? m.content : m.content ? <Md text={m.content} /> : <span className="animate-pulse text-slate-400">Checking your numbers…</span>}
-              {m.role === 'assistant' && m.content && !busy && (
-                <div className="mt-2 flex gap-3 border-t border-slate-200 pt-2 text-xs text-slate-500">
-                  <button onClick={() => copy(m.id, m.content)} className="flex items-center gap-1">{copied === m.id ? <Check size={14} /> : <Copy size={14} />}{copied === m.id ? 'Copied' : 'Copy'}</button>
-                  <a href={`https://wa.me/?text=${encodeURIComponent(m.content.replace(/\*\*/g, '*'))}`} className="flex items-center gap-1" target="_blank" rel="noopener">Send on WhatsApp</a>
-                </div>
-              )}
-            </div>
+        {initial.length > 0 && (
+          <div className="text-center">
+            <button type="button" onClick={() => setShowEarlier((v) => !v)} className="rounded-full border border-slate-200 px-4 py-1.5 text-xs font-semibold text-slate-500">
+              {showEarlier ? 'Hide earlier chat' : `Show earlier chat (${initial.length})`}
+            </button>
           </div>
-        ))}
+        )}
+        {showEarlier && initial.map((m) => bubble(m))}
+        {showEarlier && msgs.length > 0 && <p className="text-center text-xs text-slate-400">Today</p>}
+        {msgs.map((m) => bubble(m))}
         {exhausted && !busy && (
           <div className="rounded-2xl bg-royal p-4 text-white">
             <p className="font-semibold">That was your {freeLimit === 1 ? 'free chat' : `${freeLimit}${' '}free chats`} this month.</p>
             <p className="mt-1 text-sm text-blue-100">Keep the coaching going — one debt paid can cover it.</p>
-            <a href={`https://wa.me/${bot}?text=${encodeURIComponent('STARTER')}`} className="mt-3 block rounded-xl bg-white px-3 py-3 text-center font-semibold text-royal">
+            <a href="/plans" className="mt-3 block rounded-xl bg-white px-3 py-3 text-center font-semibold text-royal">
               Upgrade to Starter (₦10,000/mo) for Unlimited CFO Chat
             </a>
           </div>
