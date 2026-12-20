@@ -268,7 +268,7 @@ describe('the advisor welcomes you every time', () => {
   it('opens with a greeting, your shop\'s name, "what is on your mind today?" and four starting questions, in plain words', () => {
     const h = renderToStaticMarkup(<Chat initial={old} tier="starter_5k" bot="1" freeLeft={null} freeLimit={3} name="Acenook" />);
     expect(h).toContain('Acenook'); expect(h).toContain('What is on your mind today?'); expect((h.match(/rounded-2xl border border-blue-100 bg-blue-50/g) ?? []).length).toBe(4);
-    for (const w of ['Where is my money leaking', 'Who owes me', 'put the price up on', 'not moving']) expect(h).toContain(w);
+    for (const w of ['Where is my money leaking', 'Who owes me', 'put the price up on', 'customers should I call back', 'WhatsApp post']) expect(h).toContain(w);
   });
   it('the earlier conversation is kept but tucked away: one tap to see it, not on the screen when you arrive', () => {
     const h = renderToStaticMarkup(<Chat initial={old} tier="starter_5k" bot="1" freeLeft={null} freeLimit={3} name="Acenook" />);

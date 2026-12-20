@@ -6,9 +6,9 @@ import { Md } from './Md';
 export interface Msg { id: string; role: 'user' | 'assistant'; content: string }
 const CHIPS = [
   'Where is my money leaking this month?',
-  'Who owes me, and what should I do about it?',
+  'Which customers should I call back this week, and what do I say?',
+  'Write me a WhatsApp post to sell my best product this weekend',
   'Which of my products should I put the price up on?',
-  'Plan my week to sell the goods that are not moving',
 ];
 
 /** "Good morning" / "Good afternoon" / "Good evening" by the time in Lagos. */
@@ -88,7 +88,7 @@ export default function Chat({ initial, tier, bot, freeLeft, freeLimit, prefill 
           <div className="space-y-3 pt-2">
             <div className="rounded-2xl bg-mist p-4">
               <p className="text-lg font-extrabold">{hello}{name ? `, ${name}` : ''} 👋</p>
-              <p className="mt-0.5 text-[15px] text-slate-600">What is on your mind today? Ask me about your sales, who owes you, your stock or your prices. I can see your last 30 days.</p>
+              <p className="mt-0.5 text-[15px] text-slate-600">What is on your mind today? Ask me about your money, your customers, your marketing, your stock or your prices. I can see your last 30 days.</p>
             </div>
             <div className="flex flex-col gap-2">
               {CHIPS.map((c) => (
