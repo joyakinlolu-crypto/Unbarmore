@@ -1,0 +1,32 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { getSession } from '@/lib/auth';
+import { INTERVALS, startCheckout, tooManyTries, type Interval } from '@/lib/billing';
+import { db } from '@/lib/supabase';
+import { isPaidTier } from '@/lib/tiers';
+
+export const runtime = 'nodejs';
+
+/** Start paying for a plan from the web app. Only the logged-in owner, never the admin's read-only view, and only from this site. */
+export async function POST(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (session.readOnly) return NextResponse.json({ error: 'read_only', message: 'Read-only admin view: nothing can be paid here.' }, { status: 403 });
+
+  // Only our own pages may start a payment (a page on another site must not be able to).
+  const origin = req.headers.get('origin');
+  if (origin && origin !== req.nextUrl.origin) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  if (!(req.headers.get('content-type') ?? '').includes('application/json')) return NextResponse.json({ error: 'bad_request' }, { status: 415 });
+
+  const body = (await req.json().catch(() => null)) as { tier?: unknown; interval?: unknown } | null;
+  const tier = body?.tier, interval = body?.interval;
+  if (typeof tier !== 'string' || !isPaidTier(tier) || typeof interval !== 'string' || !(INTERVALS as readonly string[]).includes(interval))
+    return NextResponse.json({ error: 'bad_request', message: 'Pick a plan and monthly or yearly.' }, { status: 400 });
+  if (tooManyTries(session.business_id)) return NextResponse.json({ error: 'slow_down', message: 'Too many tries. Please wait a few minutes.' }, { status: 429 });
+
+  const { data } = await db.from('businesses').select('*').eq('id', session.business_id).maybeSingle();
+  if (!data) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  const result = await startCheckout(data as never, tier, interval as Interval, (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, ''));
+  return result.ok
+    ? NextResponse.json({ url: result.url, amountNgn: result.amountNgn }, { headers: { 'cache-control': 'no-store' } })
+    : NextResponse.json({ error: result.code, message: result.message }, { status: result.code === 'failed' ? 502 : 409 });
+}

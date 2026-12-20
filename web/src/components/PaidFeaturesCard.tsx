@@ -1,5 +1,4 @@
 import { Lock } from 'lucide-react';
-import { waLink } from '@/lib/format';
 import { LITE_FEATURES, LITE_NOT_INCLUDED, liteOnSale, PAID_FEATURES, SHARED_WITH_LITE, SITE_PRICES } from '@/lib/pricing';
 
 const naira = (n: number) => '₦' + n.toLocaleString('en-NG');
@@ -32,8 +31,8 @@ export default function PaidFeaturesCard({ bot, onTrial }: { bot: string | null;
           {plan === 'Lite' && <p className="mt-1.5 text-xs text-slate-500">{LITE_NOT_INCLUDED}</p>}
         </div>
       ))}
-      <a href={waLink(bot, 'PLANS')} target="_blank" rel="noopener" className="flex items-center justify-center rounded-xl bg-accent py-3 font-semibold text-white">See the plans on WhatsApp</a>
-      <p className="mt-2 text-center text-xs text-slate-400">Yearly saves 2 months. Checkout opens in WhatsApp.</p>
+      <a href="/plans" className="flex items-center justify-center rounded-xl bg-accent py-3 font-semibold text-white">See the plans and pay</a>
+      <p className="mt-2 text-center text-xs text-slate-400">Yearly saves 2 months. You pay on a secure Paystack page.</p>
     </section>
   );
 }

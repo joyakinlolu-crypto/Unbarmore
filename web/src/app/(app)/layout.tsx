@@ -39,7 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <span className="flex shrink-0 items-center gap-2">
           <a href={`https://wa.me/${botNumber()}?text=${encodeURIComponent('HELP')}`} target="_blank" rel="noopener"
             className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-semibold text-white" aria-label="Get help on WhatsApp">Help</a>
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${t.cls}`}>{t.label}{showLeft ? ` · ${daysLeft === 0 ? 'ends today' : `${daysLeft}d left`}` : ''}</span>
+          <a href="/plans" aria-label="See plans" className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${t.cls}`}>{t.label}{showLeft ? ` · ${daysLeft === 0 ? 'ends today' : `${daysLeft}d left`}` : ''}</a>
         </span>
       </header>
       <InstallBanner />

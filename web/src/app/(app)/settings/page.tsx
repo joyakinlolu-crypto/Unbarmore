@@ -88,8 +88,8 @@ export default async function Settings() {
         <p className="text-sm text-slate-500"><b className="text-ink">{PLAN_NAME[b.subscription_tier]}</b>{paid ? ` · ${b.billing_cycle === 'annual' ? 'yearly' : 'monthly'} · renews/ends ${expires}` : b.subscription_tier === 'trial' ? ` · ends ${expires}` : ''}</p>
         {wallet > 0 && <p className="mt-1 text-sm text-profit">Your {ngn(wallet)} wallet is applied automatically at checkout.</p>}
         <div className="mt-4 grid gap-2">
-          {b.subscription_tier !== 'growth_15k' && <a href={upgrade('PLANS')} className="rounded-xl bg-accent py-3 text-center font-semibold text-white">{paid ? 'Upgrade to Growth' : 'Choose a plan'}</a>}
-          <p className="text-center text-xs text-slate-400">Starter ₦10,000/mo or ₦100,000/yr (2 months free) · Growth ₦25,000/mo or ₦250,000/yr. Checkout opens in WhatsApp.</p>
+          {b.subscription_tier !== 'growth_15k' && <a href="/plans" className="rounded-xl bg-accent py-3 text-center font-semibold text-white">{paid ? 'Upgrade or renew' : 'Choose a plan'}</a>}
+          <p className="text-center text-xs text-slate-400">Starter ₦10,000/mo or ₦100,000/yr (2 months free) · Growth ₦25,000/mo or ₦250,000/yr. You pay on a secure Paystack page.</p>
         </div>
       </section>
 
