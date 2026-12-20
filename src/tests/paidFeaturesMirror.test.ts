@@ -86,3 +86,21 @@ describe('numbers written elsewhere on the website match the plan table', () => 
     expect(terms).not.toMatch(/₦1,000 when the new business subscribes/);
   });
 });
+
+describe('paying from the web app starts the same payment the bot starts (so the bot\'s payment confirmation upgrades the plan)', () => {
+  const web = readFileSync(new URL('../../web/src/lib/billing.ts', import.meta.url), 'utf8');
+  const bot = readFileSync(new URL('../services/paystack.ts', import.meta.url), 'utf8');
+  it('the same details are attached to the payment: business, plan, period, and wallet amount', () => {
+    expect(web).toContain('metadata: { business_id: b.id, tier, interval, wallet_applied: 0,');
+    expect(bot).toContain('const metadata = { business_id: b.id, tier, interval, wallet_applied:');
+  });
+  it('the same stable email address, the same ways to pay, and the same plan-code settings', () => {
+    expect(web).toContain('@wa.unbarmore.com'); expect(bot).toContain('@wa.unbarmore.com');
+    expect(web).toContain("channels: ['card', 'bank_transfer', 'ussd', 'bank']"); expect(bot).toContain("channels: ['card', 'bank_transfer', 'ussd', 'bank']");
+    for (const name of ['PAYSTACK_PLAN_LITE_MONTHLY', 'PAYSTACK_PLAN_LITE_ANNUAL', 'PAYSTACK_PLAN_STARTER_MONTHLY', 'PAYSTACK_PLAN_STARTER_ANNUAL', 'PAYSTACK_PLAN_GROWTH_MONTHLY', 'PAYSTACK_PLAN_GROWTH_ANNUAL', 'PAYSTACK_PLAN_GROWTH_FOUNDING']) { expect(web, name).toContain(name); expect(bot, name).toContain(name); }
+  });
+  it('the founding rule and the 1,000 naira wallet rule match', () => {
+    expect(web).toContain('Date.parse(b.founding_until) > now'); expect(readFileSync(new URL('../lib/pricing.ts', import.meta.url), 'utf8')).toContain('Date.parse(b.founding_until) > now');
+    expect(web).toContain('>= 1000'); expect(REFERRAL.DISCOUNT_MIN_NGN).toBe(1000);
+  });
+});

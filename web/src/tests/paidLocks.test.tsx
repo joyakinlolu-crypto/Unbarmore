@@ -27,16 +27,16 @@ const settings = async (tier: string, sheet: string | null = null) => {
 };
 
 describe('a locked feature always explains itself and offers the way in', () => {
-  it('the lock names the plan that has it and opens the plans in WhatsApp', () => {
+  it('the lock names the plan that has it and opens the plans page in the app', () => {
     const html = renderToStaticMarkup(<PaidLock title="Your own live spreadsheet" plan="Growth" bot="2348000000000">Every entry goes to your sheet.</PaidLock>);
-    expect(html).toContain('Your own live spreadsheet'); expect(html).toContain('>Growth<'); expect(html).toContain('href="https://wa.me/2348000000000?text=PLANS"'); expect(html).toContain('Unlock on WhatsApp');
+    expect(html).toContain('Your own live spreadsheet'); expect(html).toContain('>Growth<'); expect(html).toContain('href="/plans"'); expect(html).toContain('See plans');
   });
   it('the unlock list shows every paid feature with a lock, its plan and what the free plan gets, with real prices and one button to the plans', () => {
     const html = renderToStaticMarkup(<PaidFeaturesCard bot="2348000000000" onTrial={false} />);
     for (const f of PAID_FEATURES) expect(html).toContain(f.title.replace('&', '&amp;'));
     expect(html.match(/aria-label="Paid plan"/g)).toHaveLength(PAID_FEATURES.length);
     expect(html).toContain('Starter · ₦10,000 a month'); expect(html).toContain('Growth (everything in Starter, plus) · ₦25,000 a month');
-    expect(html).toContain('The free plan keeps 60 entries a month.'); expect(html).toContain('See the plans on WhatsApp'); expect(html).toContain('text=PLANS');
+    expect(html).toContain('The free plan keeps 60 entries a month.'); expect(html).toContain('See the plans and pay'); expect(html).toContain('href="/plans"');
   });
   it('a trial shop is told some of it is already in the trial, not that it is all locked', () => {
     expect(renderToStaticMarkup(<PaidFeaturesCard bot={null} onTrial />)).toContain('Some of these are in your free trial');
@@ -49,7 +49,7 @@ describe('Settings, by plan', () => {
     const html = await settings('free_limited');
     expect(html).toContain('Video studio theme'); expect(html).toContain('Your own live spreadsheet'); expect(html).toContain('What a paid plan unlocks');
     expect(html).not.toContain('type="radio"'); expect(html).not.toContain('Available on the Growth plan.');
-    expect((html.match(/Unlock on WhatsApp/g) ?? []).length).toBe(2);
+    expect((html.match(/See plans/g) ?? []).length).toBe(2);
   });
   it('trial: themes are real options (the trial has them); the list and the Sheets lock are still shown', async () => {
     const html = await settings('trial');
@@ -57,11 +57,11 @@ describe('Settings, by plan', () => {
   });
   it('Starter: no unlock list, themes selectable, only the Growth-only lock (Sheets) remains', async () => {
     const html = await settings('starter_5k');
-    expect(html).not.toContain('What a paid plan unlocks'); expect(html.match(/type="radio"/g)).toHaveLength(3); expect(html).toContain('Your own live spreadsheet'); expect(html.match(/Unlock on WhatsApp/g)).toHaveLength(1);
+    expect(html).not.toContain('What a paid plan unlocks'); expect(html.match(/type="radio"/g)).toHaveLength(3); expect(html).toContain('Your own live spreadsheet'); expect(html.match(/See plans/g)).toHaveLength(1);
   });
   it('Growth: nothing is locked, and a connected sheet says so', async () => {
     const html = await settings('growth_15k', 'sheet1');
-    expect(html).not.toContain('What a paid plan unlocks'); expect(html).not.toContain('Unlock on WhatsApp'); expect(html).toContain('Connected');
+    expect(html).not.toContain('What a paid plan unlocks'); expect(html).not.toContain('See plans'); expect(html).toContain('Connected');
   });
 });
 
