@@ -1,3 +1,4 @@
+import { internalRecord } from './flows/appRecord.js';
 import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { env } from './config/env.js';
@@ -66,6 +67,12 @@ app.post('/internal/alert', { config: { rateLimit: { max: 30, timeWindow: '1 min
   if (/gemini|generativelanguage|prepayment|RESOURCE_EXHAUSTED|UNAVAILABLE|\b(401|402|403|429|500|503)\b/i.test(m)) await noteGeminiError(String(source).slice(0, 30), new Error(m));
   else await alertAdmin('system', `Website problem (${String(source).slice(0, 30)})`, m, { key: m.slice(0, 50), cooldownS: 900 });
   return res.code(200).send('ok');
+});
+
+// The website records an entry through the same code WhatsApp uses (src/flows/appRecord.ts). Server to server only: the shared key is the same one the website uses for alerts.
+app.post('/internal/record', { config: { rateLimit: { max: 90, timeWindow: '1 minute' } } }, async (req, res) => {
+  const out = await internalRecord(req.headers['x-internal-key'], env.INTERNAL_ALERT_KEY, req.body);
+  return res.code(out.status).send(out.body);
 });
 
 // Any unexpected server error (not the client's fault) reaches the owner.

@@ -6,6 +6,7 @@
 type Row = Record<string, any>;
 export interface MemDb { tables: Record<string, Row[]>; from(t: string): any; seq: number; reset(): void; failTables: Set<string>; missingColumns: Record<string, string[]> }
 const UNIQUE: Record<string, { cols: string[]; partial?: string }[]> = {
+  outbound_log: [{ cols: ['business_id', 'kind', 'period_key'] }],
   outreach_leads: [{ cols: ['phone_e164'] }, { cols: ['code'] }, { cols: ['source_platform', 'source_ref'], partial: 'source_ref' }],
 };
 const DEFAULTS: Record<string, () => Row> = {

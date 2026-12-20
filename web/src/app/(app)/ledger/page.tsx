@@ -17,7 +17,7 @@ const ICON = { sale: '💰', expense: '💸', restock: '📦', debt_repayment: '
 
 interface Row {
   id: string; tx_type: keyof typeof TYPES; description: string; category: string; total_amount_ngn: string; amount_paid_ngn: string;
-  balance_due_ngn: string; payment_method: string | null; transaction_date: string; receipt_pdf_url: string | null; customers: { name: string } | null;
+  balance_due_ngn: string; payment_method: string | null; transaction_date: string; receipt_pdf_url: string | null; source_channel?: string | null; customers: { name: string } | null;
 }
 
 export default async function Ledger({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; type?: string; page?: string; filter?: string }> }) {
@@ -54,7 +54,7 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
 
 async function Transactions(bid: string, o: { q: string; type: string | null; page: number; qs: (x: Record<string, string | null>) => string }) {
   let query = db.from('transactions')
-    .select('id, tx_type, description, category, total_amount_ngn, amount_paid_ngn, balance_due_ngn, payment_method, transaction_date, receipt_pdf_url, customers(name)', { count: 'exact' })
+    .select('id, tx_type, description, category, total_amount_ngn, amount_paid_ngn, balance_due_ngn, payment_method, transaction_date, receipt_pdf_url, source_channel, customers(name)', { count: 'exact' })
     .eq('business_id', bid).eq('status', 'confirmed').order('transaction_date', { ascending: false }).range((o.page - 1) * PAGE, o.page * PAGE - 1);
   if (o.type) query = query.eq('tx_type', o.type);
   if (o.q) {
@@ -91,7 +91,7 @@ async function Transactions(bid: string, o: { q: string; type: string | null; pa
                     <span className="text-xl" aria-hidden>{ICON[r.tx_type]}</span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[15px] font-medium">{r.description}</p>
-                      <p className="truncate text-xs text-slate-500">{watDate(r.transaction_date)}{r.customers?.name ? ` · ${r.customers.name}` : ''}{r.payment_method ? ` · ${r.payment_method}` : ''}</p>
+                      <p className="truncate text-xs text-slate-500">{watDate(r.transaction_date)}{r.customers?.name ? ` · ${r.customers.name}` : ''}{r.payment_method ? ` · ${r.payment_method}` : ''}{r.source_channel ? ` · ${r.source_channel === 'web_form' ? 'via app' : 'via WhatsApp'}` : ''}</p>
                       {r.tx_type === 'sale' && due > 0 && <p className="text-xs font-medium text-alert">Owes {ngn(due)}</p>}
                     </div>
                     <div className="text-right">
