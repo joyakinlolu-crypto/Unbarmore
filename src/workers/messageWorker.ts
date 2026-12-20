@@ -91,6 +91,7 @@ import { shopKind, isServiceShop } from '../lib/shopKind.js';
 import { paidByDefault } from '../lib/paidByDefault.js';
 import { aboutQuestion, firstWinLines, introLines, kindQuestion, parseArrival, shortWelcomeLines, type Hook } from '../lib/arrival.js';
 import { isSkip, parseAbout, parseHeard, parseKind, type Heard, type Kind } from '../lib/onboardingAnswers.js';
+import { looksLikeRooms } from '../lib/roomsGuess.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
 import { deliverHeldVideos } from '../flows/videoDelivery.js';
 import { startCreditPurchase, videoLimitReply } from '../flows/videoCredits.js';
@@ -659,7 +660,24 @@ async function startNameAsk(actor: Actor): Promise<void> {
 async function finishOnboarding(actor: Actor, referredBy: string | null, p: Record<string, unknown>): Promise<Reply> {
   await setSession(actor.phone, 'IDLE', {});
   await startNameAsk(actor);
-  return welcomeDone(actor.phone, actor.business.name, referredBy, hookOf(p), aboutOf(p), kindOf(p));
+  const done = welcomeDone(actor.phone, actor.business.name, referredBy, hookOf(p), aboutOf(p), kindOf(p));
+  // A guest house, hotel, restaurant or bar keeps a running bill per room or table: ask once, after the welcome. Nothing is switched on unless they say yes.
+  if (looksLikeRooms(actor.business.name, aboutOf(p)) && actor.business.tabs_enabled !== true) done.followUp(roomsQuestion(actor.phone));
+  return done;
+}
+
+const roomsQuestion = (phone: string): Reply => reply(phone)
+  .text('🛏️ *Do you keep a running bill for each room or table?*', 'For a guest house, hotel, restaurant or bar: add food, drinks and deposits to a room or table as they happen, and settle it all at checkout. Your sales are then split into Rooms, Food and Bar.')
+  .button('ROOMS:on', '✅ Yes, switch on').button('ROOMS:off', 'No, thanks');
+
+/** Room or table bills on or off, for this shop. Anyone's choice to make, and always reversible. */
+async function setRooms(actor: Actor, on: boolean): Promise<Reply> {
+  if (!can(actor, 'business_settings')) return ownerOnlyReply(actor, 'business_settings');
+  const failed = await updateBusiness(actor.business.id, { tabs_enabled: on }).then(() => false, () => true);
+  if (failed) return reply(actor.phone).text('I could not change that just now. Please try again in a little while.');
+  return on
+    ? reply(actor.phone).text('🛏️ *Room and table bills are on.*', '', '• Open: _OPEN ROOM 4 Mr Okon 3 nights 30k a night deposit 50k transfer_', '• Add: _ROOM 4 ordered 2 jollof 6k_ (or send a voice note)', '• The bill: _ROOM 4_ · all open: _TABS_', '• Check out: _ROOM 4 CHECKOUT_', '• Money by section: _SECTIONS_', '', 'You can also do all of this in the app, under *Room bills*. Say *ROOMS OFF* to turn it off.')
+    : reply(actor.phone).text('👍 Room and table bills are off. Say *ROOMS ON* any time you want them.');
 }
 
 /** Last onboarding message: the first win for where they came from, or ONE question that decides what we help them remember first. */
@@ -966,6 +984,8 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'profit-split', match: (c) => parseSplitCommand(c.t) !== null, capability: 'cash_count', run: (c) => splitCommandReply(c.actor, c.t) }),
   // Room tabs (a shop an admin switched them on for): a room command is only a command there. For every other shop `match` is null and nothing changes.
   defineRoute({ id: 'tab', match: (c) => (tabsOn(c.actor) ? parseTabCommand(c.t) : null), capability: (m) => TAB_ACTION_CAPABILITY[m.kind === 'name' || m.kind === 'phone' ? 'open' : m.kind]!, run: (c, m) => runTabCommand(c.actor, m) }),
+  // ROOMS ON / ROOMS OFF: the owner's own switch for room and table bills (a guest house, hotel, restaurant, bar).
+  defineRoute({ id: 'rooms-setting', match: (c) => c.t.match(/^rooms?\s+bills?\s+(on|off)$|^(?:rooms?|tabs?|tables?)\s+(on|off)$/i), capability: 'business_settings', run: (c, m) => setRooms(c.actor, (m[1] ?? m[2])!.toLowerCase() === 'on') }),
   defineRoute({ id: 'sections', match: (c) => (tabsOn(c.actor) ? parseSectionsCommand(c.t) : null), capability: 'view_section_split', run: (c, m) => sectionsReply(c.actor, m) }),
   defineRoute({ id: 'chase', match: (c) => parseChaseCommand(c.t), capability: 'chase_debtors', run: (c, m) => chaseDebtsReply(c.actor, m.lang) }),
   defineRoute({ id: 'promise-date', match: (c) => parsePromise(c.t, watDateKey()), capability: 'set_promise_date', run: (c, m) => recordPromise(c.actor, m.name, m.date) }),
@@ -1280,6 +1300,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       await updateBusiness(actor.business.id, { studio_theme: theme });
       return reply(actor.phone).text(`✅ New videos will use *${theme.replace('_', ' ')}*.`);
     }
+    case 'ROOMS': return setRooms(actor, a === 'on');
     case 'ONB_NSKIP': return afterName(actor, null, session.pending_payload);
     case 'ONB_ASKIP': return afterAbout(actor, null, session.pending_payload);
     case 'ONB_KIND': return afterKind(actor, parseKind(a ?? ''), session.pending_payload);
