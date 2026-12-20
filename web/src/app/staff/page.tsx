@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import EntryForm from '@/components/EntryForm';
 import ReceiptActions from '@/components/ReceiptActions';
 import AutoRefresh from '@/components/AutoRefresh';
@@ -32,6 +33,7 @@ export default async function StaffHome() {
         <h1 className="text-2xl font-extrabold">{first ? `Hi ${first} 👋` : 'Hi 👋'}</h1>
         <p className="text-sm text-slate-500">Record a sale or a payment. The owner is told about every entry you save.</p>
       </header>
+      {s.business.tabs_enabled === true && <Link href="/staff/rooms" className="flex items-center justify-between rounded-2xl border border-royal bg-white p-4 font-bold text-royal"><span>🛏️ Room bills</span><span>Open →</span></Link>}
       {!botConfigured()
         ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Recording in the app is not switched on yet. Please send your entries on WhatsApp for now.</p>
         : <EntryForm staff customers={[]} owing={[]} bot={botNumber()} kinds={canExpense ? ['sale', 'customer_paid', 'expense'] : ['sale', 'customer_paid']} />}

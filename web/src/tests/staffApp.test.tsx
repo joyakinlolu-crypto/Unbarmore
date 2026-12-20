@@ -24,10 +24,10 @@ describe('the staff form', () => {
 
 describe('who may call getAnySession', () => {
   // The owner session (getSession) is refused to staff by default. Only these few files may let a staff member in; adding one is a deliberate decision that changes this list.
-  const ALLOWED = ['app/api/entries/route.ts', 'app/api/receipts/route.ts', 'app/login/page.tsx', 'app/page.tsx'];
+  const ALLOWED = ['app/api/entries/route.ts', 'app/api/receipts/route.ts', 'app/api/rooms/route.ts', 'app/login/page.tsx', 'app/page.tsx'];
   const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   const root = path.resolve(__dirname, '..');
-  it('only the entry and receipt routes and the two redirect pages use it', () => {
+  it('only the entry, receipt and room-bill routes and the two redirect pages use it', () => {
     const users = walk(path.join(root, 'app')).filter((f) => /\.(ts|tsx)$/.test(f) && /getAnySession\(/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f).split(path.sep).join('/')).sort();
     expect(users).toEqual([...ALLOWED].sort());
   });
