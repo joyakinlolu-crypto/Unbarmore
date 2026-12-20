@@ -45,3 +45,23 @@ export function buildEntry(f: FormState): Record<string, unknown> {
   if (f.kind === 'expense') return { kind: 'expense', category: f.category, ...(f.note.trim() ? { note: f.note.trim() } : {}), amount_ngn: total, method: f.method, ...day };
   return { kind: 'customer_paid', customer_name: f.debtor, amount_ngn: total, method: f.method, ...day };
 }
+
+/** What the form starts with when an owner corrects a saved entry. */
+export interface EditStart { id: string; kind: 'sale' | 'expense'; item: string; qty: string; amount: string; paid: Paid; paidAmt: string; method: Method; customer: string; category: (typeof CATEGORIES)[number]; note: string; date: string }
+
+export interface SavedRow { id: string; tx_type: string; description: string; category: string | null; quantity: number | string; total_amount_ngn: number | string; amount_paid_ngn: number | string; payment_method: string | null; transaction_date: string; customers: { name: string } | null }
+
+/** A saved sale or expense, as the form's starting values. Anything else can not be corrected here (null). */
+export function editStart(r: SavedRow): EditStart | null {
+  if (r.tx_type !== 'sale' && r.tx_type !== 'expense') return null;
+  const total = Math.round(Number(r.total_amount_ngn)), paid = Math.round(Number(r.amount_paid_ngn));
+  const method: Method = r.payment_method === 'transfer' || r.payment_method === 'pos' ? r.payment_method : 'cash';
+  const date = new Date(new Date(r.transaction_date).getTime() + 3_600_000).toISOString().slice(0, 10);
+  const base = { id: r.id, qty: String(Number(r.quantity) || 1), amount: String(total), method, date };
+  if (r.tx_type === 'expense') {
+    const category = (CATEGORIES as readonly string[]).includes(r.category ?? '') ? (r.category as (typeof CATEGORIES)[number]) : 'Other';
+    return { ...base, kind: 'expense', item: '', paid: 'full', paidAmt: '', customer: '', category, note: r.description === category ? '' : r.description.slice(0, 80) };
+  }
+  const item = /^\s*[\d.,]+\s*[×x]\s*(.+)$/i.exec(r.description)?.[1]?.trim() ?? r.description.trim();
+  return { ...base, kind: 'sale', item: item.slice(0, 80), paid: paid >= total ? 'full' : paid <= 0 ? 'none' : 'part', paidAmt: paid > 0 && paid < total ? String(paid) : '', customer: r.customers?.name ?? '', category: 'Other', note: '' };
+}
