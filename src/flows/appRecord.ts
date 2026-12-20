@@ -39,7 +39,7 @@ export const AppRecordRequestSchema = z.object({
   entry: AppEntrySchema,
 });
 
-export interface SavedLine { description: string; total_ngn: number; paid_ngn: number; owed_ngn: number; section?: string | null }
+export interface SavedLine { id?: string; type?: string; description: string; total_ngn: number; paid_ngn: number; owed_ngn: number; section?: string | null }
 export type AppRecordResult =
   | { ok: true; already?: boolean; saved: SavedLine[]; notes: string[]; message: string }
   | { ok: false; code: 'invalid' | 'quota' | 'repeat' | 'no_customer' | 'owes_less' | 'need_name' | 'not_allowed' | 'failed'; message: string; repeat?: string };
@@ -127,7 +127,7 @@ export async function recordFromApp(actor: Actor, requestId: string, entry: AppE
       if (buyers.size) { const won = await winInquiriesFor(actor.business.id, [...buyers].map(([n, amount]) => ({ name: n, amount }))).catch(() => []); if (won.length) notes.push(`${won.join(', ')} asked about this earlier, and it is now a sale.`); }
     }
     void afterConfirm(actor, rows).catch(() => undefined);       // the accountant's Google Sheet, like any entry
-    const saved = rows.map((t) => ({ description: t.description, total_ngn: Number(t.total_amount_ngn), paid_ngn: Number(t.amount_paid_ngn), owed_ngn: Number(t.total_amount_ngn) - Number(t.amount_paid_ngn) }));
+    const saved = rows.map((t) => ({ id: t.id, type: t.tx_type, description: t.description, total_ngn: Number(t.total_amount_ngn), paid_ngn: Number(t.amount_paid_ngn), owed_ngn: Number(t.total_amount_ngn) - Number(t.amount_paid_ngn) }));
     return { ok: true, saved, notes, message: saved.length === 1 ? 'Saved ✅' : `Saved ${saved.length} entries ✅` };
   } catch (err) {
     console.error('[appRecord]', err);

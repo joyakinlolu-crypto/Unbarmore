@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ChevronDown, Download, FileText, MessageCircle, Search } from 'lucide-react';
+import ReceiptActions from '@/components/ReceiptActions';
 import { requireSession } from '@/lib/auth';
 import { ngn, waLink, waNumber, watDate } from '@/lib/format';
 import { db } from '@/lib/supabase';
@@ -110,7 +111,7 @@ async function Transactions(bid: string, o: { q: string; type: string | null; pa
                       {r.tx_type === 'sale' && due > 0 && <><dt className="text-slate-500">Still owed</dt><dd className="font-medium text-alert">{ngn(due)}</dd></>}
                     </dl>
                     <div className="flex flex-wrap gap-2 pt-1">
-                      {r.receipt_pdf_url && <a href={`/api/receipt/${r.id}`} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-accent"><Download size={12} />Receipt</a>}
+                      {(r.tx_type === 'sale' || r.tx_type === 'debt_repayment') && <ReceiptActions id={r.id} bot={botNumber()} />}
                       {r.tx_type === 'sale' && due > 0 && (
                         <a href={waLink(botNumber(), 'CHASE')} target="_blank" rel="noopener" className="inline-flex items-center rounded-full bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white">Get payment reminders</a>
                       )}

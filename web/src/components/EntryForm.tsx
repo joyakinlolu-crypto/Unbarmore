@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import ReceiptActions from '@/components/ReceiptActions';
 import { useMemo, useRef, useState } from 'react';
 import { buildEntry, CATEGORIES, entryProblem, naira, paidNow as paidNowOf, whole, type FormState, type Kind, type Method, type Paid } from '@/lib/entryRules';
 
@@ -8,9 +9,9 @@ const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.r
 const lagosToday = () => new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
 const lagosDaysAgo = (n: number) => new Date(Date.now() + 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
 
-interface Saved { saved: { description: string; total_ngn: number; paid_ngn: number; owed_ngn: number }[]; notes: string[]; message: string }
+interface Saved { saved: { id?: string; type?: string; description: string; total_ngn: number; paid_ngn: number; owed_ngn: number }[]; notes: string[]; message: string }
 
-export default function EntryForm({ customers, owing }: { customers: string[]; owing: OwingCustomer[] }) {
+export default function EntryForm({ customers, owing, bot }: { customers: string[]; owing: OwingCustomer[]; bot?: string | null }) {
   const [kind, setKind] = useState<Kind>('sale');
   const [item, setItem] = useState(''); const [qty, setQty] = useState('1'); const [amount, setAmount] = useState('');
   const [paid, setPaid] = useState<Paid>('full'); const [paidAmt, setPaidAmt] = useState('');
@@ -50,6 +51,7 @@ export default function EntryForm({ customers, owing }: { customers: string[]; o
       <p className="text-lg font-extrabold text-profit">{done.message}</p>
       <ul className="space-y-1 text-sm">{done.saved.map((s) => <li key={s.description}>• {s.description}: <b>{naira(s.total_ngn)}</b>{s.owed_ngn > 0 ? ` (${naira(s.paid_ngn)} paid, ${naira(s.owed_ngn)} still owed)` : ''}</li>)}</ul>
       {done.notes.map((n) => <p key={n} className="text-sm text-profit">🎯 {n}</p>)}
+      {done.saved.filter((s) => s.id && (s.type === 'sale' || s.type === 'debt_repayment')).slice(0, 1).map((s) => <ReceiptActions key={s.id} id={s.id!} bot={bot} />)}
       <div className="grid grid-cols-2 gap-2">
         <button onClick={again} className="rounded-xl bg-accent py-3 font-bold text-white">Add another</button>
         <Link href="/ledger" className="rounded-xl border border-accent py-3 text-center font-bold text-accent">See my money</Link>
