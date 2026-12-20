@@ -1,5 +1,6 @@
 import { internalRecord } from './flows/appRecord.js';
 import { internalReceipt } from './flows/appReceipt.js';
+import { internalImport } from './flows/appImport.js';
 import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { env } from './config/env.js';
@@ -79,6 +80,14 @@ app.post('/internal/record', { config: { rateLimit: { max: 90, timeWindow: '1 mi
 // The website asks for a customer receipt through the same maker WhatsApp uses (src/flows/appReceipt.ts). Same shared key as /internal/record.
 app.post('/internal/receipt', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, res) => {
   const out = await internalReceipt(req.headers['x-internal-key'], env.INTERNAL_ALERT_KEY, req.body);
+  return res.code(out.status).send(out.body);
+});
+
+// The website adds customers and products (one, a typed list, or a CSV / Excel file) through the same readers and rules WhatsApp uses (src/flows/appImport.ts). A file is at most 2 MB, so this one route takes a bigger body.
+let importKv: Redis | null = null;
+app.post('/internal/import', { bodyLimit: 4 * 1024 * 1024, config: { rateLimit: { max: 40, timeWindow: '1 minute' } } }, async (req, res) => {
+  importKv ??= new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2 });
+  const out = await internalImport(req.headers['x-internal-key'], env.INTERNAL_ALERT_KEY, req.body, importKv);
   return res.code(out.status).send(out.body);
 });
 
