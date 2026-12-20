@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import ReceiptActions from '@/components/ReceiptActions';
 import { useMemo, useRef, useState } from 'react';
-import { buildEntry, CATEGORIES, entryProblem, naira, paidNow as paidNowOf, whole, type FormState, type Kind, type Method, type Paid } from '@/lib/entryRules';
+import { buildEntry, CATEGORIES, entryProblem, naira, paidNow as paidNowOf, whole, type EditStart, type FormState, type Kind, type Method, type Paid } from '@/lib/entryRules';
 
 export interface OwingCustomer { name: string; owes: number }
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40).padEnd(8, 'x');
@@ -12,13 +12,14 @@ const lagosDaysAgo = (n: number) => new Date(Date.now() + 3_600_000 - n * 86_400
 interface Saved { saved: { id?: string; type?: string; description: string; total_ngn: number; paid_ngn: number; owed_ngn: number }[]; notes: string[]; message: string }
 
 /** `staff`: a staff member's form. No list of customers or what they owe, no other day, and only the kinds they may record (the WhatsApp side checks it again). */
-export default function EntryForm({ customers, owing, bot, staff = false, kinds }: { customers: string[]; owing: OwingCustomer[]; bot?: string | null; staff?: boolean; kinds?: Kind[] }) {
-  const [kind, setKind] = useState<Kind>('sale');
-  const [item, setItem] = useState(''); const [qty, setQty] = useState('1'); const [amount, setAmount] = useState('');
-  const [paid, setPaid] = useState<Paid>('full'); const [paidAmt, setPaidAmt] = useState('');
-  const [method, setMethod] = useState<Method>('cash'); const [customer, setCustomer] = useState('');
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('Other'); const [note, setNote] = useState('');
-  const [debtor, setDebtor] = useState(owing[0]?.name ?? ''); const [date, setDate] = useState(lagosToday());
+/** `edit`: the owner is correcting a saved sale or expense. The form starts with what was saved; saving puts the corrected version in and takes the old one out. */
+export default function EntryForm({ customers, owing, bot, staff = false, kinds, edit }: { customers: string[]; owing: OwingCustomer[]; bot?: string | null; staff?: boolean; kinds?: Kind[]; edit?: EditStart }) {
+  const [kind, setKind] = useState<Kind>(edit?.kind ?? 'sale');
+  const [item, setItem] = useState(edit?.item ?? ''); const [qty, setQty] = useState(edit?.qty ?? '1'); const [amount, setAmount] = useState(edit?.amount ?? '');
+  const [paid, setPaid] = useState<Paid>(edit?.paid ?? 'full'); const [paidAmt, setPaidAmt] = useState(edit?.paidAmt ?? '');
+  const [method, setMethod] = useState<Method>(edit?.method ?? 'cash'); const [customer, setCustomer] = useState(edit?.customer ?? '');
+  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>(edit?.category ?? 'Other'); const [note, setNote] = useState(edit?.note ?? '');
+  const [debtor, setDebtor] = useState(owing[0]?.name ?? ''); const [date, setDate] = useState(edit?.date ?? lagosToday());
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [repeat, setRepeat] = useState<string | null>(null); const [done, setDone] = useState<Saved | null>(null);
   // One id per attempt: a double tap or a retry on a bad connection saves ONCE. A fresh id only after a save, or after an edit.
@@ -34,7 +35,7 @@ export default function EntryForm({ customers, owing, bot, staff = false, kinds 
     if (problem) { setError(problem); return; }
     setBusy(true); setError(null);
     try {
-      const r = await fetch('/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ request_id: requestId.current, allow_repeat: allowRepeat, entry: buildEntry(state) }) });
+      const r = await fetch('/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ request_id: requestId.current, allow_repeat: allowRepeat, entry: buildEntry(state), ...(edit ? { replace_transaction_id: edit.id } : {}) }) });
       const j = (await r.json().catch(() => ({}))) as Partial<Saved> & { ok?: boolean; code?: string; message?: string; repeat?: string };
       if (r.ok && j.ok) { setDone({ saved: j.saved ?? [], notes: j.notes ?? [], message: j.message ?? 'Saved ✅' }); }
       else if (j.code === 'repeat') { setRepeat(j.repeat ?? 'This looks like an entry you already saved.'); }
@@ -54,7 +55,7 @@ export default function EntryForm({ customers, owing, bot, staff = false, kinds 
       {done.notes.map((n) => <p key={n} className="text-sm text-profit">🎯 {n}</p>)}
       {done.saved.filter((s) => s.id && (s.type === 'sale' || s.type === 'debt_repayment')).slice(0, 1).map((s) => <ReceiptActions key={s.id} id={s.id!} bot={bot} />)}
       <div className={`grid gap-2 ${staff ? '' : 'grid-cols-2'}`}>
-        <button onClick={again} className="rounded-xl bg-accent py-3 font-bold text-white">Add another</button>
+        {edit ? <Link href="/entry" className="rounded-xl bg-accent py-3 text-center font-bold text-white">Add a new entry</Link> : <button onClick={again} className="rounded-xl bg-accent py-3 font-bold text-white">Add another</button>}
         {!staff && <Link href="/ledger" className="rounded-xl border border-accent py-3 text-center font-bold text-accent">See my money</Link>}
       </div>
     </section>
@@ -62,8 +63,9 @@ export default function EntryForm({ customers, owing, bot, staff = false, kinds 
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(false); }} onChange={edited} className="space-y-4">
+      {edit && <p className="rounded-xl bg-blue-50 p-3 text-sm text-royal">✏️ <b>Correcting a saved entry.</b> Change what is wrong and save. The corrected version replaces the old one, and your sales, stock and balances are put right.</p>}
       <div className="flex gap-2" role="tablist" aria-label="What happened">
-        {([['sale', 'Sale'], ['expense', 'Expense'], ['customer_paid', 'Customer paid']] as const).filter(([k]) => !kinds || kinds.includes(k)).map(([k, l]) => (
+        {([['sale', 'Sale'], ['expense', 'Expense'], ['customer_paid', 'Customer paid']] as const).filter(([k]) => (!kinds || kinds.includes(k)) && (!edit || k === edit.kind)).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => { setKind(k); edited(); }} className={chip(kind === k)}>{l}</button>
         ))}
       </div>
@@ -121,7 +123,7 @@ export default function EntryForm({ customers, owing, bot, staff = false, kinds 
       )}
       {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-alert" role="alert">{error}</p>}
       <button disabled={busy || (kind === 'customer_paid' && !staff && owing.length === 0)} className="w-full rounded-xl bg-accent py-3.5 text-base font-bold text-white disabled:opacity-40">
-        {busy ? 'Saving…' : `Save${total ? ` ${naira(total)}` : ''}`}
+        {busy ? 'Saving…' : `${edit ? 'Save correction' : 'Save'}${total ? ` ${naira(total)}` : ''}`}
       </button>
       <p className="text-center text-xs text-slate-400">The same books as WhatsApp. Whatever you send on WhatsApp also shows here.</p>
     </form>

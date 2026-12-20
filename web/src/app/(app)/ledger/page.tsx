@@ -18,7 +18,7 @@ const ICON = { sale: '💰', expense: '💸', restock: '📦', debt_repayment: '
 
 interface Row {
   id: string; tx_type: keyof typeof TYPES; description: string; category: string; total_amount_ngn: string; amount_paid_ngn: string;
-  balance_due_ngn: string; payment_method: string | null; transaction_date: string; receipt_pdf_url: string | null; source_channel?: string | null; customers: { name: string } | null;
+  balance_due_ngn: string; payment_method: string | null; transaction_date: string; receipt_pdf_url: string | null; source_channel?: string | null; tab_id?: string | null; customers: { name: string } | null;
 }
 
 export default async function Ledger({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; type?: string; page?: string; filter?: string }> }) {
@@ -55,7 +55,7 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
 
 async function Transactions(bid: string, o: { q: string; type: string | null; page: number; qs: (x: Record<string, string | null>) => string }) {
   let query = db.from('transactions')
-    .select('id, tx_type, description, category, total_amount_ngn, amount_paid_ngn, balance_due_ngn, payment_method, transaction_date, receipt_pdf_url, source_channel, customers(name)', { count: 'exact' })
+    .select('id, tx_type, description, category, total_amount_ngn, amount_paid_ngn, balance_due_ngn, payment_method, transaction_date, receipt_pdf_url, source_channel, quantity, tab_id, customers(name)', { count: 'exact' })
     .eq('business_id', bid).eq('status', 'confirmed').order('transaction_date', { ascending: false }).range((o.page - 1) * PAGE, o.page * PAGE - 1);
   if (o.type) query = query.eq('tx_type', o.type);
   if (o.q) {
@@ -116,6 +116,7 @@ async function Transactions(bid: string, o: { q: string; type: string | null; pa
                         <a href={waLink(botNumber(), 'CHASE')} target="_blank" rel="noopener" className="inline-flex items-center rounded-full bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white">Get payment reminders</a>
                       )}
                       <a href={waLink(botNumber(), `Fix this record: ${r.description} on ${watDate(r.transaction_date)}`)} target="_blank" rel="noopener" className="inline-flex items-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">Something wrong? Tell me</a>
+                      {(r.tx_type === 'sale' || r.tx_type === 'expense') && !r.tab_id && <Link href={`/entry?edit=${r.id}`} className="inline-flex items-center rounded-full border border-royal bg-white px-3 py-1.5 text-xs font-semibold text-royal">✏️ Edit this entry</Link>}
                       <RemoveEntry id={r.id} amount={ngn(Number(r.total_amount_ngn))} />
                     </div>
                   </div>

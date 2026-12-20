@@ -20,7 +20,7 @@ vi.mock('../db/supabase.js', async (orig) => {
 vi.mock('../flows/ledger.js', () => ({ afterConfirm: vi.fn(async () => { spy.sheet++; }), countsTowardTxQuota: () => true }));
 
 import { mem } from './helpers/memDbSingleton.js';
-import { AppEntrySchema, AppRecordRequestSchema, draftsFor, entryMoment, internalRecord, recordFromApp, type AppEntry } from '../flows/appRecord.js';
+import { AppEntrySchema, AppRecordRequestSchema, draftsFor, entryMoment, internalRecord, recordFromApp, replaceFromApp, type AppEntry } from '../flows/appRecord.js';
 
 const KEY = 'k'.repeat(24);
 const actor = (o: { staff?: boolean; tier?: string; used?: number } = {}) => ({
@@ -185,4 +185,79 @@ describe('the server\'s door', () => {
     const b = await internalRecord(KEY, KEY, { ...body, request_id: 'door-request-02' }); expect(b.status).toBe(409); expect(b.body).toMatchObject({ ok: false, code: 'repeat' });
   });
   it('the request schema keeps the entry strict', () => { expect(AppRecordRequestSchema.safeParse({ ...body, entry: { ...SALE, amount_ngn: -1 } }).success).toBe(false); });
+});
+
+
+describe('correcting a saved entry', () => {
+  const voidCalls: { id: string; reason: string }[] = [];
+  let voidResult = 1;
+  beforeEach(() => {
+    voidCalls.length = 0; voidResult = 1;
+    (mem as any).rpc = vi.fn(async (name: string, args: Record<string, any>) => {
+      if (name !== 'void_batch') return { data: null, error: { message: 'no' } };
+      voidCalls.push({ id: args.p_batch_id, reason: args.p_reason });
+      if (voidResult) for (const r of mem.tables.transactions ?? []) if (r.batch_id === args.p_batch_id) r.status = 'undone';
+      return { data: voidResult, error: null };
+    });
+  });
+  const saveOld = async (e: AppEntry = SALE, a = actor()) => { await recordFromApp(a, rid(), e); return txs().find((t) => t.status === 'confirmed')!; };
+
+  it('saves the right version, takes the old one out, and does not use up another of the month\'s entries', async () => {
+    const old = await saveOld(); const used = spy.charges;
+    const r = await replaceFromApp(actor(), rid(), String(old.id), { ...SALE, amount_ngn: 45_000 });
+    expect(r).toMatchObject({ ok: true, message: 'Corrected ✅' });
+    expect(txs().filter((t) => t.status === 'confirmed')).toHaveLength(1);
+    expect(txs().find((t) => t.status === 'confirmed')).toMatchObject({ total_amount_ngn: 45_000, source_channel: 'web_form' });
+    expect(txs().find((t) => t.id === old.id)!.status).toBe('undone');
+    expect(voidCalls).toHaveLength(1); expect(voidCalls[0]!.id).toBe(old.batch_id);
+    expect(spy.charges).toBe(used);                      // a correction is not a new entry
+  });
+  it('works on a shop that has used all its free entries (a wrong amount can still be fixed)', async () => {
+    const old = await saveOld(SALE, actor({ tier: 'free_limited', used: 0 }));
+    const full = actor({ tier: 'free_limited', used: 60 });
+    expect(await recordFromApp(full, rid(), SALE)).toMatchObject({ ok: false, code: 'quota' });
+    expect(await replaceFromApp(full, rid(), String(old.id), { ...SALE, amount_ngn: 40_000 })).toMatchObject({ ok: true });
+  });
+  it('if the old entry can not be taken out, the new one is taken back: never both, never neither', async () => {
+    const old = await saveOld(); voidResult = 0;
+    const r = await replaceFromApp(actor(), rid(), String(old.id), { ...SALE, amount_ngn: 45_000 });
+    expect(r).toMatchObject({ ok: false, code: 'not_editable' });
+    expect(txs().filter((t) => t.status === 'confirmed').map((t) => t.total_amount_ngn)).toEqual([50_000]);
+  });
+  it('a sale stays a sale: an expense can not replace it', async () => {
+    const old = await saveOld();
+    expect(await replaceFromApp(actor(), rid(), String(old.id), { kind: 'expense', category: 'Food', amount_ngn: 1000, method: 'cash' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(txs()).toHaveLength(1);
+  });
+  it('an expense can be corrected too', async () => {
+    const old = await saveOld({ kind: 'expense', category: 'Food', amount_ngn: 1500, method: 'cash' });
+    expect(await replaceFromApp(actor(), rid(), String(old.id), { kind: 'expense', category: 'Fuel/Diesel', amount_ngn: 15_000, method: 'cash' })).toMatchObject({ ok: true });
+    expect(txs().find((t) => t.status === 'confirmed')).toMatchObject({ tx_type: 'expense', total_amount_ngn: 15_000 });
+  });
+  it('refuses: a staff member, a room-bill entry, a customer payment, an entry saved with others, an old entry, another shop\'s entry, one already replaced', async () => {
+    const old = await saveOld(); const id = String(old.id);
+    expect(await replaceFromApp(actor({ staff: true }), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_allowed' });
+    old.tab_id = 't1'; expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' }); old.tab_id = null;
+    old.tx_type = 'debt_repayment'; expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' }); old.tx_type = 'sale';
+    txs().push({ ...old, id: 'other-line' }); expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable', message: expect.stringContaining('together') }); txs().pop();
+    old.confirmed_at = new Date(Date.now() - 91 * 86_400_000).toISOString(); expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' }); old.confirmed_at = new Date().toISOString();
+    old.business_id = 'other'; expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' }); old.business_id = 'b1';
+    old.status = 'undone'; expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' });
+    expect(voidCalls).toHaveLength(0);
+  });
+  it('the same tap twice (same request) corrects once', async () => {
+    const old = await saveOld(); const id = rid(); const e = { ...SALE, amount_ngn: 45_000 };
+    await replaceFromApp(actor(), id, String(old.id), e);
+    expect(await replaceFromApp(actor(), id, String(old.id), e)).toMatchObject({ ok: false });   // the old entry is already gone: nothing more is saved
+    expect(txs().filter((t) => t.status === 'confirmed')).toHaveLength(1);
+  });
+  it('through the server\'s door: the request names the entry to replace', async () => {
+    mem.tables.business_users = [{ id: 'u1-abcdefgh', business_id: 'business-one', phone_number: '2348031234567', full_name: 'Joy', role: 'owner', is_active: true, businesses: { id: 'business-one', name: 'Mama Tunde', owner_phone: '2348031234567', subscription_tier: 'growth_15k', tx_logged_this_month: 0 } }];
+    const first = await internalRecord(KEY, KEY, { business_id: 'business-one', user_id: 'u1-abcdefgh', request_id: 'door-edit-aaaa1', entry: SALE });
+    expect(first.status).toBe(200);
+    const oldId = '12345678-1234-4234-8234-123456789abc'; txs()[0]!.id = oldId;
+    const r = await internalRecord(KEY, KEY, { business_id: 'business-one', user_id: 'u1-abcdefgh', request_id: 'door-edit-aaaa2', replace_transaction_id: oldId, entry: { ...SALE, amount_ngn: 45_000 } });
+    expect(r.status).toBe(200); expect(r.body).toMatchObject({ ok: true, message: 'Corrected ✅' });
+    expect((await internalRecord(KEY, KEY, { business_id: 'business-one', user_id: 'u1-abcdefgh', request_id: 'door-edit-aaaa3', replace_transaction_id: 'not-a-uuid', entry: SALE })).status).toBe(400);
+  });
 });

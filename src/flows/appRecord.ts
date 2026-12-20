@@ -15,6 +15,7 @@ import { ngn, watDateKey } from '../lib/money.js';
 import { duplicateWarning } from './duplicateWarning.js';
 import { winInquiriesFor } from './inquiry.js';
 import { afterConfirm } from './ledger.js';
+import { VOID_DAYS } from './voidEntry.js';
 
 export const EXPENSE_CATEGORIES = ['Fuel/Diesel', 'Logistics/Dispatch', 'Rent/Utilities', 'Salaries', 'Data/Airtime', 'Packaging', 'Marketing', 'Food', 'Bank/POS charges', 'Repairs', 'Taxes/Levies', 'Other'] as const;
 const MAX_NGN = 500_000_000;
@@ -32,7 +33,9 @@ export const AppEntrySchema = z.discriminatedUnion('kind', [
 ]);
 export type AppEntry = z.infer<typeof AppEntrySchema>;
 
+/** An edit names the saved entry it replaces. */
 export const AppRecordRequestSchema = z.object({
+  replace_transaction_id: z.string().regex(/^[0-9a-f-]{36}$/i).optional(),
   business_id: z.string().min(8).max(64), user_id: z.string().min(8).max(64),
   request_id: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/),
   /** The owner has seen the repeat warning and wants to save it anyway. */
@@ -42,8 +45,8 @@ export const AppRecordRequestSchema = z.object({
 
 export interface SavedLine { id?: string; type?: string; description: string; total_ngn: number; paid_ngn: number; owed_ngn: number; section?: string | null }
 export type AppRecordResult =
-  | { ok: true; already?: boolean; saved: SavedLine[]; notes: string[]; message: string }
-  | { ok: false; code: 'invalid' | 'quota' | 'repeat' | 'no_customer' | 'owes_less' | 'need_name' | 'not_allowed' | 'failed'; message: string; repeat?: string };
+  | { ok: true; already?: boolean; saved: SavedLine[]; notes: string[]; message: string; batchId?: string }
+  | { ok: false; code: 'invalid' | 'quota' | 'repeat' | 'no_customer' | 'owes_less' | 'need_name' | 'not_allowed' | 'not_editable' | 'failed'; message: string; repeat?: string };
 
 const fail = (code: Extract<AppRecordResult, { ok: false }>['code'], message: string, extra: { repeat?: string } = {}): AppRecordResult => ({ ok: false, code, message, ...extra });
 const nameKey = (n: string) => n.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -83,7 +86,8 @@ export function draftsFor(entry: AppEntry, customer: { name: string } | null): {
   }] };
 }
 
-export async function recordFromApp(actor: Actor, requestId: string, entry: AppEntry, opts: { allowRepeat?: boolean } = {}): Promise<AppRecordResult> {
+/** `replacing`: this entry corrects one that is already saved (see replaceFromApp): it does not use up another of the month's entries, and it does not look for inquiries it won. */
+export async function recordFromApp(actor: Actor, requestId: string, entry: AppEntry, opts: { allowRepeat?: boolean; replacing?: boolean } = {}): Promise<AppRecordResult> {
   // The same permissions as WhatsApp: a staff member may record sales and customer payments, and expenses only while the owner has switched that on. Never another day.
   const needs = txCapability(entry.kind === 'sale' ? 'sale' : entry.kind === 'expense' ? 'expense' : 'debt_repayment');
   if (!can(actor, needs)) return fail('not_allowed', entry.kind === 'expense' ? 'Only the owner can record expenses. Ask the owner.' : 'You can not record that from the app.');
@@ -106,7 +110,7 @@ export async function recordFromApp(actor: Actor, requestId: string, entry: AppE
 
   // The monthly allowance applies the same way to an entry made here (checked before anything is written).
   const cap = PLANS[actor.business.subscription_tier].tx_logged_this_month;
-  if (cap >= 0 && actor.business.tx_logged_this_month >= cap) return fail('quota', `You have used all ${cap} entries for this month on the free plan. Open Plans to get unlimited entries.`);
+  if (!opts.replacing && cap >= 0 && actor.business.tx_logged_this_month >= cap) return fail('quota', `You have used all ${cap} entries for this month on the free plan. Open Plans to get unlimited entries.`);
 
   // One tap twice, or a retry after a bad connection, must save ONCE.
   if (!(await claimOutbound(actor.business.id, 'app_record', requestId))) return { ok: true, already: true, saved: [], notes: [], message: 'Already saved ✅' };
@@ -117,23 +121,23 @@ export async function recordFromApp(actor: Actor, requestId: string, entry: AppE
       const repeat = await duplicateWarning(actor.business.id, built.drafts, batchId);
       if (repeat) { await undoBatch(batchId); await releaseOutbound(actor.business.id, 'app_record', requestId); return fail('repeat', 'This looks like an entry you already saved.', { repeat }); }
     }
-    if (!(await consumeQuota(actor.business, 'tx_logged_this_month', 1))) {
+    if (!opts.replacing && !(await consumeQuota(actor.business, 'tx_logged_this_month', 1))) {
       await undoBatch(batchId); await releaseOutbound(actor.business.id, 'app_record', requestId);
       return fail('quota', `You have used all ${cap} entries for this month on the free plan. Open Plans to get unlimited entries.`);
     }
-    charged = true;
+    charged = !opts.replacing;
     const applied = await confirmBatch(batchId);
-    if (applied === 0) { await refundQuota(actor.business.id, 'tx_logged_this_month', 1); return { ok: true, already: true, saved: [], notes: [], message: 'Already saved ✅' }; }
+    if (applied === 0) { if (!opts.replacing) await refundQuota(actor.business.id, 'tx_logged_this_month', 1); return { ok: true, already: true, saved: [], notes: [], message: 'Already saved ✅' }; }
     const rows = await getBatchRows(batchId);
     const notes: string[] = [];
-    if (entry.kind === 'sale' && customer === null && !actor.isStaff) {       // price inquiries are the owner's own notebook
+    if (entry.kind === 'sale' && customer === null && !actor.isStaff && !opts.replacing) {       // price inquiries are the owner's own notebook
       const buyers = new Map<string, number>();
       for (const t of rows) if (t.tx_type === 'sale' && t.customers?.name) buyers.set(t.customers.name, (buyers.get(t.customers.name) ?? 0) + Number(t.total_amount_ngn));
       if (buyers.size) { const won = await winInquiriesFor(actor.business.id, [...buyers].map(([n, amount]) => ({ name: n, amount }))).catch(() => []); if (won.length) notes.push(`${won.join(', ')} asked about this earlier, and it is now a sale.`); }
     }
     void afterConfirm(actor, rows).catch(() => undefined);       // the accountant's Google Sheet, like any entry
     const saved = rows.map((t) => ({ id: t.id, type: t.tx_type, description: t.description, total_ngn: Number(t.total_amount_ngn), paid_ngn: Number(t.amount_paid_ngn), owed_ngn: Number(t.total_amount_ngn) - Number(t.amount_paid_ngn) }));
-    return { ok: true, saved, notes, message: saved.length === 1 ? 'Saved ✅' : `Saved ${saved.length} entries ✅` };
+    return { ok: true, saved, notes, message: saved.length === 1 ? 'Saved ✅' : `Saved ${saved.length} entries ✅`, batchId };
   } catch (err) {
     console.error('[appRecord]', err);
     if (charged) await refundQuota(actor.business.id, 'tx_logged_this_month', 1).catch(() => undefined);
@@ -141,6 +145,35 @@ export async function recordFromApp(actor: Actor, requestId: string, entry: AppE
     await releaseOutbound(actor.business.id, 'app_record', requestId).catch(() => undefined);
     return fail('failed', 'We could not save that. Nothing was recorded. Please try again.');
   }
+}
+
+/**
+ * CORRECT A SAVED ENTRY. The corrected version is saved first (through the very same steps as any entry), and only then is the old one taken out of the books
+ * (void_batch, the same step as REMOVE ENTRY, which puts back the stock and what the customer owed). If taking the old one out fails, the new one is taken back
+ * out, so the books are never left with both and never with neither. Owner only. A sale or an expense that was saved on its own, within 90 days; an entry saved
+ * together with others, a room bill and a customer payment are removed and re-entered instead.
+ */
+export async function replaceFromApp(actor: Actor, requestId: string, transactionId: string, entry: AppEntry): Promise<AppRecordResult> {
+  if (!can(actor, 'void_entries')) return fail('not_allowed', 'Only the owner can correct a saved entry.');
+  const { data: old } = await db.from('transactions').select('id, batch_id, tx_type, status, tab_id, confirmed_at, created_at').eq('id', transactionId).eq('business_id', actor.business.id).maybeSingle();
+  if (!old) return fail('not_editable', 'I can not find that entry.');
+  if (old.status !== 'confirmed') return fail('not_editable', 'That entry is already removed or replaced.');
+  if (old.tab_id) return fail('not_editable', 'That came from a room bill. Remove it and enter the right one.');
+  if (old.tx_type !== 'sale' && old.tx_type !== 'expense') return fail('not_editable', 'Only a sale or an expense can be corrected here. Remove it and enter the right one.');
+  if ((old.tx_type === 'sale') !== (entry.kind === 'sale') || (old.tx_type === 'expense') !== (entry.kind === 'expense')) return fail('invalid', 'A sale stays a sale and an expense stays an expense. To change that, remove it and enter the right one.');
+  if (Date.now() - Date.parse(String(old.confirmed_at ?? old.created_at)) > VOID_DAYS * 86_400_000) return fail('not_editable', `It is older than ${VOID_DAYS} days, so it can not be corrected here.`);
+  const together = (await getBatchRows(String(old.batch_id))).filter((t) => t.status === 'confirmed');
+  if (together.length !== 1) return fail('not_editable', `That entry was saved together with ${together.length - 1} other${together.length === 2 ? '' : 's'}. Remove it and enter the right ones.`);
+
+  const made = await recordFromApp(actor, requestId, entry, { allowRepeat: true, replacing: true });
+  if (!made.ok || made.already || !made.batchId) return made;
+  const { data: n, error } = await db.rpc('void_batch', { p_business_id: actor.business.id, p_batch_id: String(old.batch_id), p_user_id: actor.user.id, p_reason: 'corrected by the owner in the app', p_max_age_days: VOID_DAYS });
+  if (error || !Number(n ?? 0)) {
+    await undoBatch(made.batchId).catch((e) => console.error('[appRecord] could not take back the corrected entry', e));
+    await releaseOutbound(actor.business.id, 'app_record', requestId).catch(() => undefined);
+    return fail('not_editable', error ? 'We could not replace it just now. Nothing was changed. Please try again.' : 'That entry was already removed or replaced by someone else. Nothing was changed.');
+  }
+  return { ...made, message: 'Corrected ✅', notes: [...made.notes, ...(actor.business.google_sheet_id ? ['Your Google Sheet keeps the old row. Delete that row there.'] : [])] };
 }
 
 /** The server's door for the website, as a plain function (so it can be tested without a server): key check, shape check, owner check, then the entry. */
@@ -152,6 +185,8 @@ export async function internalRecord(keyHeader: unknown, wantKey: string | undef
   if (!parsed.success) return { status: 400, body: { ok: false, code: 'invalid', message: 'Please check the entry and try again.' } };
   const actor = await resolveAppActor(parsed.data.business_id, parsed.data.user_id);
   if (!actor) return { status: 403, body: { ok: false, code: 'not_allowed', message: 'You can not record from the app.' } };
-  const result = await recordFromApp(actor, parsed.data.request_id, parsed.data.entry, { allowRepeat: parsed.data.allow_repeat });
+  const result = parsed.data.replace_transaction_id
+    ? await replaceFromApp(actor, parsed.data.request_id, parsed.data.replace_transaction_id, parsed.data.entry)
+    : await recordFromApp(actor, parsed.data.request_id, parsed.data.entry, { allowRepeat: parsed.data.allow_repeat });
   return { status: result.ok ? 200 : result.code === 'failed' ? 500 : 409, body: result };
 }

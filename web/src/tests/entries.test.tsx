@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => { process.env.JWT_SECRET = 'x'.repeat(40); process.env.SUPABASE_URL = 'http://x.co'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'; process.env.WHATSAPP_DISPLAY_NUMBER = '2348000000000'; });
 vi.mock('server-only', () => ({}));
-const st = vi.hoisted(() => ({ session: null as null | Record<string, unknown>, customers: [] as Record<string, unknown>[] }));
+const st = vi.hoisted(() => ({ session: null as null | Record<string, unknown>, customers: [] as Record<string, unknown>[], tx: null as null | Record<string, unknown> }));
 vi.mock('@/lib/auth', () => ({ getSession: async () => st.session, getAnySession: async () => st.session, requireSession: async () => st.session, READ_ONLY_MESSAGE: 'ro' }));
-vi.mock('@/lib/supabase', () => ({ db: { from: () => { const c: any = { select: () => c, eq: () => c, order: () => c, limit: () => Promise.resolve({ data: st.customers }) }; return c; } } }));
+vi.mock('@/lib/supabase', () => ({ db: { from: () => { const c: any = { select: () => c, eq: () => c, order: () => c, limit: () => Promise.resolve({ data: st.customers }), maybeSingle: () => Promise.resolve({ data: st.tx }) }; return c; } } }));
 vi.mock('@/lib/whatsapp', () => ({ botNumber: () => '2348000000000' }));
 
 import { NextRequest } from 'next/server';
@@ -91,7 +91,7 @@ describe('the form\'s own rules', () => {
 });
 
 describe('the New entry page', () => {
-  const page = async () => { const { default: NewEntry } = await import('@/app/(app)/entry/page'); return renderToStaticMarkup(await NewEntry()); };
+  const page = async (edit?: string) => { const { default: NewEntry } = await import('@/app/(app)/entry/page'); return renderToStaticMarkup(await NewEntry({ searchParams: Promise.resolve(edit ? { edit } : {}) })); };
   it('offers the three kinds, says WhatsApp still works, and lists customers who owe', async () => {
     st.customers = [{ name: 'Femi Ade', outstanding_debt_ngn: '30000' }, { name: 'Kalu', outstanding_debt_ngn: '0' }];
     const h = await page(); expect(h).toContain('New entry'); for (const t of ['Sale', 'Expense', 'Customer paid']) expect(h).toContain(t);
@@ -139,5 +139,36 @@ describe('the receipt button', () => {
   it('starts as one plain "Receipt" button: the print and WhatsApp choices appear once the receipt is made', () => {
     const h = renderToStaticMarkup(<ReceiptActions id="11111111-1111-1111-1111-111111111111" bot="2348000000000" />);
     expect(h).toContain('Receipt'); expect(h).not.toContain('Open / print receipt'); expect(h).not.toContain('Send to my WhatsApp');
+  });
+});
+
+
+describe('correcting a saved entry', () => {
+  const page = async (edit?: string) => { const { default: NewEntry } = await import('@/app/(app)/entry/page'); return renderToStaticMarkup(await NewEntry({ searchParams: Promise.resolve(edit ? { edit } : {}) })); };
+  const ID = '11111111-1111-4111-8111-111111111111';
+  const sale = { id: ID, tx_type: 'sale', description: '2 × Lace', category: 'Sales', quantity: 2, total_amount_ngn: 50000, amount_paid_ngn: 30000, payment_method: 'transfer', transaction_date: '2026-12-10T10:00:00Z', status: 'confirmed', tab_id: null, customers: { name: 'Femi Ade' } };
+  it('editStart: a part-paid sale starts with what was saved; an expense likewise; a customer payment can not be corrected', async () => {
+    const { editStart } = await import('@/lib/entryRules');
+    expect(editStart(sale as never)).toMatchObject({ kind: 'sale', item: 'Lace', qty: '2', amount: '50000', paid: 'part', paidAmt: '30000', method: 'transfer', customer: 'Femi Ade', date: '2026-12-10' });
+    expect(editStart({ ...sale, tx_type: 'expense', description: 'Fuel for generator', category: 'Fuel/Diesel', customers: null } as never)).toMatchObject({ kind: 'expense', category: 'Fuel/Diesel', note: 'Fuel for generator' });
+    expect(editStart({ ...sale, amount_paid_ngn: 50000 } as never)!.paid).toBe('full'); expect(editStart({ ...sale, amount_paid_ngn: 0 } as never)!.paid).toBe('none');
+    expect(editStart({ ...sale, tx_type: 'debt_repayment' } as never)).toBeNull();
+  });
+  it('a date just after midnight Lagos time starts on the Lagos day, not the day before', async () => {
+    const { editStart } = await import('@/lib/entryRules');
+    expect(editStart({ ...sale, transaction_date: '2026-12-10T23:30:00Z' } as never)!.date).toBe('2026-12-11');
+  });
+  it('the page for ?edit= starts with the saved values and a "correcting" note, only the matching kind, and the Save button says correction', async () => {
+    st.session = session(); st.tx = sale; const h = await page(ID);
+    expect(h).toContain('Correcting a saved entry'); expect(h).toContain('Save correction'); expect(h).toContain('value="Lace"'); expect(h).toContain('value="Femi Ade"'); expect(h).not.toContain('>Expense<'); expect(h).toContain('Correct an entry');
+  });
+  it('an entry that can not be corrected (missing, a room bill, removed, a bad id) gets a plain message and no form', async () => {
+    st.session = session();
+    for (const [tx, id] of [[null, ID], [{ ...sale, tab_id: 't1' }, ID], [{ ...sale, status: 'undone' }, ID], [sale, 'not-an-id']] as const) { st.tx = tx as never; const h = await page(id); expect(h).toContain('can not be corrected here'); expect(h).not.toContain('Save correction'); }
+  });
+  it('sends the entry to replace to the WhatsApp side only when it is a real id', async () => {
+    st.session = session(); st.tx = null;
+    await POST(req({ request_id: 'req-12345678', entry: SALE, replace_transaction_id: ID })); expect(calls.at(-1)!.body.replace_transaction_id).toBe(ID);
+    await POST(req({ request_id: 'req-12345679', entry: SALE, replace_transaction_id: 'x; drop table' })); expect(calls.at(-1)!.body.replace_transaction_id).toBeUndefined();
   });
 });
