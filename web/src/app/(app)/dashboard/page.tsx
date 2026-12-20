@@ -54,6 +54,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   return (
     <main className="space-y-4 p-3">
+      {b.tabs_enabled === true && <Link href="/rooms" className="flex items-center justify-between rounded-2xl border border-royal bg-white p-4 font-bold text-royal"><span>🛏️ Room bills</span><span>Open →</span></Link>}
       {steps.length > 0 && stepsDone < steps.length && (
         <section className="rounded-3xl border border-royal/20 bg-blue-50 p-4" aria-label="Getting started">
           <h2 className="font-semibold text-royal">Getting started: {stepsDone} of {steps.length} done</h2>

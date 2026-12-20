@@ -266,19 +266,26 @@ function windowOf(p: SectionPeriod, now = new Date()): { from: Date; to: Date; l
   return { from: first, to: new Date(start.getTime() + DAY), label: 'this month' };
 }
 
-/** Money by section for a period, from the confirmed entries made at checkout. Owner only: it is the business's own sales. */
-export async function sectionsReply(actor: Actor, period: SectionPeriod = 'today'): Promise<Reply> {
-  if (!can(actor, 'view_section_split')) return ownerOnlyReply(actor, 'view_section_split');
+/** Money by section for a period, from the confirmed entries made at checkout (the numbers behind SECTIONS). The caller must already have checked `view_section_split`. */
+export async function sectionTotals(businessId: string, period: SectionPeriod): Promise<{ label: string; rows: { s: Section; sold: number; got: number }[] } | null> {
   const w = windowOf(period);
-  const { data, error } = await db.from('transactions').select('section, total_amount_ngn, amount_paid_ngn').eq('business_id', actor.business.id).eq('status', 'confirmed').eq('tx_type', 'sale')
+  const { data, error } = await db.from('transactions').select('section, total_amount_ngn, amount_paid_ngn').eq('business_id', businessId).eq('status', 'confirmed').eq('tx_type', 'sale')
     .gte('transaction_date', w.from.toISOString()).lt('transaction_date', w.to.toISOString()).not('section', 'is', null).limit(5000);
-  if (error) return reply(actor.phone).text(NOT_READY);
+  if (error) return null;
   const by = new Map<string, { sold: number; got: number }>();
   for (const r of (data ?? []) as { section: string; total_amount_ngn: string | number; amount_paid_ngn: string | number }[]) {
     const x = by.get(r.section) ?? { sold: 0, got: 0 };
     x.sold += Number(r.total_amount_ngn); x.got += Number(r.amount_paid_ngn); by.set(r.section, x);
   }
-  const rows = (['Rooms', 'Food', 'Bar', 'Other'] as const).filter((s) => by.has(s)).map((s) => ({ s, ...by.get(s)! }));
+  return { label: w.label, rows: (['Rooms', 'Food', 'Bar', 'Other'] as const).filter((s) => by.has(s)).map((s) => ({ s, ...by.get(s)! })) };
+}
+
+/** Money by section for a period. Owner only: it is the business's own sales. */
+export async function sectionsReply(actor: Actor, period: SectionPeriod = 'today'): Promise<Reply> {
+  if (!can(actor, 'view_section_split')) return ownerOnlyReply(actor, 'view_section_split');
+  const t = await sectionTotals(actor.business.id, period);
+  if (!t) return reply(actor.phone).text(NOT_READY);
+  const w = { label: t.label }, rows = t.rows;
   if (!rows.length) return reply(actor.phone).text(`No checked-out tabs ${w.label}.`, 'Sections fill in when a guest is checked out: _ROOM 4 CHECKOUT_');
   const sold = rows.reduce((a, r) => a + r.sold, 0), got = rows.reduce((a, r) => a + r.got, 0);
   return reply(actor.phone).text(`📊 *Money by section, ${w.label}*`, ...rows.map((r) => `• ${r.s}: sold ${money(r.sold)} · received ${money(r.got)}`), `*Total: sold ${money(sold)} · received ${money(got)}*`, '', 'Day, week or month: _SECTIONS WEEK_ · _SECTIONS MONTH_');

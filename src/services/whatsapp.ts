@@ -165,6 +165,8 @@ export class Reply {
   footer(t: string): this { this.footerText = clip(t, 60); return this; }
   quoting(messageId: string): this { this.replyTo = messageId; return this; }
   get isEmpty(): boolean { return this.lines.length === 0 && !this.media; }
+  /** The words of this message with WhatsApp's bold and italic marks removed, for showing the same answer on a web page. */
+  plainText(): string { return tidy(this.lines).replace(/[*_]/g, ''); }
 
   toPayload(): Record<string, unknown> {
     const body = tidy(this.lines);
