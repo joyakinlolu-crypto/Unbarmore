@@ -18,7 +18,7 @@ vi.mock('../db/supabase.js', async (orig) => {
   };
 });
 vi.mock('../services/pdfGenerator.js', async (orig) => ({ ...(await orig<typeof import('../services/pdfGenerator.js')>()), quotePdf: vi.fn(async (a: Record<string, any>) => { spy.pdfs.push(a); return Buffer.from('%PDF'); }) }));
-vi.mock('../flows/branding.js', async (orig) => ({ ...(await orig<typeof import('../flows/branding.js')>()), loadLogo: vi.fn(async () => null) }));
+vi.mock('../flows/branding.js', async (orig) => ({ ...(await orig<typeof import('../flows/branding.js')>()), loadLogo: vi.fn(async (b: { logo_url?: string | null }) => (b.logo_url && b.logo_url !== 'none' ? Buffer.from('LOGO-BYTES') : null)) }));
 vi.mock('../flows/ledger.js', () => ({
   confirmAndRespond: vi.fn(async (_a: unknown, id: string) => { spy.confirmed.push(id); return (await import('../services/whatsapp.js')).reply('2348031234567').text('✅ Saved'); }),
   quotaReply: vi.fn(() => (globalThis as any).__reply('2348031234567').text('QUOTA')),
@@ -31,9 +31,9 @@ import { AppInvoiceRequestSchema, internalInvoices, invoicesForApp, type AppInvo
 (globalThis as any).__reply = reply;
 
 const KEY = 'k'.repeat(24);
-const actor = (o: { staff?: boolean; tier?: string } = {}) => ({
+const actor = (o: { staff?: boolean; tier?: string; logo?: string | null } = {}) => ({
   phone: '2348031234567', isStaff: !!o.staff, user: { id: 'u1', role: o.staff ? 'staff' : 'owner' },
-  business: { id: 'b1', name: 'Mama Tunde Fabrics', rc_number: null, owner_phone: '2348031234567', subscription_tier: o.tier ?? 'starter_5k', tx_logged_this_month: 0, logo_url: null, referral_code: 'UNBAR-T', pay_details: null, address: null },
+  business: { id: 'b1', name: 'Mama Tunde Fabrics', rc_number: null, owner_phone: '2348031234567', subscription_tier: o.tier ?? 'starter_5k', tx_logged_this_month: 0, logo_url: o.logo ?? null, referral_code: 'UNBAR-T', pay_details: null, address: null },
 }) as never;
 const B = { business_id: 'business-one', user_id: 'u1-abcdefgh' };
 let n = 0; const rid = () => `req-${++n}-abcdefgh`;
@@ -69,6 +69,21 @@ describe('making an invoice', () => {
     expect(ok({ ...NEW, request_id: 'req-12345678' })).toBe(true);
     for (const bad of [{ ...NEW, lines: [] }, { ...NEW, lines: [{ item: '', qty: 1, unit: 5 }] }, { ...NEW, lines: [{ item: 'x', qty: 0, unit: 5 }] }, { ...NEW, lines: [{ item: 'x', qty: 1, unit: 5.5 }] }, { ...NEW, lines: Array.from({ length: 16 }, () => ({ item: 'x', qty: 1, unit: 5 })) }, { ...NEW, request_id: 'bad id' }]) expect(ok({ request_id: 'req-12345678', ...bad })).toBe(false);
     expect(ok({ action: 'paid', id: 'not-a-uuid', method: 'cash' })).toBe(false); expect(ok({ action: 'paid', id: '11111111-1111-4111-8111-111111111111', method: 'bitcoin' })).toBe(false);
+  });
+});
+
+describe('the business logo on the invoice', () => {
+  it('a business with a logo: the invoice PDF is given it; with none, or "use my name", the PDF is given no logo', async () => {
+    await invoicesForApp(actor({ logo: 'b1/logo.png' }), req({ ...NEW, request_id: rid() }));
+    expect(Buffer.isBuffer(spy.pdfs[0]!.logo)).toBe(true); expect(String(spy.pdfs[0]!.logo)).toBe('LOGO-BYTES');
+    await invoicesForApp(actor(), req({ ...NEW, request_id: rid() })); expect(spy.pdfs[1]!.logo).toBeNull();
+    await invoicesForApp(actor({ logo: 'none' }), req({ ...NEW, request_id: rid() })); expect(spy.pdfs[2]!.logo).toBeNull();
+  });
+  it('opening the PDF again later, or giving the invoice more time, also carries the logo', async () => {
+    await invoicesForApp(actor({ logo: 'b1/logo.png' }), req({ ...NEW, request_id: rid() })); quotes()[0]!.id = '11111111-1111-4111-8111-111111111111';
+    await invoicesForApp(actor({ logo: 'b1/logo.png' }), req({ action: 'pdf', id: '11111111-1111-4111-8111-111111111111', deliver: 'app' }));
+    await invoicesForApp(actor({ logo: 'b1/logo.png' }), req({ action: 'extend', id: '11111111-1111-4111-8111-111111111111', days: 7 }));
+    expect(spy.pdfs).toHaveLength(3); expect(spy.pdfs.every((p) => Buffer.isBuffer(p.logo))).toBe(true);
   });
 });
 

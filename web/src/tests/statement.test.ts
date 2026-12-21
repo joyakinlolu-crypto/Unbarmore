@@ -51,6 +51,21 @@ describe('statement lines', () => {
 
 const base: MonthlyStatement = { businessName: 'Acenook', rcNumber: null, monthLabel: 'December 2026', revenue: 100000, expenses: 6000, restock: 0, netProfit: 40000, cashIn: 100000, debtCollected: 0, cogs: 50000, unpriced: 0, categories: [], topProducts: [], debtors: [], periodLabel: '01 Dec 2026 to 21 Dec 2026', issuedOn: '21 Dec 2026' };
 const pages = (b: Buffer) => (b.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length;
+// a real 2×2 PNG (so pdfkit can embed it)
+const LOGO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+describe('the logo on the statement', () => {
+  const images = (b: Buffer) => (b.toString('latin1').match(/\/Subtype \/Image/g) ?? []).length;
+  it('a business that has a logo gets it on the statement; one that has not gets none (just its name)', async () => {
+    expect(images(await monthlyStatementPdf({ ...base, entries: [], logo: LOGO }))).toBeGreaterThan(0);
+    expect(images(await monthlyStatementPdf({ ...base, entries: [] }))).toBe(0);
+    expect(images(await monthlyStatementPdf({ ...base, entries: [], logo: null }))).toBe(0);
+  });
+  it('a file that is not an image never stops the statement: it is made with the name only', async () => {
+    const b = await monthlyStatementPdf({ ...base, entries: [tx({ day: '03' })], logo: Buffer.from('not an image at all') });
+    expect(b.subarray(0, 4).toString()).toBe('%PDF'); expect(images(b)).toBe(0);
+  });
+});
+
 describe('the PDF', () => {
   it('is made for an empty month, a short month and a long month (more pages, never an error)', async () => {
     const empty = await monthlyStatementPdf({ ...base, entries: [] }); expect(empty.subarray(0, 4).toString()).toBe('%PDF'); expect(pages(empty)).toBe(1);
