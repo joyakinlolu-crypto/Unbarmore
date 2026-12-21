@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  agingInsight, cashCompareInsight, cashTotals, cashTrendInsight, compareInsight, debtAging, expenseBreakdown, paymentInsight, paymentMix, stockHealth, topCustomers, topProducts, totals, trend, trendInsight, watDay, weekdayInsight, weekdays, type Tx,
+  agingInsight, cashCompareInsight, cashSummary, cashTotals, customerInsight, productInsight, cashTrendInsight, compareInsight, debtAging, expenseBreakdown, paymentInsight, paymentMix, stockHealth, topCustomers, topProducts, totals, trend, trendInsight, watDay, weekdayInsight, weekdays, type Tx,
 } from '@/lib/analytics';
 
 const DAY = 86_400_000;
@@ -50,15 +50,15 @@ describe('analytics', () => {
   it('a late-evening sale counts on the Lagos day, not the UTC day', () => {
     expect(watDay('2026-11-23T23:30:00Z')).toBe('2026-11-24');
   });
-  it('top products and customers rank by money, not count', () => {
-    expect(topProducts(rows)).toEqual([{ label: 'Lace', value: 150000, sub: '2 sales' }, { label: 'Gele', value: 20000, sub: '1 sale' }]);
-    expect(topCustomers(rows).map((b) => [b.label, b.value])).toEqual([['Mama Tunde', 150000], ['Bisi', 20000]]);
+  it('top products and customers rank by MONEY RECEIVED, not money promised, and say what is still owed', () => {
+    expect(topProducts(rows)).toEqual([{ label: 'Lace', value: 130000, sub: '2 sales · ₦20,000 still owed' }, { label: 'Gele', value: 20000, sub: '1 sale' }]);
+    expect(topCustomers(rows).map((b) => [b.label, b.value])).toEqual([['Mama Tunde', 130000], ['Bisi', 20000], ['Femi', 12000]]);   // Femi: an old debt he paid
   });
   it('weekdays: Monday-first, and the insight names the best and slowest day', () => {
     const w = weekdays(rows);
     expect(w.map((b) => b.label)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
-    expect(w[0]!.value).toBe(70000); expect(w[5]!.value).toBe(100000);
-    expect(weekdayInsight(w)).toContain('Saturday is your strongest day (₦100,000, 59% of sales)');
+    expect(w[0]!.value).toBe(50000); expect(w[2]!.value).toBe(12000); expect(w[5]!.value).toBe(100000);     // money received: Monday 30k + 20k paid, an old debt paid on Wednesday, Saturday 100k
+    expect(weekdayInsight(w)).toContain('Saturday is your strongest day (₦100,000 received, 62% of the money)');
   });
   it('payment mix: money received by method, plus new sales still on credit', () => {
     const mix = Object.fromEntries(paymentMix(rows).map((s) => [s.label, s.value]));
@@ -97,7 +97,7 @@ describe('analytics', () => {
   });
   it('empty data never throws', () => {
     expect(totals([])).toEqual({ revenue: 0, cogs: 0, running: 0, stockBought: 0, spend: 0, profit: 0, unpriced: 0 });
-    expect(weekdayInsight(weekdays([]))).toContain('No sales');
+    expect(weekdayInsight(weekdays([]))).toContain('No money received');
     expect(paymentMix([])).toEqual([]);
   });
 });
@@ -116,9 +116,36 @@ describe('money in hand: the ₦6,000,000 land sale with ₦500,000 paid', () =>
     expect(s).toContain('₦5,500,000 of the ₦6,000,000 you sold is still owed');
     expect(s).toContain('Profit so far');
   });
-  it('the sold-based charts (best sellers) still show the full sold amount', () => {
-    expect(topProducts(land)[0]).toMatchObject({ value: 6_000_000 });
+  it('the best-of charts count only the ₦500,000 that was paid, and say ₦5,500,000 is still owed (never the ₦6,000,000 promised)', () => {
+    expect(topProducts(land)[0]).toMatchObject({ label: 'Lace', value: 500_000, sub: '1 sale · ₦5,500,000 still owed' });
+    expect(topCustomers([{ ...land[0]!, customers: { name: 'Ibrahim' } }])[0]).toMatchObject({ label: 'Ibrahim', value: 500_000, sub: '1 sale · ₦5,500,000 still owed' });
+    expect(productInsight(topProducts(land), 500_000)).toContain('₦500,000 of the ₦500,000 you received'); expect(productInsight(topProducts(land), 500_000)).not.toContain('6,000,000');
+    expect(customerInsight(topCustomers([{ ...land[0]!, customers: { name: 'Ibrahim' } }]), 500_000)).toContain('has paid you ₦500,000');
   });
+  it('a product or customer that has paid nothing yet is not called a best seller or best customer', () => {
+    const unpaid = [{ ...land[0]!, amount_paid_ngn: 0, customers: { name: 'Ibrahim' } }];
+    expect(productInsight(topProducts(unpaid), 0)).toContain('Nothing has been paid for yet'); expect(customerInsight(topCustomers(unpaid), 0)).toContain('Nobody has paid yet');
+  });
+  it('the card is a short list that adds up: received, still owed, cost of what was paid for, running costs, profit with its meaning', () => {
+    const t = [{ ...land[0]!, amount_paid_ngn: 500_000 }, tx({ day: '2026-11-23', tx_type: 'expense', category: 'Fuel/Diesel', total_amount_ngn: 6000, amount_paid_ngn: 6000, products: null })];
+    const rowsOf = cashSummary(cashTotals(t), trend(t, new Date('2026-11-22T23:00:00Z'), 1), true);
+    expect(rowsOf.map((r) => r.label)).toEqual(['Money received', 'Still owed to you', 'Cost of the goods you were paid for', 'Running costs', 'Profit so far', 'Best day']);
+    const v = Object.fromEntries(rowsOf.map((r) => [r.label, r.value]));
+    expect(v['Money received']).toBe('₦500,000'); expect(v['Still owed to you']).toBe('₦5,500,000'); expect(v['Cost of the goods you were paid for']).toBe('₦333,333'); expect(v['Running costs']).toBe('₦6,000'); expect(v['Profit so far']).toBe('₦160,667');
+    expect(500_000 - 333_333 - 6_000).toBe(160_667);
+    expect(rowsOf.find((r) => r.label === 'Still owed to you')!.note).toContain('not counted until it is paid');
+  });
+  it('some sales without a cost price: the profit says "up to" and the note says how low it could be and why', () => {
+    const t = [tx({ day: '2026-11-23', total_amount_ngn: 1_000_000, amount_paid_ngn: 1_000_000, quantity: 1, unit_cost_ngn: 600_000 }), tx({ day: '2026-11-23', total_amount_ngn: 20_000, amount_paid_ngn: 20_000, unit_cost_ngn: null as never })];
+    const profit = cashSummary(cashTotals(t), trend(t, new Date('2026-11-22T23:00:00Z'), 1), true).find((r) => r.label === 'Profit')!;
+    expect(profit.value).toMatch(/^up to ₦/); expect(profit.note).toContain('Could be as low as'); expect(profit.note).toContain('no cost price yet');
+  });
+  it('costs missing for most sales: no profit figure, and the reminder to add costs', () => {
+    const t = [tx({ day: '2026-11-23', total_amount_ngn: 100_000, amount_paid_ngn: 100_000, unit_cost_ngn: null as never })];
+    const profit = cashSummary(cashTotals(t), trend(t, new Date('2026-11-22T23:00:00Z'), 1), true).find((r) => r.label === 'Profit')!;
+    expect(profit.value).toBe('Not yet'); expect(profit.note).toContain('cost price');
+  });
+  it('an empty period has no summary rows', () => { expect(cashSummary(cashTotals([]), [], true)).toEqual([]); });
   it('comparison speaks of money received', () => {
     expect(cashCompareInsight(cashTotals(land), cashTotals([tx({ day: '2026-11-10', total_amount_ngn: 250_000, amount_paid_ngn: 250_000 })]))).toContain('up 100%');
   });

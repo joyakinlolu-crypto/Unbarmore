@@ -359,7 +359,7 @@ export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
       }
     }
     if (s.topProducts.length) {
-      section('Best sellers');
+      section('Best sellers (money received)');
       for (const p of s.topProducts) line(`${p.name} × ${p.qty}`, ngn(p.revenue));
     }
     if (s.debtors.length) {

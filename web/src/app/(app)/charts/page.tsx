@@ -2,9 +2,10 @@ import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 import { Columns, Compare, HBars, Stack, TrendLine } from '@/components/charts';
 import {
-  agingInsight, cashCompareInsight, cashProfitStatus, cashTotals, cashTrendInsight, customerInsight, debtAging, expenseBreakdown, expenseInsight, paymentInsight, paymentMix, productInsight, stockHealth,
+  agingInsight, cashCompareInsight, cashSummary, cashProfitStatus, cashTotals, customerInsight, debtAging, expenseBreakdown, expenseInsight, paymentInsight, paymentMix, productInsight, stockHealth,
   topCustomers, topProducts, totals, trend, weekdayInsight, weekdays, type DebtorRow, type ProductRow, type Tx,
 } from '@/lib/analytics';
+import CostReminder from '@/components/CostReminder';
 import { requireSession } from '@/lib/auth';
 import { ngn, watDayStart } from '@/lib/format';
 import { db } from '@/lib/supabase';
@@ -44,6 +45,7 @@ export default async function Charts({ searchParams }: { searchParams: Promise<{
   const aging = debtAging((debtRes.data ?? []) as unknown as DebtorRow[]);
   const stock = stockHealth((prodRes.data ?? []) as unknown as ProductRow[]);
 
+  const summary = cashSummary(ct, points, range <= 31);
   const ask = (q: string) => `/advisor?q=${encodeURIComponent(q)}`;
   const Card = ({ title, insight, ask: q, children }: { title: string; insight: string; ask: string; children: React.ReactNode }) => (
     <section className="rounded-3xl border border-slate-100 p-4 shadow-sm">
@@ -61,13 +63,28 @@ export default async function Charts({ searchParams }: { searchParams: Promise<{
       </div>
       <p className="text-center text-xs text-slate-400">Every chart is built from what you told me on WhatsApp. Nothing to type here.</p>
 
-      <Card title="Money received and profit" insight={cashTrendInsight(ct, points, range <= 31)} ask={`Look at my last ${range} days of sales and profit. What is working and what should I change?`}><TrendLine points={points} showProfit={cashProfitStatus(ct) !== 'unknown'} /></Card>
+      {summary.length === 0 ? <Card title="Money received and profit" insight="Nothing recorded in this period yet." ask={`Look at my last ${range} days of sales and profit. What is working and what should I change?`}><TrendLine points={points} showProfit={false} /></Card> : (
+        <section className="rounded-3xl border border-slate-100 p-4 shadow-sm">
+          <h2 className="font-semibold">Money received and profit</h2>
+          <dl className="mt-3 divide-y divide-slate-100 text-sm">
+            {summary.map((r) => (
+              <div key={r.label} className="py-2.5">
+                <div className="flex items-baseline justify-between gap-3"><dt className={r.strong ? 'font-semibold' : 'text-slate-600'}>{r.label}</dt><dd className={`shrink-0 text-right ${r.strong ? 'text-base font-extrabold' : 'font-semibold'} ${r.tone === 'profit' ? 'text-profit' : r.tone === 'alert' ? 'text-alert' : r.tone === 'muted' ? 'text-slate-600' : ''}`}>{r.value}</dd></div>
+                {r.note && <p className="mt-0.5 text-xs text-slate-500">{r.note}</p>}
+              </div>
+            ))}
+          </dl>
+          <div className="mt-3"><TrendLine points={points} showProfit={cashProfitStatus(ct) !== 'unknown'} /></div>
+          <Link href={ask(`Look at my last ${range} days of sales and profit. What is working and what should I change?`)} className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-royal"><Sparkles size={14} /> Ask your advisor what to do about this</Link>
+        </section>
+      )}
+      {ct.unpriced > 0 && <CostReminder value={ct.unpriced} />}
       <Card title="This period vs the one before" insight={cashCompareInsight(ct, cp)} ask="Why did my sales or profit change compared with the period before? What should I do next?">
         <Compare rows={[{ label: 'Money received', cur: ct.received, prev: cp.received }, ...(cashProfitStatus(ct) === 'unknown' ? [{ label: 'Running costs', cur: ct.running, prev: cp.running }] : [{ label: 'Costs (goods paid for + running)', cur: ct.spend, prev: cp.spend }, { label: `${ct.unpriced > 0 ? 'Profit (up to)' : ct.owed > 0 ? 'Profit so far' : 'Profit'}`, cur: ct.profit, prev: cp.profit }])]} />
       </Card>
-      <Card title="Your best days (sold)" insight={weekdayInsight(days)} ask="Which days are my slowest, and what promo should I run to fill them?"><Columns rows={days} label="Sales by day of the week" /></Card>
-      <Card title="Best sellers (sold)" insight={productInsight(prods, t.revenue)} ask="Which of my products should I push harder and which should I stop stocking?"><HBars rows={prods} label="Top products by sales" /></Card>
-      <Card title="Best customers (sold)" insight={customerInsight(custs, t.revenue)} ask="How do I get my best customers to buy more and bring their friends?"><HBars rows={custs} color="#16A34A" label="Top customers by spend" /></Card>
+      <Card title="Your best days (money received)" insight={weekdayInsight(days)} ask="Which days are my slowest, and what promo should I run to fill them?"><Columns rows={days} label="Sales by day of the week" /></Card>
+      <Card title="Best sellers (money received)" insight={productInsight(prods, ct.soldPaid)} ask="Which of my products should I push harder and which should I stop stocking?"><HBars rows={prods} label="Top products by sales" /></Card>
+      <Card title="Best customers (money received)" insight={customerInsight(custs, ct.received)} ask="How do I get my best customers to buy more and bring their friends?"><HBars rows={custs} color="#16A34A" label="Top customers by spend" /></Card>
       <Card title="How you get paid" insight={paymentInsight(pay)} ask="How can I reduce credit sales and get paid faster?"><Stack slices={pay} label="Share of money received by payment method" /></Card>
       <Card title="Where your money goes (cash out)" insight={expenseInsight(exp)} ask="Where am I overspending, and where can I cut costs without hurting sales?"><HBars rows={exp} color="#E11D48" label="Spending by category" /></Card>
       <Card title="Who owes you, and for how long" insight={agingInsight(aging)} ask="Write me a plan to collect the money customers owe me, starting with the oldest."><HBars rows={aging} color="#F59E0B" label="Money owed by age" /></Card>

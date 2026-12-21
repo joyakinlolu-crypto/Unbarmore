@@ -93,18 +93,20 @@ export async function answerQuery(
     case 'top_products': {
       const list = await topProducts(b.id, from, to, 5);
       if (!list.length) return `No sales recorded ${label}.`;
-      return [`*Best sellers ${label}*`, ...list.map((p, i) => `${i + 1}. ${p.name} — ${p.qty} sold · ${ngn(p.revenue)}`)].join('\n');
+      return [`*Best sellers ${label}* (money received)`, ...list.map((p, i) => `${i + 1}. ${p.name} — ${p.qty} sold · ${ngn(p.revenue)} received`)].join('\n');
     }
     case 'top_customers': {
-      const { data } = await db.from('transactions').select('total_amount_ngn, customers(name)').eq('business_id', b.id).eq('tx_type', 'sale').eq('status', 'confirmed')
+      // MONEY RECEIVED from each customer: what they paid on their sales (never more than the sale), plus old debts they paid. Money still owed is not counted.
+      const { data } = await db.from('transactions').select('tx_type, total_amount_ngn, amount_paid_ngn, customers(name)').eq('business_id', b.id).in('tx_type', ['sale', 'debt_repayment']).eq('status', 'confirmed')
         .not('customer_id', 'is', null).gte('transaction_date', from.toISOString()).lt('transaction_date', to.toISOString()).limit(5000);
       const sums = new Map<string, number>();
-      for (const r of (data ?? []) as unknown as { total_amount_ngn: string; customers: { name: string } | null }[]) {
-        if (r.customers?.name) sums.set(r.customers.name, (sums.get(r.customers.name) ?? 0) + Number(r.total_amount_ngn));
+      for (const r of (data ?? []) as unknown as { tx_type: string; total_amount_ngn: string; amount_paid_ngn: string; customers: { name: string } | null }[]) {
+        const got = r.tx_type === 'sale' ? Math.min(Number(r.total_amount_ngn), Math.max(0, Number(r.amount_paid_ngn))) : Math.max(0, Number(r.amount_paid_ngn));
+        if (r.customers?.name && got > 0) sums.set(r.customers.name, (sums.get(r.customers.name) ?? 0) + got);
       }
       const top = [...sums].sort((x, y) => y[1] - x[1]).slice(0, 5);
-      if (!top.length) return `No sales with a customer name ${label} yet. Name the buyer when you log a sale, like "sold 2 lace 50k to Mama Tunde".`;
-      return [`*Best customers ${label}*`, ...top.map(([n, v], i) => `${i + 1}. ${n} — ${ngn(v)}`)].join('\n');
+      if (!top.length) return `No money received from a named customer ${label} yet. Name the buyer when you log a sale, like "sold 2 lace 50k to Mama Tunde".`;
+      return [`*Best customers ${label}* (money received)`, ...top.map(([n, v], i) => `${i + 1}. ${n} — ${ngn(v)} paid`)].join('\n');
     }
     case 'dead_stock': {
       if (isServiceShop(b)) return 'You sell services, so there is no stock to go dead. Ask me *who owes me*, *my profit* or *my best customers*.';

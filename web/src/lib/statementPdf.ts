@@ -80,7 +80,7 @@ export function monthlyStatementPdf(s: MonthlyStatement): Promise<Buffer> {
       doc.font('r').fontSize(8).fillColor('#64748B').text(`${NOT_A_BALANCE} Cost prices are not set up yet, so profit is not shown.`, x); doc.moveDown(0.4);
     }
     if (s.categories.length) { h('Expenses by category'); s.categories.forEach((c) => row(c.category, ngn(c.amount))); }
-    if (s.topProducts.length) { h('Best sellers'); s.topProducts.forEach((p) => row(`${p.name} × ${p.qty}`, ngn(p.revenue))); }
+    if (s.topProducts.length) { h('Best sellers (money received)'); s.topProducts.forEach((p) => row(`${p.name} × ${p.qty}`, ngn(p.revenue))); }
     if (s.debtors.length) { h('Customers owing (as of today)'); s.debtors.forEach((d) => row(d.name, ngn(d.amount))); }
 
     doc.font('r').fontSize(7).fillColor('#94A3B8')

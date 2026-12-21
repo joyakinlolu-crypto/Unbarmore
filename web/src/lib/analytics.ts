@@ -76,25 +76,36 @@ export function trend(rows: Tx[], from: Date, days: number): TrendPoint[] {
 }
 
 export interface Bar { label: string; value: number; sub?: string }
-const topN = (m: Map<string, { v: number; c: number }>, k: number): Bar[] =>
-  [...m].sort((a, b) => b[1].v - a[1].v).slice(0, k).map(([label, e]) => ({ label, value: e.v, sub: e.c > 1 ? `${e.c} sales` : '1 sale' }));
+/**
+ * The best-of lists count MONEY RECEIVED, never money promised: a ₦6,000,000 sale of which ₦500,000 was paid counts ₦500,000 (the same rule as the profit). What is still owed is
+ * said next to it, so nothing is hidden. For a customer, old debts they paid in the period count too.
+ */
+interface Acc { v: number; owed: number; c: number }
+const fmt = (e: Acc) => `${e.c > 1 ? `${e.c} sales` : '1 sale'}${e.owed > 0 ? ` · ${money(e.owed)} still owed` : ''}`;
+const topN = (m: Map<string, Acc>, k: number): Bar[] =>
+  [...m].sort((a, b) => b[1].v - a[1].v || b[1].owed - a[1].owed).slice(0, k).map(([label, e]) => ({ label, value: e.v, sub: fmt(e) }));
+const owedOf = (t: Tx) => Math.max(0, n(t.total_amount_ngn) - paidOf(t));
 
 export function topProducts(rows: Tx[], k = 6): Bar[] {
-  const m = new Map<string, { v: number; c: number }>();
-  for (const t of rows) if (t.tx_type === 'sale') { const name = t.products?.name ?? t.description.replace(/^\d+(\.\d+)?\s*[×x]\s*/i, '') ?? 'Other'; const e = m.get(name) ?? { v: 0, c: 0 }; e.v += n(t.total_amount_ngn); e.c++; m.set(name, e); }
+  const m = new Map<string, Acc>();
+  for (const t of rows) if (t.tx_type === 'sale') { const name = t.products?.name ?? t.description.replace(/^\d+(\.\d+)?\s*[×x]\s*/i, '') ?? 'Other'; const e = m.get(name) ?? { v: 0, owed: 0, c: 0 }; e.v += paidOf(t); e.owed += owedOf(t); e.c++; m.set(name, e); }
   return topN(m, k);
 }
 export function topCustomers(rows: Tx[], k = 6): Bar[] {
-  const m = new Map<string, { v: number; c: number }>();
-  for (const t of rows) if (t.tx_type === 'sale' && t.customers?.name) { const e = m.get(t.customers.name) ?? { v: 0, c: 0 }; e.v += n(t.total_amount_ngn); e.c++; m.set(t.customers.name, e); }
-  return topN(m, k);
+  const m = new Map<string, Acc>();
+  for (const t of rows) {
+    if (!t.customers?.name) continue;
+    if (t.tx_type === 'sale') { const e = m.get(t.customers.name) ?? { v: 0, owed: 0, c: 0 }; e.v += paidOf(t); e.owed += owedOf(t); e.c++; m.set(t.customers.name, e); }
+    else if (t.tx_type === 'debt_repayment') { const e = m.get(t.customers.name) ?? { v: 0, owed: 0, c: 0 }; e.v += n(t.amount_paid_ngn); m.set(t.customers.name, e); }   // money they paid on an older debt
+  }
+  return topN(new Map([...m].filter(([, e]) => e.c > 0 || e.v > 0)), k);
 }
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-/** Sales by weekday, Monday first. */
+/** Money received by weekday, Monday first (a sale counts what was paid; an old debt paid counts too). */
 export function weekdays(rows: Tx[]): Bar[] {
   const sums = new Array(7).fill(0) as number[];
-  for (const t of rows) if (t.tx_type === 'sale') sums[new Date(new Date(t.transaction_date).getTime() + WAT).getUTCDay()]! += n(t.total_amount_ngn);
+  for (const t of rows) if (t.tx_type === 'sale' || t.tx_type === 'debt_repayment') sums[new Date(new Date(t.transaction_date).getTime() + WAT).getUTCDay()]! += t.tx_type === 'sale' ? paidOf(t) : n(t.amount_paid_ngn);
   return [1, 2, 3, 4, 5, 6, 0].map((d) => ({ label: DAYS[d]!.slice(0, 3), value: sums[d]!, sub: DAYS[d]! }));
 }
 
@@ -117,12 +128,12 @@ export function paymentMix(rows: Tx[]): Slice[] {
 }
 
 export function expenseBreakdown(rows: Tx[], k = 7): Bar[] {
-  const m = new Map<string, { v: number; c: number }>();
+  const m = new Map<string, Acc>();
   for (const t of rows) {
     if (t.tx_type !== 'expense' && t.tx_type !== 'restock') continue;
-    const name = t.tx_type === 'restock' ? 'Stock bought (not a cost)' : (t.category || 'Other'); const e = m.get(name) ?? { v: 0, c: 0 }; e.v += n(t.total_amount_ngn); e.c++; m.set(name, e);
+    const name = t.tx_type === 'restock' ? 'Stock bought (not a cost)' : (t.category || 'Other'); const e = m.get(name) ?? { v: 0, owed: 0, c: 0 }; e.v += n(t.total_amount_ngn); e.c++; m.set(name, e);
   }
-  return topN(m, k);
+  return topN(m, k).map((b) => ({ ...b, sub: b.sub?.replace(/sales?$/, (w) => (w === 'sale' ? 'time' : 'times')) }));
 }
 
 /** Who owes you, by how long: the old ones are the hardest to collect. */
@@ -165,6 +176,34 @@ export function cashTrendInsight(c: CashTotals, pts: TrendPoint[], daily: boolea
   const credit = c.owed > 0 ? ` ${money(c.owed)} of the ${money(c.sold)} you sold is still owed, and is not counted until it is paid.` : '';
   return `You received ${money(c.received)}.${credit} Profit${c.owed > 0 ? ' so far' : ''}: ${profitText} (money received for sales, minus what those goods cost, minus running costs ${money(c.running)}). Best ${daily ? 'day' : 'week'}: ${best.label}.`;
 }
+/** One line of the "Money received and profit" card: a label, a figure, and (when it helps) a short plain explanation under it. */
+export interface SummaryRow { label: string; value: string; note?: string; tone?: 'profit' | 'alert' | 'muted'; strong?: boolean }
+/**
+ * The card as a short list instead of one long sentence: what came in, what is still owed (and not counted), what the goods cost, the running costs, and the profit with what
+ * it means. The figures add up: money paid for sales − cost of those goods − running costs = profit.
+ */
+export function cashSummary(c: CashTotals, pts: TrendPoint[], daily: boolean): SummaryRow[] {
+  if (c.sold === 0 && c.received === 0 && c.running === 0) return [];
+  const status = cashProfitStatus(c);
+  const k = c.sold > 0 ? c.soldPaid / c.sold : 1;
+  const rows: SummaryRow[] = [{ label: 'Money received', value: money(c.received), note: c.oldPaid > 0 ? `${money(c.oldPaid)} of it is old debts that were paid.` : undefined, strong: true }];
+  if (c.owed > 0) rows.push({ label: 'Still owed to you', value: money(c.owed), note: `from ${money(c.sold)} sold. It is not counted until it is paid.`, tone: 'alert' });
+  if (status === 'unknown') {
+    rows.push({ label: 'Running costs', value: money(c.running), tone: 'alert' });
+    rows.push({ label: 'Profit', value: 'Not yet', note: `${MISSING_COSTS_SENTENCE} ${money(c.unpriced)} of your ${money(c.sold)} sold has no cost price.`, strong: true, tone: 'muted' });
+    return rows;
+  }
+  rows.push({ label: 'Cost of the goods you were paid for', value: money(c.cogsPaid), tone: 'alert' });
+  rows.push({ label: 'Running costs', value: money(c.running), tone: 'alert' });
+  const lowest = Math.round(c.profit - c.unpriced * k);
+  rows.push({
+    label: c.owed > 0 ? 'Profit so far' : 'Profit', value: `${status === 'partial' ? 'up to ' : ''}${c.profit < 0 ? '-' : ''}${money(Math.abs(c.profit))}`, strong: true, tone: c.profit >= 0 ? 'profit' : 'alert',
+    note: status === 'partial' ? `Could be as low as ${money(lowest)}: ${money(c.unpriced)} of your sales have no cost price yet.` : 'Money paid for sales, minus what those goods cost, minus running costs.',
+  });
+  const best = pts.length ? [...pts].sort((a, b) => b.profit - a.profit)[0]! : null;
+  if (best && best.revenue > 0) rows.push({ label: `Best ${daily ? 'day' : 'week'}`, value: best.label, tone: 'muted' });
+  return rows;
+}
 export function cashCompareInsight(cur: CashTotals, prev: CashTotals): string {
   if (!prev.received && !prev.spend) return 'Not enough history yet to compare.';
   if (!prev.received) return `Money received this period: ${money(cur.received)}. Last period had none.`;
@@ -172,17 +211,20 @@ export function cashCompareInsight(cur: CashTotals, prev: CashTotals): string {
   return `Money received is ${ch >= 0 ? 'up' : 'down'} ${Math.abs(ch)}% on the period before (${money(cur.received)} vs ${money(prev.received)}).`;
 }
 export function weekdayInsight(bars: Bar[]): string {
-  const total = bars.reduce((a, b) => a + b.value, 0); if (!total) return 'No sales in this period yet.';
+  const total = bars.reduce((a, b) => a + b.value, 0); if (!total) return 'No money received in this period yet.';
   const best = [...bars].sort((a, b) => b.value - a.value)[0]!; const worst = [...bars].sort((a, b) => a.value - b.value)[0]!;
-  return `${best.sub} is your strongest day (${money(best.value)}, ${pct(best.value, total)}% of sales). ${worst.sub} is your slowest. A promo on ${worst.sub} could fill the gap.`;
+  return `${best.sub} is your strongest day (${money(best.value)} received, ${pct(best.value, total)}% of the money). ${worst.sub} is your slowest. A promo on ${worst.sub} could fill the gap.`;
 }
-export function productInsight(bars: Bar[], revenue: number): string {
+/** `received` = the money received for sales in the period (what the percentages are of). */
+export function productInsight(bars: Bar[], received: number): string {
   if (!bars.length) return 'No sales in this period yet.';
-  return `${bars[0]!.label} brings in ${pct(bars[0]!.value, revenue)}% of your sales. Keep it in stock and make a video for it.`;
+  if (!(bars[0]!.value > 0)) return 'Nothing has been paid for yet, so no product has brought in money. Collect what you are owed.';
+  return `${bars[0]!.label} brought in ${money(bars[0]!.value)} of the ${money(received)} you received from sales (${pct(bars[0]!.value, received)}%). Keep it in stock and make a video for it.`;
 }
-export function customerInsight(bars: Bar[], revenue: number): string {
+export function customerInsight(bars: Bar[], received: number): string {
   if (!bars.length) return 'Name the buyer when you log a sale and your best customers show up here.';
-  return `${bars[0]!.label} spent ${money(bars[0]!.value)}, ${pct(bars[0]!.value, revenue)}% of all sales. Thank them, and ask who they can bring.`;
+  if (!(bars[0]!.value > 0)) return 'Nobody has paid yet, so no customer has brought in money. Collect what you are owed.';
+  return `${bars[0]!.label} has paid you ${money(bars[0]!.value)}, ${pct(bars[0]!.value, received)}% of the money you received. Thank them, and ask who they can bring.`;
 }
 export function paymentInsight(s: Slice[]): string {
   const total = s.reduce((a, x) => a + x.value, 0); if (!total) return 'No payments in this period yet.';

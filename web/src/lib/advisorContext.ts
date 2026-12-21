@@ -218,8 +218,8 @@ ${L.profitIsTrue && profitStatusFor(L.netProfitNgn, L.unpricedRevenueNgn, L.reve
 - Top Expense Categories: ${none(L.topExpenseCategories, L.topExpenseCategories.map((c) => `${c.category}: ${fmt(c.totalNgn)} (${c.sharePct}%)`).join(' | '))}
 - Total Customer Debt Owed: ${fmt(snapshot.debtors.totalOutstandingDebtNgn)} across ${snapshot.debtors.debtorCount} customer(s)
 - Top Debtors: ${none(snapshot.debtors.topDebtors, snapshot.debtors.topDebtors.map((d) => `${d.name} (${fmt(d.amountOwedNgn)}${d.daysOwing !== null ? `, owing ${d.daysOwing} days` : ''}${d.dueDate ? `, due ${d.dueDate}` : ''})`).join(' | '))}
-- Best Sellers (30 days) & Unit Margins: ${none(snapshot.inventoryAndPricing.topProducts, snapshot.inventoryAndPricing.topProducts.map((p) =>
-    `${p.name}${p.skuCode ? ` [${p.skuCode}]` : ''}: ${p.unitsSold} sold, ${fmt(p.revenueNgn)} revenue; ` +
+- Best Sellers (30 days, by MONEY RECEIVED; "revenue" below is only what was paid) & Unit Margins: ${none(snapshot.inventoryAndPricing.topProducts, snapshot.inventoryAndPricing.topProducts.map((p) =>
+    `${p.name}${p.skuCode ? ` [${p.skuCode}]` : ''}: ${p.unitsSold} sold, ${fmt(p.revenueNgn)} received; ` +
     (p.unitMarginNgn !== null ? `Cost ${fmt(p.costPriceNgn!)}, Sell ${fmt(p.sellingPriceNgn!)}, Profit/Unit ${fmt(p.unitMarginNgn)} (${p.marginPct}%)` : `cost price unknown${p.sellingPriceNgn ? `, Sell ${fmt(p.sellingPriceNgn)}` : ''}`) +
     (p.stockQty !== null ? `, Stock: ${p.stockQty}` : '')).join(' | '))}
 - Supplier Cost Inflation (latest restock vs previous): ${none(snapshot.inventoryAndPricing.inflationAlerts, snapshot.inventoryAndPricing.inflationAlerts.map((a) => `${a.name}: cost ${fmt(a.oldCostNgn)} -> ${fmt(a.newCostNgn)}${a.currentSellingPriceNgn ? ` (selling at ${fmt(a.currentSellingPriceNgn)})` : ''}`).join(' | '))}
