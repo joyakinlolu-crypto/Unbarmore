@@ -38,6 +38,25 @@ export function profitPhrase(v: ProfitView): string {
 }
 
 /**
+ * What the Overview profit card says, in plain words. One headline figure; the range and the "paid part" rule are explained in a sentence under it instead of crammed into the number.
+ * When some sales are not paid yet, profit is counted only on the part already received, and the cost card shows the cost of that same part, so the three cards add up.
+ */
+export function profitCardTexts(v: ProfitView): { value: string; sub: string | undefined; cost: number; costSub: string } {
+  const st = profitStatus(v);
+  const partPaid = v.owed > 0 && v.basis === 'true';
+  const cost = partPaid ? Math.round(v.paid - v.running - v.profitInHand) : v.cogs;                  // the cost of the part you have been paid for: received − this cost − running costs = the profit shown
+  const costSub = partPaid ? 'cost of the part you have been paid for' : 'what the items cost you';
+  if (st === 'unknown') return { value: 'Not yet', sub: 'Add the cost price of what you sell', cost, costSub };
+  if (v.basis !== 'true') return { value: profitPhrase(v), sub: 'sales − expenses − stock bought', cost, costSub };
+  const where = partPaid ? `Counted on the ${ngn(v.paid)} you have received so far for this month's sales.` : '';
+  if (st === 'partial') {
+    const r = profitRange(v);
+    return { value: `up to ${ngn(r.high)}`, sub: [`Could be as low as ${ngn(r.low)}: a few items have no cost price yet.`, where].filter(Boolean).join(' '), cost, costSub };
+  }
+  return { value: ngn(profitInputs(v).P), sub: where || (v.marginPct !== null ? `${v.marginPct}% of sales` : undefined), cost, costSub };
+}
+
+/**
  * WHEN MAY WE SHOW A PROFIT FIGURE? Same rule as the bot (src/lib/profit.ts), by the VALUE of sales:
  *   R = value of the sales counted, U = value of those without a cost price, P = the profit that would be shown.
  *  exact   = U is 0                                          → show it;
