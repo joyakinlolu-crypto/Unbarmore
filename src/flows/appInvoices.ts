@@ -8,7 +8,7 @@ import { PLANS } from '../config/plans.js';
 import { claimOutbound, db, isInServiceWindow, releaseOutbound, resolveAppActor, type Actor } from '../db/supabase.js';
 import { watDateKey } from '../lib/money.js';
 import { can } from '../lib/permissions.js';
-import { daysLeft, quoteLabel } from '../lib/quote.js';
+import { buildPlan, daysLeft, MAX_INSTALMENTS, quoteBreakdown, quoteLabel, type PlanInstalment } from '../lib/quote.js';
 import { reply } from '../services/whatsapp.js';
 import { createQuoteFull, findQuote, pdfFor, quoteCancel, quoteExtend, quotePaid, toRow } from './quotes.js';
 
@@ -25,6 +25,8 @@ export const AppInvoiceRequestSchema = z.discriminatedUnion('action', [
     ...Base, action: z.literal('create'), request_id: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/),
     customer: text(60).min(2), phone: text(30).optional(), address: text(200).optional(), email: text(120).optional(), delivery: money.optional(), discount: money.optional(), vat_percent: z.number().min(0).max(100).optional(),
     valid_days: z.number().int().min(1).max(90).optional(), note: text(160).optional(),
+    /** Pay in parts: 2 to 6 instalments. Each has an amount (the last one is whatever is left, so its amount is ignored), how many days after the invoice it is due, and an optional name. */
+    plan: z.array(z.object({ amount: money.optional(), days: z.number().int().min(0).max(365), label: text(24).optional() })).min(2).max(MAX_INSTALMENTS).optional(),
     lines: z.array(z.object({ item: text(60).min(1), detail: text(60).optional(), qty: z.number().positive().max(100_000), unit: z.number().int().min(1).max(MAX_NGN) })).min(1).max(15),
   }),
   z.object({ ...Base, action: z.literal('pdf'), id: uuid, deliver: z.enum(['app', 'whatsapp']) }),
@@ -34,7 +36,7 @@ export const AppInvoiceRequestSchema = z.discriminatedUnion('action', [
 ]);
 export type AppInvoiceRequest = z.infer<typeof AppInvoiceRequestSchema>;
 
-export interface InvoiceRow { id: string; label: string; customer: string | null; phone: string | null; address: string | null; email: string | null; subtotal: number; discount: number; vatPercent: number; vat: number; total: number; delivery: number; status: string; paidMethod: string | null; validUntil: string | null; daysLeft: number | null; createdAt: string | null; lines: { item: string; detail: string | null; qty: number; unit: number }[] }
+export interface InvoiceRow { id: string; label: string; customer: string | null; phone: string | null; address: string | null; email: string | null; subtotal: number; discount: number; vatPercent: number; vat: number; total: number; delivery: number; status: string; paidMethod: string | null; validUntil: string | null; daysLeft: number | null; plan: PlanInstalment[] | null; createdAt: string | null; lines: { item: string; detail: string | null; qty: number; unit: number }[] }
 export type AppInvoiceResult =
   | { ok: true; message: string; invoices: InvoiceRow[]; url?: string; filename?: string; sent?: boolean; already?: boolean; canExtend: boolean }
   | { ok: false; code: 'invalid' | 'not_allowed' | 'not_found' | 'refused' | 'window' | 'failed'; message: string };
@@ -48,7 +50,7 @@ async function listFor(actor: Actor): Promise<InvoiceRow[]> {
   return rows.sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || b.quote_no - a.quote_no).map((q) => ({
     id: q.id, label: quoteLabel(q.quote_no), customer: q.customer_name, phone: q.customer_phone ?? null, address: q.customer_address ?? null, email: q.customer_email ?? null,
     subtotal: q.lines.reduce((a, l) => a + Math.round(l.qty * l.unit), 0), discount: q.discount_ngn ?? 0, vatPercent: q.vat_percent ?? 0, vat: q.vat_ngn ?? 0, total: q.total_ngn, delivery: q.delivery_fee_ngn, status: q.status, paidMethod: q.paid_method,
-    validUntil: q.valid_until, daysLeft: daysLeft(q.valid_until, today), createdAt: q.created_at ?? null, lines: q.lines.map((l) => ({ item: l.item, detail: l.detail ?? null, qty: l.qty, unit: l.unit })),
+    validUntil: q.valid_until, daysLeft: daysLeft(q.valid_until, today), plan: q.payment_plan?.length ? q.payment_plan : null, createdAt: q.created_at ?? null, lines: q.lines.map((l) => ({ item: l.item, detail: l.detail ?? null, qty: l.qty, unit: l.unit })),
   }));
 }
 
@@ -60,11 +62,18 @@ export async function invoicesForApp(actor: Actor, req: AppInvoiceRequest): Prom
 
   if (req.action === 'create') {
     // One tap twice, or a retry after a bad connection, makes ONE invoice.
+    // A payment plan must add up and be in date order BEFORE anything is made: never an invoice that silently has no plan.
+    if (req.plan) {
+      const total = quoteBreakdown(req.lines.map((l) => ({ item: l.item, qty: l.qty, unit: l.unit })), req.delivery ?? 0, req.discount ?? 0, req.vat_percent ?? 0).total;
+      const ok = buildPlan(total, { instalments: req.plan.map((p) => ({ amount_ngn: p.amount, due_in_days: p.days, label: p.label })) }, watDateKey());
+      if (!ok) return fail('refused', 'The payment plan does not add up. The parts before the last one must be less than the total, each part more than zero, and the dates in order.');
+    }
     if (!(await claimOutbound(actor.business.id, 'app_invoice', req.request_id))) return done('Already made ✅ It is in your list.', { already: true });
     try {
       const made = await createQuoteFull(actor, {
         customer_name: req.customer, customer_phone: req.phone || undefined, customer_address: req.address || undefined, customer_email: req.email || undefined, delivery_fee_ngn: req.delivery,
         discount_ngn: req.discount, vat_percent: req.vat_percent, valid_days: req.valid_days, note: req.note || undefined,
+        payment_plan: req.plan ? { instalments: req.plan.map((p) => ({ amount_ngn: p.amount, due_in_days: p.days, label: p.label })) } : undefined,
         lines: req.lines.map((l) => ({ item_name: l.item, item_detail: l.detail || undefined, quantity: l.qty, unit_price_ngn: l.unit })),
       });
       if (!made.row || !made.doc) { await releaseOutbound(actor.business.id, 'app_invoice', req.request_id); return fail('refused', made.reply.plainText() || 'We could not make that invoice. Please try again.'); }
