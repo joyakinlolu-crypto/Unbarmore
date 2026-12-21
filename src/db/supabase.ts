@@ -59,6 +59,7 @@ export interface Business {
   boost_until?: string | null;
   /** The OWNER's switch: staff may record expenses and restock. Needs migration 022. Anything but exactly `true` means no. */
   staff_can_record_expenses_and_restock?: boolean | null;
+  staff_can_see_customer_names?: boolean | null;
   /** The channel the shop came from, from a tagged link (Hi #fb). Needs migration 017. */
   signup_source?: string | null;
   /** What the shop sells, in its own words, and how it heard about us. Need migration 030. */

@@ -13,8 +13,9 @@ describe('the staff form', () => {
     expect(staff).toContain('Sale'); expect(staff).toContain('Customer paid'); expect(staff).not.toContain('>Expense<');
     expect(renderToStaticMarkup(<EntryForm staff customers={[]} owing={[]} kinds={['sale', 'customer_paid', 'expense']} />)).toContain('>Expense<');
   });
-  it('shows no customer names and no debts, and has no way to choose another day', () => {
-    expect(staff).not.toContain('Secret Customer'); expect(staff).not.toContain('Debtor Name'); expect(staff).not.toContain('99,999'); expect(staff).not.toContain('another day'); expect(staff).not.toContain('type="date"');
+  it('shows no debts and has no way to choose another day; it shows customer names only if the page gave it names (the owner\'s switch decides that, tested in staffLists.test.tsx)', () => {
+    expect(staff).not.toContain('Debtor Name'); expect(staff).not.toContain('99,999'); expect(staff).not.toContain('another day'); expect(staff).not.toContain('type="date"');
+    expect(renderToStaticMarkup(<EntryForm staff customers={[]} owing={[]} />)).not.toContain('<option');
   });
   it('the owner\'s form is unchanged: all three kinds, the day choice, and the customer names', () => {
     const owner = renderToStaticMarkup(<EntryForm customers={['Femi Ade']} owing={[]} />);
@@ -35,9 +36,18 @@ describe('who may call getAnySession', () => {
     for (const f of walk(path.join(root, 'app', 'staff'))) if (/page\.tsx$/.test(f)) expect(fs.readFileSync(f, 'utf8')).toContain('requireStaffSession');
     for (const f of walk(path.join(root, 'app', '(app)'))) expect(fs.readFileSync(f, 'utf8'), f).not.toContain('requireStaffSession');
   });
-  it('the staff page never reads the shop\'s totals, debts or customers: only this person\'s own entries', () => {
+  it('the staff page reads only this person\'s own entries; it reads customers only behind the owner\'s switch, and then only their names; never debts, costs or profit', () => {
     const page = fs.readFileSync(path.join(root, 'app', 'staff', 'page.tsx'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(page).toContain(".eq('logged_by_user_id', s.sub)");
-    for (const bad of ["from('customers')", 'outstanding_debt', 'cost_price', 'profit']) expect(page).not.toContain(bad);
+    expect(page).toContain("namesOn ? ("); expect(page).toContain("from('customers').select('name')");
+    expect(page.match(/from\('customers'\)/g)).toHaveLength(1);
+    for (const bad of ['outstanding_debt', 'cost_price', 'profit', 'total_spent', 'phone_number']) expect(page).not.toContain(bad);
+  });
+  it('the product and customer pages never name a cost, a phone number, a total spent or a debt column', () => {
+    for (const f of ['products', 'customers']) {
+      const src = fs.readFileSync(path.join(root, 'app', 'staff', f, 'page.tsx'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      for (const bad of ['cost_price', 'previous_cost', 'phone_number', 'total_spent', 'outstanding_debt', 'sku_code', 'margin']) expect(src, `${f}: ${bad}`).not.toContain(bad);
+      expect(src).toContain('requireStaffSession');
+    }
   });
 });

@@ -24,3 +24,24 @@ export async function staffExpenseSettingReply(actor: Actor, action?: 'ON' | 'OF
     action === 'ON' ? '✅ Done. Your staff can now record expenses and stock purchases, and you will be told about each one.' : '✅ Done. Your staff can no longer record expenses or stock purchases.',
   );
 }
+
+/**
+ * STAFF CUSTOMERS ON / OFF / (nothing = show). The owner's switch: may staff see the NAMES of the shop's customers in the app (a name list, and name suggestions when they record a sale)? Default OFF.
+ * Names only: never what a customer spent, their phone number or what they owe. OWNER ONLY, checked here as well as in the router.
+ */
+export async function staffCustomerSettingReply(actor: Actor, action?: 'ON' | 'OFF'): Promise<Reply> {
+  if (!can(actor, 'staff_customer_setting')) return ownerOnlyReply(actor, 'staff_customer_setting');
+  const on = actor.business.staff_can_see_customer_names === true;
+  if (!action) {
+    return reply(actor.phone).text(
+      on ? '✅ Your staff CAN see the names of your customers in the app (names only: never what they spent, their numbers or what they owe).' : '🔒 Your staff can NOT see your customers\' names. They can still name the buyer when they record a sale.',
+      '', on ? 'To turn it off: *STAFF CUSTOMERS OFF*' : 'To allow it: *STAFF CUSTOMERS ON*',
+    );
+  }
+  try {
+    await updateBusiness(actor.business.id, { staff_can_see_customer_names: action === 'ON' });
+  } catch {
+    return reply(actor.phone).text('I could not save that yet. It needs a quick database update (migration 051). Run it in Supabase, then try again.');
+  }
+  return reply(actor.phone).text(action === 'ON' ? '✅ Done. Your staff can now see your customers\' names in the app. Names only.' : '✅ Done. Your staff can no longer see your customers\' names.');
+}
