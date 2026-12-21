@@ -33,6 +33,7 @@ export const STAFF_ALLOWED: ReadonlySet<string> = new Set([
   'open_staff_app',            // the staff's own page in the web app: record a sale or a customer payment, and see only their own entries
   // Room tabs (only on a shop an admin switched them on for): the front desk runs the day. Cancelling a tab and the section totals stay with the owner.
   'tab_open', 'tab_charge', 'tab_deposit', 'tab_view', 'tab_checkout',
+  'tab_remove',                // taking a mistyped CHARGE off a room bill: staff only their own, only for a short time (checked inside), and the owner is told
 ]);
 
 /** Allowed to staff only while the OWNER has switched the matching setting on for THIS business: expenses and stock purchases, and seeing the names of the shop's customers. */
@@ -50,7 +51,7 @@ export const ALL_CAPABILITIES = [
   'record_inquiry',  // price inquiries are the owner's own pipeline (names and phone numbers of prospects)
   'export_records',  // the owner's whole record as a file: customer phone numbers, costs and profit, so the owner only
   'backdate_entries',  // putting entries on an earlier day (a catch-up): the owner only, so a staff member cannot move a sale out of the day it happened
-  'tab_open', 'tab_charge', 'tab_deposit', 'tab_view', 'tab_checkout',     // room tabs: staff allowed
+  'tab_open', 'tab_charge', 'tab_deposit', 'tab_view', 'tab_checkout', 'tab_remove',     // room tabs: staff allowed (removing a charge: their own, recent ones)
   'tab_cancel', 'view_section_split',                                      // room tabs: owner only (cancelling a bill, and the section totals)
   'view_business_totals', 'view_cost_prices', 'view_profit', 'view_cash', 'view_expenses', 'view_top_products', 'view_top_customers', 'view_debtors', 'chase_debtors', 'set_promise_date', 'record_debts', 'customer_balance', 'view_customers', 'view_lapsed_customers', 'customer_outreach', 'update_customer', 'record_clients', 'view_statement', 'view_day_summary', 'cash_count', 'view_invoices', 'invoice_mark_paid', 'invoice_extend', 'invoice_cancel', 'set_products', 'accept_margin_shield', 'confirm_record_action', 'view_wallet', 'view_subscription', 'buy_credits', 'business_settings', 'manage_staff', 'staff_expense_setting', 'staff_customer_setting', 'open_dashboard', 'request_data_deletion', 'remake_video', 'view_setup_checklist',
 ] as const;
@@ -94,7 +95,7 @@ const INTENT_CAPABILITY: Partial<Record<Intent, Capability>> = {
   HELP: 'use_help', OFF_TOPIC: 'use_help',
 };
 /** TAB is decided per action, like a ledger line is decided per type. An action not listed here is refused to staff. */
-export const TAB_ACTION_CAPABILITY: Record<string, Capability> = { open: 'tab_open', charge: 'tab_charge', deposit: 'tab_deposit', show: 'tab_view', checkout: 'tab_checkout', cancel: 'tab_cancel' };
+export const TAB_ACTION_CAPABILITY: Record<string, Capability> = { open: 'tab_open', charge: 'tab_charge', deposit: 'tab_deposit', show: 'tab_view', checkout: 'tab_checkout', cancel: 'tab_cancel', remove: 'tab_remove' };
 
 /** Everything the router's answer needs permission for. An intent that is not in the table (a new one, a model slip) needs 'unknown_intent', which staff never have. */
 export function requiredCapabilities(brain: (Pick<BrainResult, 'intent'> & { transactions?: { type: string }[]; query?: { kind: string; customer_name?: string | null }; tab?: { action?: string } | null }) | null | undefined): (Capability | string)[] {

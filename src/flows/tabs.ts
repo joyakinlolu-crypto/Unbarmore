@@ -239,6 +239,40 @@ export async function checkoutTab(actor: Actor, labelRaw: string, pay: TabMethod
   }
 }
 
+// ───────────── Remove a mistyped charge ─────────────
+
+/** How long a staff member can take their OWN charge back off. After that it is the owner's call (so a sale cannot be quietly removed from a bill later). */
+export const STAFF_REMOVE_MINUTES = 30;
+export interface ChargeRow { id: string; item: string; qty: number; amount: number; section: string; addedBy: string | null; at: string }
+export async function chargeRows(tabId: string): Promise<ChargeRow[]> {
+  const { data } = await db.from('tab_items').select('*').eq('tab_id', tabId).is('voided_at', null).order('created_at', { ascending: true });
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({ id: String(r.id), item: String(r.item), qty: Number(r.qty), amount: Number(r.amount_ngn), section: String(r.section), addedBy: (r.added_by_user_id as string | null) ?? null, at: String(r.created_at) }));
+}
+/** May this person take this charge off? The owner: any charge. Staff: only one they added themselves, in the last 30 minutes. */
+export function canRemoveCharge(actor: Pick<Actor, 'isStaff' | 'user'>, c: Pick<ChargeRow, 'addedBy' | 'at'>, now = Date.now()): boolean {
+  if (!actor.isStaff) return true;
+  return c.addedBy !== null && c.addedBy === actor.user.id && now - Date.parse(c.at) <= STAFF_REMOVE_MINUTES * 60_000;
+}
+
+/** "ROOM 4 REMOVE LAST" (or the ✕ in the app, naming the charge). Nothing is deleted: the charge is marked removed, so a double tap removes it once and the bill never loses its history. */
+export async function removeCharge(actor: Actor, labelRaw: string, chargeId: string | null = null): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  if (!can(actor, 'tab_remove')) return ownerOnlyReply(actor, 'tab_remove');
+  const label = cleanLabel(labelRaw);
+  const tab = label ? await findOpen(actor.business.id, label) : null;
+  if (!label || !tab) return noOpen(label ?? 'that room');
+  const all = await chargeRows(tab.id);
+  const target = chargeId ? all.find((c) => c.id === chargeId) : all[all.length - 1];
+  if (!target) return reply(actor.phone).text(chargeId ? `That charge is not on *${label}* any more (it may already be removed).` : `*${label}* has no charges to remove.`);
+  if (!canRemoveCharge(actor, target)) return reply(actor.phone).text(`Only the owner can remove that charge${actor.isStaff ? `: you can take off your own charges within ${STAFF_REMOVE_MINUTES} minutes` : ''}. Please ask the owner.`);
+  const done = await db.from('tab_items').update({ voided_at: new Date().toISOString() }).eq('id', target.id).eq('tab_id', tab.id).eq('business_id', actor.business.id).is('voided_at', null).select('id').maybeSingle();
+  if (done.error) return reply(actor.phone).text(NOT_READY);
+  if (!done.data) return reply(actor.phone).text(`That charge was already removed from *${label}* ✅`);
+  await tell(actor, `removed a charge from ${label}`, [{ description: `${itemText({ item: target.item, qty: target.qty })} (${target.section}), removed from ${label}`, total_amount_ngn: target.amount }]);
+  const b = billOf(all.filter((c) => c.id !== target.id), await paymentsOf(tab.id));
+  return reply(actor.phone).text(`↩️ *${label}*: removed ${itemText({ item: target.item, qty: target.qty })} ${money(target.amount)} (${target.section}).`, `Charged so far: *${money(b.charged)}*${b.held ? ` · deposit held ${money(b.held)}` : ''}`);
+}
+
 // ───────────── Cancel (owner only) ─────────────
 
 export async function cancelTab(actor: Actor, labelRaw: string): Promise<Reply> {
@@ -314,6 +348,7 @@ export async function runTabCommand(actor: Actor, c: import('../lib/tabs.js').Ta
     case 'show': return showTab(actor, c.label);
     case 'checkout': return checkoutTab(actor, c.label, c.pay);
     case 'cancel': return cancelTab(actor, c.label);
+    case 'remove': return removeCharge(actor, c.label);
   }
 }
 

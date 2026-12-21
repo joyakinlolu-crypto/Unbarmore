@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { claimOutbound, db, releaseOutbound, resolveAppActor, type Actor } from '../db/supabase.js';
 import { can, TAB_ACTION_CAPABILITY } from '../lib/permissions.js';
 import { billOf, cleanLabel, labelKey, type TabMethod } from '../lib/tabs.js';
-import { addCharges, addDeposit, cancelTab, checkoutTab, openTab, sectionTotals, setGuestName, setGuestPhone, tabsOn } from './tabs.js';
+import { addCharges, addDeposit, canRemoveCharge, cancelTab, checkoutTab, openTab, removeCharge, sectionTotals, setGuestName, setGuestPhone, tabsOn } from './tabs.js';
 import { normalisePhone } from '../lib/waLink.js';
 import type { Reply } from '../services/whatsapp.js';
 
@@ -28,10 +28,12 @@ export const AppTabRequestSchema = z.discriminatedUnion('action', [
   z.object({ ...Base, action: z.literal('phone'), label, phone: z.string().trim().min(7).max(30) }),
   z.object({ ...Base, action: z.literal('checkout'), request_id: rid, label, pay: z.enum(['cash', 'transfer', 'pos', 'owes']).optional(), paid_amount: money.optional() }),
   z.object({ ...Base, action: z.literal('cancel'), label }),
+  /** Take a mistyped charge off the bill. No `item_id` = the newest charge. */
+  z.object({ ...Base, action: z.literal('remove'), label, item_id: z.string().regex(/^[0-9a-f-]{36}$/i).optional() }),
 ]);
 export type AppTabRequest = z.infer<typeof AppTabRequestSchema>;
 
-export interface BoardTab { id: string; label: string; guest: string | null; until: string | null; charged: number; held: number; balance: number; refund: number; items: { item: string; qty: number; amount: number; section: string }[]; payments: { amount: number; method: string }[] }
+export interface BoardTab { id: string; label: string; guest: string | null; until: string | null; charged: number; held: number; balance: number; refund: number; items: { id: string; item: string; qty: number; amount: number; section: string; canRemove: boolean }[]; payments: { amount: number; method: string }[] }
 export interface Board { tabs: BoardTab[]; canCancel: boolean; sections: { today: { s: string; sold: number; got: number }[]; month: { s: string; sold: number; got: number }[] } | null }
 export type AppTabResult = { ok: true; message: string; board: Board; already?: boolean } | { ok: false; code: 'invalid' | 'not_on' | 'not_allowed' | 'failed'; message: string };
 const fail = (code: Extract<AppTabResult, { ok: false }>['code'], message: string): AppTabResult => ({ ok: false, code, message });
@@ -42,12 +44,12 @@ export async function boardFor(actor: Actor): Promise<Board> {
   const tabs = (data ?? []) as { id: string; label: string; guest_name: string | null; expected_end: string | null }[];
   const ids = tabs.map((t) => t.id);
   const [it, pay] = ids.length ? await Promise.all([
-    db.from('tab_items').select('tab_id, item, qty, amount_ngn, section, created_at').eq('business_id', actor.business.id).in('tab_id', ids).is('voided_at', null).order('created_at', { ascending: true }).limit(5000),
+    db.from('tab_items').select('id, tab_id, item, qty, amount_ngn, section, added_by_user_id, created_at').eq('business_id', actor.business.id).in('tab_id', ids).is('voided_at', null).order('created_at', { ascending: true }).limit(5000),
     db.from('tab_payments').select('tab_id, amount_ngn, method, created_at').eq('business_id', actor.business.id).in('tab_id', ids).order('created_at', { ascending: true }).limit(2000),
   ]) : [{ data: [] }, { data: [] }];
   const items = ((it.data ?? []) as Record<string, unknown>[]), pays = ((pay.data ?? []) as Record<string, unknown>[]);
   const out: BoardTab[] = tabs.map((t) => {
-    const its = items.filter((i) => i.tab_id === t.id).map((i) => ({ item: String(i.item), qty: Number(i.qty), amount: Number(i.amount_ngn), section: String(i.section) }));
+    const its = items.filter((i) => i.tab_id === t.id).map((i) => ({ id: String(i.id), item: String(i.item), qty: Number(i.qty), amount: Number(i.amount_ngn), section: String(i.section), canRemove: can(actor, 'tab_remove') && canRemoveCharge(actor, { addedBy: (i.added_by_user_id as string | null) ?? null, at: String(i.created_at) }) }));
     const ps = pays.filter((p) => p.tab_id === t.id).map((p) => ({ amount: Number(p.amount_ngn), method: String(p.method) }));
     return { id: t.id, label: t.label, guest: t.guest_name, until: t.expected_end, ...billOf(its, ps), items: its, payments: ps };
   });
@@ -59,7 +61,7 @@ export async function boardFor(actor: Actor): Promise<Board> {
   return { tabs: out, canCancel: can(actor, 'tab_cancel'), sections };
 }
 
-const NEEDS: Record<AppTabRequest['action'], keyof typeof TAB_ACTION_CAPABILITY> = { board: 'show', open: 'open', charge: 'charge', deposit: 'deposit', name: 'open', phone: 'open', checkout: 'checkout', cancel: 'cancel' };
+const NEEDS: Record<AppTabRequest['action'], keyof typeof TAB_ACTION_CAPABILITY> = { board: 'show', open: 'open', charge: 'charge', deposit: 'deposit', name: 'open', phone: 'open', checkout: 'checkout', cancel: 'cancel', remove: 'remove' };
 
 /** "Room 4" typed any way → the one clean name, or a plain message. */
 const room = (raw: string): string | null => cleanLabel(raw);
@@ -73,6 +75,7 @@ async function perform(actor: Actor, req: AppTabRequest, lbl: string): Promise<R
     case 'phone': { const p = normalisePhone(req.phone); return p ? setGuestPhone(actor, lbl, p) : null; }
     case 'checkout': return checkoutTab(actor, lbl, req.pay ?? null, req.paid_amount ?? null, 'web_form');
     case 'cancel': return cancelTab(actor, lbl);
+    case 'remove': return removeCharge(actor, lbl, req.item_id ?? null);
     default: return null;
   }
 }

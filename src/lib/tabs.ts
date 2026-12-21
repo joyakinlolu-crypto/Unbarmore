@@ -86,7 +86,8 @@ export type TabCommand =
   | { kind: 'phone'; label: string; phone: string }
   | { kind: 'show'; label: string | null }
   | { kind: 'checkout'; label: string; pay: TabMethod | 'owes' | null }
-  | { kind: 'cancel'; label: string };
+  | { kind: 'cancel'; label: string }
+  | { kind: 'remove'; label: string };
 
 const RESERVED = /^(check ?out|checkout|check ?in|cancel|bill|show|close|open|deposit|name|total|paid|owes?|void|remove|phone|number|mobile)\b/i;   // a charge never STARTS with a command word: a mistyped command is not a charge
 const METHOD = '(cash|transfer|pos)';
@@ -163,6 +164,7 @@ export function parseTabCommand(textRaw: string): TabCommand | null {
   if (/^(?:check ?in)\b/i.test(rest)) return parseOpen(label, rest.replace(/^check ?in\s*/i, ''));
   if (/^bill$/i.test(rest)) return { kind: 'show', label };
   if (/^cancel$/i.test(rest)) return { kind: 'cancel', label };
+  if (/^(?:remove|delete|undo)(?:\s+(?:last|that|it|last charge|the last charge))?$/i.test(rest)) return { kind: 'remove', label };      // ROOM 4 REMOVE LAST: the newest charge came out (a mistyped amount)
   if ((m = new RegExp(`^deposit\\s*(?:of\\s*)?${AMT}(?:\\s+${METHOD})?$`, 'i').exec(rest))) { const a = amountOf(m[1]); return a ? { kind: 'deposit', label, amount: a, method: method(m[2]) } : null; }
   if ((m = /^name\s+(.{2,60})$/i.exec(rest))) { const g = guestFrom(m[1]!); return g ? { kind: 'name', label, guest: g } : null; }
   if ((m = /^(?:phone|number|mobile)\s+(.{10,20})$/i.exec(rest))) { const p = PHONE.test(m[1]!) ? normalisePhone(m[1]!) : null; return p ? { kind: 'phone', label, phone: p } : null; }
