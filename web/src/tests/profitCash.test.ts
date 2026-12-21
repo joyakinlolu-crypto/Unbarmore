@@ -49,3 +49,27 @@ describe('charts: the approved rule on the money line', () => {
     expect(cashTrendInsight(c, trend(rows, new Date('2026-11-22T23:00:00Z'), 1), true)).toMatch(/up to ₦[\d,]+ \(between ₦[\d,]+ and ₦[\d,]+\)/);
   });
 });
+
+import { profitCardTexts } from '@/lib/profit';
+describe('the Overview profit card, in plain words', () => {
+  // The owner's own screen: ₦6,137,500 sold, ₦627,500 received, items cost ₦3,005,000, running costs ₦6,000, a few items without a cost price.
+  const acenook = { revenue_ngn: '6137500', cash_in_ngn: '627500', debt_collected_ngn: '0', expenses_ngn: '6000', restock_ngn: '0', cogs_ngn: '3005000', unpriced_revenue_ngn: '125500' };
+  it('one headline figure, the range in a sentence, and the paid-part rule explained (no "between … and …" inside the number, no confusing % of sales)', () => {
+    const t = profitCardTexts(profitFromRow(acenook));
+    expect(t.value).toMatch(/^up to ₦31\d,\d{3}$/); expect(t.value).not.toContain('between');
+    expect(t.sub).toContain('Could be as low as ₦301,'); expect(t.sub).toContain('no cost price yet'); expect(t.sub).toContain('₦627,500 you have received so far'); expect(t.sub).not.toContain('%');
+  });
+  it('the cost card shows the cost of the part you were paid for, so received − cost − running costs = the profit shown', () => {
+    const v = profitFromRow(acenook), t = profitCardTexts(v);
+    expect(t.cost).toBeLessThan(v.cogs); expect(t.costSub).toBe('cost of the part you have been paid for');
+    expect(v.paid - t.cost - v.running).toBe(v.profitInHand);
+  });
+  it('fully paid: the whole cost, no paid-part sentence, and the margin as before', () => {
+    const v = profitFromRow({ ...acenook, cash_in_ngn: '6137500', unpriced_revenue_ngn: '0' }), t = profitCardTexts(v);
+    expect(t.cost).toBe(3_005_000); expect(t.costSub).toBe('what the items cost you'); expect(t.sub).toMatch(/% of sales$/); expect(t.sub).not.toContain('received so far');
+  });
+  it('costs not known: "Not yet" and what to do; no profit figure', () => {
+    const t = profitCardTexts(profitFromRow({ ...acenook, unpriced_revenue_ngn: '3000000' }));
+    expect(t.value).toBe('Not yet'); expect(t.sub).toBe('Add the cost price of what you sell');
+  });
+});

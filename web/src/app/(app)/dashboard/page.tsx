@@ -5,7 +5,7 @@ import { requireSession } from '@/lib/auth';
 import { ngn, waLink, waNumber, watDate, watDayStart, watMonthStart } from '@/lib/format';
 import { db } from '@/lib/supabase';
 import { onboardingSteps } from '@/lib/progress';
-import { MISSING_COSTS_SENTENCE, profitFromRow, profitLabel, profitPhrase, profitStatus } from '@/lib/profit';
+import { MISSING_COSTS_SENTENCE, profitFromRow, profitCardTexts, profitLabel, profitPhrase, profitStatus } from '@/lib/profit';
 import { botNumber } from '@/lib/whatsapp';
 
 export const metadata = { title: 'Overview' };
@@ -29,6 +29,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   ]);
   const s = ((sum.data as Record<string, string>[] | null)?.[0]) ?? {};
   const pv = profitFromRow(s);
+  const pc = profitCardTexts(pv);
   const revenue = pv.revenue;
   const owed = (debt.data ?? []).reduce((a, d) => a + Number(d.outstanding_debt_ngn), 0);
   const t = ((today.data as Record<string, string>[] | null)?.[0]) ?? {};
@@ -133,10 +134,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         {pv.owed > 0 || pv.oldPaid > 0
           ? <Kpi label="Money received this month" value={ngn(pv.inHand)} sub={pv.owed > 0 ? `${ngn(pv.owed)} still owed from ${ngn(revenue)} sold` : `from ${ngn(revenue)} sold`} />
           : <Kpi label="Sales this month" value={ngn(revenue)} />}
-        <Kpi label={profitStatus(pv) === 'unknown' ? 'Profit this month' : `${profitLabel(pv)} this month`} value={profitStatus(pv) === 'unknown' ? 'Not yet' : profitPhrase(pv)} sub={profitStatus(pv) === 'unknown' ? 'Add the cost price of what you sell' : pv.basis === 'true' ? (pv.marginPct !== null ? `${pv.marginPct}% of sales${pv.owed > 0 ? ' · paid part only' : ''}` : undefined) : 'sales − expenses − stock bought'} tone={profitStatus(pv) === 'unknown' ? undefined : (pv.owed > 0 ? pv.profitInHand : pv.profit) >= 0 ? 'profit' : 'alert'} />
+        <Kpi label={profitStatus(pv) === 'unknown' ? 'Profit this month' : `${profitLabel(pv)} this month`} value={pc.value} sub={pc.sub} tone={profitStatus(pv) === 'unknown' ? undefined : (pv.owed > 0 ? pv.profitInHand : pv.profit) >= 0 ? 'profit' : 'alert'} />
         {pv.basis === 'true' ? (
           <>
-            {profitStatus(pv) !== 'unknown' && <Kpi label="Cost of what you sold" value={ngn(pv.cogs)} sub="what the items cost you" tone="alert" />}
+            {profitStatus(pv) !== 'unknown' && <Kpi label="Cost of what you sold" value={ngn(pc.cost)} sub={pc.costSub} tone="alert" />}
             <Kpi label="Running costs" value={ngn(pv.running)} sub="rent, fuel, staff…" tone="alert" />
           </>
         ) : (

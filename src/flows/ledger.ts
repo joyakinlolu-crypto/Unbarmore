@@ -355,13 +355,14 @@ export async function acceptMarginShield(actor: Actor, productId: string, newPri
 }
 
 export async function undoAndRespond(actor: Actor, batchId: string | null): Promise<Reply> {
+  // A fresh message each time: building "nothing to undo" on the same reply as the success text put BOTH in one message after a good undo.
+  const none = () => reply(actor.phone).text('Nothing to undo — UNDO works within 5 minutes of saving.', 'An older entry? Send *REMOVE ENTRY* and pick it.');
   const r = reply(actor.phone);
-  const none = r.text('Nothing to undo — UNDO works within 5 minutes of saving.', 'An older entry? Send *REMOVE ENTRY* and pick it.');
-  if (!batchId) return none;
+  if (!batchId) return none();
   const rows = await getBatchRows(batchId);
-  if (!canTouchBatch(actor, rows)) return none;        // another shop's entry, or (for staff) an entry somebody else logged
+  if (!canTouchBatch(actor, rows)) return none();        // another shop's entry, or (for staff) an entry somebody else logged
   const wasConfirmed = rows.some((t) => t.status === 'confirmed');
-  if (!(await undoBatch(batchId))) return none;
+  if (!(await undoBatch(batchId))) return none();
   // An undone message is no longer a confirmed message → give the unit back.
   if (wasConfirmed && countsTowardTxQuota(rows[0]!.source_channel)) await undoCharge(`batch:${batchId}:tx`, () => refundQuota(actor.business.id, 'tx_logged_this_month', 1));
   // Every staff undo is reported to the owner (otherwise "log it, let the alert go out, undo it" would hide a sale). Awaited: it is the audit trail.
