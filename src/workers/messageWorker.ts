@@ -112,7 +112,7 @@ import { customerMessagesReply, lapsedReply, myClientsReply } from '../flows/cli
 import { buttonCapability, can, defineRoute, dispatchCommand, firstDenied, ownerOnlyReply, requiredCapabilities, routeTableProblems, stateCapability, TAB_ACTION_CAPABILITY, type CommandRoute } from '../lib/permissions.js';
 import { parseSplitCommand } from '../lib/setAside.js';
 import { takeHeldNotices } from '../flows/staffNotices.js';
-import { staffExpenseSettingReply } from '../flows/staffSettings.js';
+import { staffCustomerSettingReply, staffExpenseSettingReply } from '../flows/staffSettings.js';
 import { checklistReply } from '../flows/onboarding.js';
 import { setReminders } from '../flows/reminders.js';
 import { adminStatsReply, isAdmin, supportReply } from '../flows/platform.js';
@@ -1068,6 +1068,8 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   } }),
   defineRoute({ id: 'staff-expenses-setting', match: (c) => c.t.match(/^STAFF EXPENSES(?:\s+(ON|OFF))?$/i), capability: 'staff_expense_setting',
     run: (c, m) => staffExpenseSettingReply(c.actor, m[1]?.toUpperCase() as 'ON' | 'OFF' | undefined) }),
+  defineRoute({ id: 'staff-customers-setting', match: (c) => c.t.match(/^STAFF CUSTOMERS(?:\s+(ON|OFF))?$/i), capability: 'staff_customer_setting',
+    run: (c, m) => staffCustomerSettingReply(c.actor, m[1]?.toUpperCase() as 'ON' | 'OFF' | undefined) }),
   defineRoute({ id: 'add-staff', match: (c) => c.t.match(/^ADD STAFF\s+\+?(\d{10,15})\s+(.{2,60})$/i), capability: 'manage_staff', run: async (c, m) => {
     const { actor } = c; const b = actor.business;
     if (!PLANS[b.subscription_tier].maxStaff) return reply(actor.phone).text(`Staff numbers are on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo): up to 10 staff, each sale audited to you.`).button('PLANS', '⭐ See plans');

@@ -181,7 +181,7 @@ const OWNER_ONLY_COMMANDS = [
   'INVOICES', 'QUOTES', 'INV-014 PAID', 'INV-014 PAID CASH', 'INV-014 EXTEND 3', 'INV-014 CANCEL', 'REFER', 'WALLET', 'REFERRAL', 'WITHDRAW', 'CASH OUT', 'USE CREDIT', 'KEEP CASH',
   'THEME', 'RC 123456', 'ADD STAFF 08031234567 Ngozi', 'SHEET', 'RENAME BUSINESS Ada Fabrics', 'LOGO', 'MAKE LOGO', 'MY NUMBER 08031234567', 'BUY VIDEOS', 'REMINDERS OFF', 'STOP',
   'PLANS', 'UPGRADE', 'STARTER', 'BOOST', 'I HAVE PAID', 'CLOSE', 'COUNT 85000', 'SET ASIDE 40 20 40', 'Femi will pay Friday', 'START', 'DELETE MY DATA',
-  'STAFF EXPENSES ON', 'STAFF EXPENSES OFF', 'STAFF EXPENSES', 'MY ACCOUNT GTBank 0123456789 Ada Fabrics',
+  'STAFF EXPENSES ON', 'STAFF EXPENSES OFF', 'STAFF EXPENSES', 'STAFF CUSTOMERS ON', 'STAFF CUSTOMERS OFF', 'STAFF CUSTOMERS', 'MY ACCOUNT GTBank 0123456789 Ada Fabrics',
 ];
 describe('typed commands: staff are refused BEFORE any data is read or changed', () => {
   it.each(OWNER_ONLY_COMMANDS)('%s', async (cmd) => {
@@ -208,6 +208,25 @@ describe('typed commands: owners keep them (the same words reach the real data p
     expect(w).toHaveLength(1);
     expect(w[0]!.args).toMatchObject({ staff_can_record_expenses_and_restock: true });
     expect(w[0]!.eq).toMatchObject({ id: BID });
+  });
+  it('the owner can read the staff-customers switch and change it, and only their own business row is written', async () => {
+    const phone = as('owner');
+    expect(await say(phone, 'STAFF CUSTOMERS')).toContain('can NOT');
+    expect(await say(phone, 'STAFF CUSTOMERS ON')).toContain('can now see');
+    const w = writes('businesses');
+    expect(w).toHaveLength(1); expect(w[0]!.args).toMatchObject({ staff_can_see_customer_names: true }); expect(w[0]!.eq).toMatchObject({ id: BID });
+    expect(await say(phone, 'STAFF CUSTOMERS OFF')).toContain('can no longer see');
+  });
+  it('seeing customer names is its own switch: the expenses switch does not open it, and it does not open expenses', () => {
+    const staff = (b: Record<string, unknown>) => ({ isStaff: true, business: b as never });
+    expect(can(staff({}), 'view_customer_names')).toBe(false);
+    expect(can(staff({ staff_can_record_expenses_and_restock: true }), 'view_customer_names')).toBe(false);
+    for (const v of [false, null, undefined, 'true', 1]) expect(can(staff({ staff_can_see_customer_names: v }), 'view_customer_names'), String(v)).toBe(false);
+    expect(can(staff({ staff_can_see_customer_names: true }), 'view_customer_names')).toBe(true);
+    expect(can(staff({ staff_can_see_customer_names: true }), 'record_expense')).toBe(false);
+    expect(can(staff({ staff_can_see_customer_names: true }), 'view_customers')).toBe(false);            // the full customer list (spend, phones) stays the owner's
+    expect(can(staff({ staff_can_see_customer_names: true }), 'staff_customer_setting')).toBe(false);     // staff never change the switch
+    expect(can({ isStaff: false, business: {} }, 'view_customer_names')).toBe(true);
   });
 });
 
@@ -623,7 +642,7 @@ describe('ownership: TXE and MSA cannot touch another business\'s records', () =
 // ═════════════════ 11. typed commands: structural default-deny ═════════════════
 /** One example message per route. A route with no example fails the test below, which forces its author to classify and exercise it. */
 const ROUTE_EXAMPLES: Record<string, string> = {
-  'undo': 'UNDO', 'rooms-setting': 'ROOMS ON', 'plans': 'PLANS', 'dashboard': 'DASHBOARD', 'starter': 'STARTER', 'support': 'SUPPORT', 'close': 'CLOSE', 'who-owes': 'WHO DEY OWE ME',
+  'undo': 'UNDO', 'rooms-setting': 'ROOMS ON', 'staff-customers-setting': 'STAFF CUSTOMERS ON', 'plans': 'PLANS', 'dashboard': 'DASHBOARD', 'starter': 'STARTER', 'support': 'SUPPORT', 'close': 'CLOSE', 'who-owes': 'WHO DEY OWE ME',
   'receipt': 'RECEIPT Mama', 'remake-video': 'YORUBA VIDEO', 'delete-data': 'DELETE MY DATA', 'rename-business': 'RENAME BUSINESS Ada Fabrics', 'brand-colour': 'BRAND COLOUR navy', 'buy-videos': 'BUY VIDEOS',
   'my-number': 'MY NUMBER 08031234567', 'logo': 'LOGO', 'logo-remove': 'LOGO REMOVE', 'my-clients': 'MY CLIENTS', 'win-back': 'WIN BACK', 'thank': 'THANK',
   'getting-started': 'START', 'reminders-off': 'REMINDERS OFF', 'reminders-on': 'REMINDERS ON', 'invoice-action': 'INV-014 PAID', 'invoices': 'INVOICES',

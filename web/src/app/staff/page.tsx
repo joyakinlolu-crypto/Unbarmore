@@ -25,6 +25,9 @@ export default async function StaffHome() {
     .order('created_at', { ascending: false }).limit(40);
   const mine = (data ?? []) as unknown as { id: string; tx_type: string; description: string; total_amount_ngn: string | number; amount_paid_ngn: string | number; created_at: string; customers: { name: string } | null }[];
   const canExpense = s.business.staff_can_record_expenses_and_restock === true;
+  // Customer names for the sale form's suggestions: only when the owner allowed it, and only the names.
+  const namesOn = s.business.staff_can_see_customer_names === true;
+  const names = namesOn ? (((await db.from('customers').select('name').eq('business_id', s.business_id).order('name').limit(500)).data ?? []) as { name: string }[]).map((c) => c.name) : [];
   const first = String(me?.full_name ?? '').split(' ')[0];
   return (
     <main className="space-y-5 p-4">
@@ -33,10 +36,14 @@ export default async function StaffHome() {
         <h1 className="text-2xl font-extrabold">{first ? `Hi ${first} 👋` : 'Hi 👋'}</h1>
         <p className="text-sm text-slate-500">Record a sale or a payment. The owner is told about every entry you save.</p>
       </header>
+      <div className="grid grid-cols-2 gap-2">
+        <Link href="/staff/products" className="rounded-2xl border border-royal bg-white p-4 text-center font-bold text-royal">📦 Products</Link>
+        <Link href="/staff/customers" className="rounded-2xl border border-royal bg-white p-4 text-center font-bold text-royal">👥 Customers</Link>
+      </div>
       {s.business.tabs_enabled === true && <Link href="/staff/rooms" className="flex items-center justify-between rounded-2xl border border-royal bg-white p-4 font-bold text-royal"><span>🛏️ Room bills</span><span>Open →</span></Link>}
       {!botConfigured()
         ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Recording in the app is not switched on yet. Please send your entries on WhatsApp for now.</p>
-        : <EntryForm staff customers={[]} owing={[]} bot={botNumber()} kinds={canExpense ? ['sale', 'customer_paid', 'expense'] : ['sale', 'customer_paid']} />}
+        : <EntryForm staff customers={namesOn ? names : []} owing={[]} bot={botNumber()} kinds={canExpense ? ['sale', 'customer_paid', 'expense'] : ['sale', 'customer_paid']} />}
       <section aria-label="What I recorded today">
         <h2 className="mb-2 text-lg font-bold">What I recorded today</h2>
         {mine.length === 0 ? <p className="rounded-xl bg-mist p-4 text-sm text-slate-500">Nothing yet today.</p> : (

@@ -35,14 +35,15 @@ export const STAFF_ALLOWED: ReadonlySet<string> = new Set([
   'tab_open', 'tab_charge', 'tab_deposit', 'tab_view', 'tab_checkout',
 ]);
 
-/** Allowed to staff only while the OWNER has switched on `staff_can_record_expenses_and_restock` for THIS business. */
-const STAFF_CONDITIONAL: ReadonlySet<string> = new Set(['record_expense', 'record_restock']);
+/** Allowed to staff only while the OWNER has switched the matching setting on for THIS business: expenses and stock purchases, and seeing the names of the shop's customers. */
+const STAFF_CONDITIONAL_FLAG = { record_expense: 'staff_can_record_expenses_and_restock', record_restock: 'staff_can_record_expenses_and_restock', view_customer_names: 'staff_can_see_customer_names' } as const;
+const STAFF_CONDITIONAL: ReadonlySet<string> = new Set(Object.keys(STAFF_CONDITIONAL_FLAG));
 
 export const ALL_CAPABILITIES = [
   // routine (staff allowed)
   'record_sale', 'record_payment', 'create_invoice', 'make_receipt', 'make_flyer', 'make_video', 'draft_sales_reply', 'view_product_price_stock', 'view_dead_stock', 'check_transfer_screenshot', 'undo_own_entry', 'use_help', 'general_advice', 'check_customer_has_balance', 'open_staff_app',
   // allowed to staff only while the owner switch is on
-  'record_expense', 'record_restock',
+  'record_expense', 'record_restock', 'view_customer_names',   // view_customer_names: the NAMES only (never spend, phone numbers or debts)
   // owner only: absent from STAFF_ALLOWED, so refused to staff
   'void_entries',  // taking an OLDER saved entry out of the books (REMOVE ENTRY): the owner's decision, never staff
   'manage_bills',  // MY BILLS: setting up, changing, pausing and stopping recurring bills is the owner's decision (the template only; recording a payment follows the expense permission)
@@ -51,17 +52,17 @@ export const ALL_CAPABILITIES = [
   'backdate_entries',  // putting entries on an earlier day (a catch-up): the owner only, so a staff member cannot move a sale out of the day it happened
   'tab_open', 'tab_charge', 'tab_deposit', 'tab_view', 'tab_checkout',     // room tabs: staff allowed
   'tab_cancel', 'view_section_split',                                      // room tabs: owner only (cancelling a bill, and the section totals)
-  'view_business_totals', 'view_cost_prices', 'view_profit', 'view_cash', 'view_expenses', 'view_top_products', 'view_top_customers', 'view_debtors', 'chase_debtors', 'set_promise_date', 'record_debts', 'customer_balance', 'view_customers', 'view_lapsed_customers', 'customer_outreach', 'update_customer', 'record_clients', 'view_statement', 'view_day_summary', 'cash_count', 'view_invoices', 'invoice_mark_paid', 'invoice_extend', 'invoice_cancel', 'set_products', 'accept_margin_shield', 'confirm_record_action', 'view_wallet', 'view_subscription', 'buy_credits', 'business_settings', 'manage_staff', 'staff_expense_setting', 'open_dashboard', 'request_data_deletion', 'remake_video', 'view_setup_checklist',
+  'view_business_totals', 'view_cost_prices', 'view_profit', 'view_cash', 'view_expenses', 'view_top_products', 'view_top_customers', 'view_debtors', 'chase_debtors', 'set_promise_date', 'record_debts', 'customer_balance', 'view_customers', 'view_lapsed_customers', 'customer_outreach', 'update_customer', 'record_clients', 'view_statement', 'view_day_summary', 'cash_count', 'view_invoices', 'invoice_mark_paid', 'invoice_extend', 'invoice_cancel', 'set_products', 'accept_margin_shield', 'confirm_record_action', 'view_wallet', 'view_subscription', 'buy_credits', 'business_settings', 'manage_staff', 'staff_expense_setting', 'staff_customer_setting', 'open_dashboard', 'request_data_deletion', 'remake_video', 'view_setup_checklist',
 ] as const;
 /** Every capability the bot knows. A typo fails to compile, and the runtime list lets the tests check every route against it. */
 export type Capability = (typeof ALL_CAPABILITIES)[number];
 
 /** Can this person do this? Owners: yes. Staff: only the allowlist, and the expenses/restock pair only when the owner switched it on. */
-export function can(actor: Pick<Actor, 'isStaff'> & { business?: { staff_can_record_expenses_and_restock?: boolean | null } }, capability: Capability | (string & {})): boolean {
+export function can(actor: Pick<Actor, 'isStaff'> & { business?: { staff_can_record_expenses_and_restock?: boolean | null; staff_can_see_customer_names?: boolean | null } }, capability: Capability | (string & {})): boolean {
   if (!actor.isStaff) return true;
   if (STAFF_CONDITIONAL.has(capability)) {
-    // Strictly `=== true`: a column that does not exist yet (migration 022 not run), is null, or could not be read means NO.
-    return actor.business?.staff_can_record_expenses_and_restock === true;
+    // Strictly `=== true`: a column that does not exist yet (migration 022 / 051 not run), is null, or could not be read means NO.
+    return actor.business?.[STAFF_CONDITIONAL_FLAG[capability as keyof typeof STAFF_CONDITIONAL_FLAG]] === true;
   }
   return STAFF_ALLOWED.has(capability);
 }

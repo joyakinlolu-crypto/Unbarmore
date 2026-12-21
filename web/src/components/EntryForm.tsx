@@ -112,7 +112,7 @@ export default function EntryForm({ customers, owing, bot, staff = false, kinds,
 
       {!staff && <details className="text-sm"><summary className="cursor-pointer text-slate-500">Today. Tap to choose another day</summary>
         <input type="date" value={date} min={lagosDaysAgo(90)} max={lagosToday()} onChange={(e) => setDate(e.target.value || lagosToday())} className={field} /></details>}
-      <datalist id="customer-names">{(staff ? [] : customers).map((c) => <option key={c} value={c} />)}</datalist>
+      <datalist id="customer-names">{customers.map((c) => <option key={c} value={c} />)}</datalist>
 
       {repeat && (
         <div className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" role="alert">
