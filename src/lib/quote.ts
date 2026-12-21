@@ -16,6 +16,29 @@ export const MAX_VALID_DAYS = 90;
 
 export const lineTotal = (l: QuoteLine) => Math.round(l.qty * l.unit);
 export const quoteTotal = (lines: QuoteLine[], deliveryFee = 0) => lines.reduce((a, l) => a + lineTotal(l), 0) + Math.max(0, deliveryFee);
+/** The invoice's money, in the order it is printed: items, minus the discount, plus delivery, plus VAT charged on all of that. Every figure is whole naira. */
+export interface QuoteBreakdown { subtotal: number; discount: number; delivery: number; vatPercent: number; vat: number; total: number }
+export const MAX_VAT_PERCENT = 100;
+export function quoteBreakdown(lines: QuoteLine[], delivery = 0, discount = 0, vatPercent = 0): QuoteBreakdown {
+  const subtotal = lines.reduce((a, l) => a + lineTotal(l), 0);
+  const off = Math.min(Math.max(0, Math.round(discount)), subtotal);
+  const fee = Math.max(0, Math.round(delivery));
+  const pct = Math.min(MAX_VAT_PERCENT, Math.max(0, Math.round(vatPercent * 100) / 100));
+  const vat = Math.round(((subtotal - off + fee) * pct) / 100);
+  return { subtotal, discount: off, delivery: fee, vatPercent: pct, vat, total: subtotal - off + fee + vat };
+}
+/** Spreads a discount over the lines in proportion to what each costs (the last line takes the rounding), so what is recorded as sales adds up to the invoice. */
+export function lineNets(lines: QuoteLine[], discount: number): number[] {
+  const totals = lines.map(lineTotal), subtotal = totals.reduce((a, b) => a + b, 0);
+  const off = Math.min(Math.max(0, Math.round(discount)), subtotal);
+  if (!off || !subtotal) return totals;
+  const shares = totals.map((t) => Math.floor((off * t) / subtotal));          // each line's proportional share, rounded down …
+  let left = off - shares.reduce((a, b) => a + b, 0);                           // … and the few naira left over go one by one to lines that still have something to take off
+  for (let i = 0; left > 0 && i < 10_000; i++) { const k = i % shares.length; if (shares[k]! < totals[k]!) { shares[k]!++; left--; } }
+  return totals.map((t, i) => t - shares[i]!);
+}
+export const validEmail = (e: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 120;
+
 export const quoteLabel = (no: number) => `INV-${String(no).padStart(3, '0')}`;
 
 const DAY = 86_400_000;
@@ -137,11 +160,13 @@ export function parsePayDetailsCommand(text: string): { text: string } | 'show' 
   return rest ? { text: rest.slice(0, 160) } : 'show';
 }
 
-export function quoteSummaryLines(no: number, customer: string | null, lines: QuoteLine[], delivery: number, total: number): string[] {
+export function quoteSummaryLines(no: number, customer: string | null, lines: QuoteLine[], delivery: number, total: number, extra: { discount?: number; vat?: number; vatPercent?: number } = {}): string[] {
   return [
     `📄 *${quoteLabel(no)}*${customer ? ` for *${customer}*` : ''}`,
     ...lines.map((l) => `• ${l.qty} × ${l.item}${l.detail ? ` (${l.detail})` : ''}: ${ngn(lineTotal(l))}`),
+    (extra.discount ?? 0) > 0 ? `• Discount: -${ngn(extra.discount!)}` : '',
     delivery > 0 ? `• Delivery: ${ngn(delivery)}` : '',
+    (extra.vat ?? 0) > 0 ? `• VAT (${extra.vatPercent}%): ${ngn(extra.vat!)}` : '',
     `*Total ${ngn(total)}*`,
   ].filter(Boolean);
 }

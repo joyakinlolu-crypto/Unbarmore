@@ -8,7 +8,7 @@ import { consumeQuota, ledgerReady, opKeyColumnReady, refundQuota, refundUnlessL
 import { businessContact } from '../lib/contact.js';
 import { displayPhone } from '../lib/phone.js';
 import { normalisePhone } from '../lib/waLink.js';
-import { buildPlan, cleanDetail, dateLabel, daysLeft, DEFAULT_VALID_DAYS, expiryPhrase, extendedUntil, lineTotal, nextDueAfterPaid, planLine, quoteLabel, quoteSummaryLines, quoteTotal, validUntil, type PlanInstalment, type PlanRequest, type QuoteLine } from '../lib/quote.js';
+import { buildPlan, cleanDetail, dateLabel, daysLeft, DEFAULT_VALID_DAYS, expiryPhrase, extendedUntil, lineNets, lineTotal, nextDueAfterPaid, planLine, quoteBreakdown, quoteLabel, quoteSummaryLines, validEmail, validUntil, type PlanInstalment, type PlanRequest, type QuoteLine } from '../lib/quote.js';
 import { ngn, watDateKey } from '../lib/money.js';
 import { quotePdf } from '../services/pdfGenerator.js';
 import { reply, type Reply } from '../services/whatsapp.js';
@@ -25,6 +25,11 @@ export interface QuoteRequest {
   valid_days?: number;
   delivery_fee_ngn?: number;
   note?: string;
+  /** Set by the web app. The customer's address and email print under "Billed to"; a discount (whole naira) comes off the items; VAT is charged on items − discount + delivery. */
+  customer_address?: string;
+  customer_email?: string;
+  discount_ngn?: number;
+  vat_percent?: number;
 }
 
 export interface QuoteRow {
@@ -32,12 +37,14 @@ export interface QuoteRow {
   delivery_fee_ngn: number; total_ngn: number; valid_until: string | null; note: string | null;
   status: 'open' | 'paid' | 'cancelled'; paid_method: string | null;
   created_at?: string; customer_phone?: string | null; payment_plan?: PlanInstalment[] | null;
+  customer_address?: string | null; customer_email?: string | null; discount_ngn?: number; vat_percent?: number; vat_ngn?: number;
 }
 const NOT_READY = 'Invoices need a quick update on my side. Please try again in a little while.';
 const MAX_LINES = 15;
 
 export const toRow = (r: Record<string, unknown>): QuoteRow => ({
   ...(r as unknown as QuoteRow), customer_phone: (r.customer_phone as string | null) ?? null, payment_plan: Array.isArray(r.payment_plan) ? (r.payment_plan as PlanInstalment[]) : null, delivery_fee_ngn: Number(r.delivery_fee_ngn), total_ngn: Number(r.total_ngn), quote_no: Number(r.quote_no),
+  customer_address: (r.customer_address as string | null) ?? null, customer_email: (r.customer_email as string | null) ?? null, discount_ngn: Number(r.discount_ngn ?? 0), vat_percent: Number(r.vat_percent ?? 0), vat_ngn: Number(r.vat_ngn ?? 0),
   lines: (r.lines as QuoteLine[]).map((l) => ({ item: l.item, qty: Number(l.qty), unit: Number(l.unit), ...(l.detail ? { detail: l.detail } : {}) })),
 });
 
@@ -54,9 +61,10 @@ export async function pdfFor(actor: Actor, q: QuoteRow): Promise<{ url: string; 
   const lines = q.lines.map((l) => ({ item: l.item, detail: l.detail ?? null, qty: l.qty, unit: l.unit, amount: lineTotal(l) }));
   const pdf = await quotePdf({
     businessName: actor.business.name, rcNumber: actor.business.rc_number, logo: await loadLogo(actor.business),
-    quoteLabel: quoteLabel(q.quote_no), dateWat: dateLabel(watDateKey()), customerName: q.customer_name, customerPhone: displayPhone(q.customer_phone), businessContact: businessContact(actor.business),
+    quoteLabel: quoteLabel(q.quote_no), dateWat: dateLabel(watDateKey()), customerName: q.customer_name, customerPhone: displayPhone(q.customer_phone), customerAddress: q.customer_address, customerEmail: q.customer_email, businessContact: businessContact(actor.business),
     planLines: (q.payment_plan ?? []).map((p) => planLine(p, issuedOn(q))), lines,
     deliveryFee: q.delivery_fee_ngn, total: q.total_ngn,
+    subtotal: q.lines.reduce((a, l) => a + lineTotal(l), 0), discount: q.discount_ngn ?? 0, vatPercent: q.vat_percent ?? 0, vat: q.vat_ngn ?? 0,
     validUntilLabel: q.valid_until ? dateLabel(q.valid_until) : null, payDetails: actor.business.pay_details ?? null, note: q.note,
     brand: brandFor(actor.business)?.primary ?? null,   // the owner's own colour on Starter and Growth; default green otherwise
     promo: plan.watermark === 'none' ? null : { botNumber: env.WHATSAPP_DISPLAY_NUMBER, referralCode: actor.business.referral_code, businessName: actor.business.name },
@@ -74,7 +82,7 @@ function quoteMessage(actor: Actor, q: QuoteRow, doc: { url: string; filename: s
   const canExtend = PLANS[actor.business.subscription_tier].quoteExpiry;
   const r = reply(actor.phone).document(doc.url, doc.filename).text(
     intro,
-    ...quoteSummaryLines(q.quote_no, q.customer_name, q.lines, q.delivery_fee_ngn, q.total_ngn),
+    ...quoteSummaryLines(q.quote_no, q.customer_name, q.lines, q.delivery_fee_ngn, q.total_ngn, { discount: q.discount_ngn, vat: q.vat_ngn, vatPercent: q.vat_percent }),
     q.customer_phone ? `📞 ${displayPhone(q.customer_phone)}` : '',
     q.payment_plan?.length ? '*Payment plan*' : '',
     ...(q.payment_plan ?? []).map((p) => `   ${planLine(p, issuedOn(q))}`),
@@ -99,8 +107,17 @@ export async function createQuoteFull(actor: Actor, req: QuoteRequest): Promise<
   const lines: QuoteLine[] = req.lines.filter((l) => l.item_name?.trim() && l.quantity > 0 && l.unit_price_ngn >= 0).slice(0, MAX_LINES)
     .map((l) => ({ item: l.item_name.trim().slice(0, 60), qty: l.quantity, unit: Math.round(l.unit_price_ngn), ...(cleanDetail(l.item_detail) ? { detail: cleanDetail(l.item_detail) } : {}) }));
   if (!lines.length) return { reply: reply(actor.phone).text('I need the items and prices for an invoice, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k, valid 3 days_') };
+  // An invoice is made FOR someone: the name is never optional.
+  const forWhom = req.customer_name?.trim().slice(0, 60) ?? '';
+  if (forWhom.length < 2) return { reply: reply(actor.phone).text('Who is the invoice for? Please give the customer\'s name, like: _invoice for Mama Tunde: 2 lace 50k each and 1 gele 5k_') };
+  const email = req.customer_email?.trim() ?? '';
+  if (email && !validEmail(email)) return { reply: reply(actor.phone).text('That email does not look right. Please check it, or leave it out.') };
+  const address = req.customer_address?.trim().replace(/\s+/g, ' ').slice(0, 200) ?? '';
+  const sum0 = lines.reduce((a, l) => a + lineTotal(l), 0);
+  if ((req.discount_ngn ?? 0) >= sum0 && (req.discount_ngn ?? 0) > 0) return { reply: reply(actor.phone).text('The discount can not be as much as the items. Please check it.') };
   const delivery = Math.max(0, Math.round(req.delivery_fee_ngn ?? 0));
-  const total = quoteTotal(lines, delivery);
+  const calc = quoteBreakdown(lines, delivery, req.discount_ngn ?? 0, req.vat_percent ?? 0);
+  const total = calc.total;
   if (!(total > 0)) return { reply: reply(actor.phone).text('That invoice adds up to ₦0. Please give me the prices, like: _2 lace 50k each_') };
   if (!(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) return { reply: await quotaReply(actor, 'pdf_receipts_used_this_month') };
   // A failure is retried and the retry reuses this charge (the ledger); only without the ledger is the allowance given back at once.
@@ -113,7 +130,7 @@ export async function createQuoteFull(actor: Actor, req: QuoteRequest): Promise<
     const planCaps = PLANS[actor.business.subscription_tier];
     const today = watDateKey();
     const until = planCaps.quoteExpiry ? validUntil(today, req.valid_days ?? DEFAULT_VALID_DAYS) : null;
-    const customer = req.customer_name?.trim().slice(0, 60) || null;
+    const customer = forWhom;
 
     // The customer's number: what the owner said, else what we already hold for that customer.
     // Staff only get a number they typed themselves: the stored one is customer data (and would be printed on the PDF they receive).
@@ -136,7 +153,12 @@ export async function createQuoteFull(actor: Actor, req: QuoteRequest): Promise<
       if (last.error) return { reply: await failed() };
       const no = Number(last.data?.quote_no ?? 0) + 1;
       const base = { business_id: actor.business.id, quote_no: no, customer_name: customer, lines, delivery_fee_ngn: delivery, total_ngn: total, valid_until: until, note: req.note?.trim().slice(0, 160) || null };
-      let ins = await db.from('quotes').insert({ ...base, customer_phone: phone, payment_plan: paymentPlan, ...(opKey ? { op_key: opKey } : {}) }).select('*').single();
+      const details = { customer_address: address || null, customer_email: email || null, discount_ngn: calc.discount, vat_percent: calc.vatPercent, vat_ngn: calc.vat };
+      const hasDetails = !!(address || email || calc.discount || calc.vat);
+      let ins = await db.from('quotes').insert({ ...base, ...details, customer_phone: phone, payment_plan: paymentPlan, ...(opKey ? { op_key: opKey } : {}) }).select('*').single();
+      // Migration 050 not run yet: an invoice with a discount, VAT, address or email must NOT be saved without them (the total would not match what was saved), so say so.
+      if (ins.error && hasDetails && (ins.error.code === '42703' || ins.error.code === 'PGRST204' || /column/i.test(ins.error.message))) return { reply: await failed() };
+      if (ins.error && (ins.error.code === '42703' || ins.error.code === 'PGRST204' || /column/i.test(ins.error.message))) ins = await db.from('quotes').insert({ ...base, customer_phone: phone, payment_plan: paymentPlan, ...(opKey ? { op_key: opKey } : {}) }).select('*').single();
       // Migration 013 not run yet: save the invoice without the new columns rather than failing. This invoice still shows the phone and plan.
       if (ins.error && (ins.error.code === '42703' || ins.error.code === 'PGRST204' || /column/i.test(ins.error.message))) ins = await db.from('quotes').insert(base).select('*').single();
       if (!ins.error) row = { ...toRow(ins.data as Record<string, unknown>), customer_phone: phone, payment_plan: paymentPlan };
@@ -209,13 +231,19 @@ export async function quotePaid(actor: Actor, ref: { no?: number; id?: string },
     // The whole invoice becomes a sale. The money received is spread over the lines in order; what is left unpaid becomes the customer's debt.
     let left = paidNow;
     const take = (lineTotalNgn: number) => { const t = Math.min(lineTotalNgn, left); left -= t; return t; };
-    const drafts: TxnDraft[] = q.lines.map((l) => ({
-      tx_type: 'sale', description: `${l.qty} × ${l.item}${l.detail ? ` (${l.detail})` : ''}`, category: 'Sales', quantity: l.qty, unit_price_ngn: l.unit, total_amount_ngn: lineTotal(l),
-      amount_paid_ngn: take(lineTotal(l)), payment_method: method, item_name: l.item, customer_name: q.customer_name,
+    // A discount is spread over the lines in proportion (so each sale is what the customer really paid for it); VAT is its own line, like Delivery.
+    const nets = lineNets(q.lines, q.discount_ngn ?? 0);
+    const drafts: TxnDraft[] = q.lines.map((l, i) => ({
+      tx_type: 'sale', description: `${l.qty} × ${l.item}${l.detail ? ` (${l.detail})` : ''}`, category: 'Sales', quantity: l.qty, unit_price_ngn: Math.round(nets[i]! / l.qty), total_amount_ngn: nets[i]!,
+      amount_paid_ngn: take(nets[i]!), payment_method: method, item_name: l.item, customer_name: q.customer_name,
     }));
     if (q.delivery_fee_ngn > 0) drafts.push({
       tx_type: 'sale', description: 'Delivery', category: 'Sales', quantity: 1, unit_price_ngn: q.delivery_fee_ngn, total_amount_ngn: q.delivery_fee_ngn,
       amount_paid_ngn: take(q.delivery_fee_ngn), payment_method: method, item_name: null, customer_name: q.customer_name,
+    });
+    if ((q.vat_ngn ?? 0) > 0) drafts.push({
+      tx_type: 'sale', description: `VAT (${q.vat_percent}%)`, category: 'Sales', quantity: 1, unit_price_ngn: q.vat_ngn!, total_amount_ngn: q.vat_ngn!,
+      amount_paid_ngn: take(q.vat_ngn!), payment_method: method, item_name: null, customer_name: q.customer_name,
     });
     const { batchId } = await createPendingBatch(actor, source, drafts);
     // confirmAndRespond is what confirms the batch (and replies with the profit line, stock warnings, Undo and receipt buttons).

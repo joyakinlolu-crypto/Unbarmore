@@ -190,11 +190,13 @@ export function receiptPdf(r: ReceiptInput): Promise<Buffer> {
 
 export interface QuoteInput {
   businessName: string; rcNumber: string | null; logo?: Buffer | null;
-  quoteLabel: string; dateWat: string; customerName: string | null; customerPhone?: string | null; businessContact?: string | null;
+  quoteLabel: string; dateWat: string; customerName: string | null; customerPhone?: string | null; customerAddress?: string | null; customerEmail?: string | null; businessContact?: string | null;
   /** Payment plan lines, e.g. "Deposit: ₦53,500 on issue". */
   planLines?: string[];
   lines: { item: string; detail?: string | null; qty: number; unit: number; amount: number }[];
   deliveryFee: number; total: number;
+  /** Shown (with the items' subtotal) only when there is a discount or VAT. */
+  discount?: number; vatPercent?: number; vat?: number; subtotal?: number;
   /** "Thu 4 Dec". Omitted on plans without a validity window. */
   validUntilLabel?: string | null;
   payDetails?: string | null;
@@ -215,6 +217,8 @@ export function quotePdf(q: QuoteInput): Promise<Buffer> {
     doc.font('reg').fontSize(9).fillColor(BRAND.muted);
     doc.text(`Date: ${q.dateWat}`);
     doc.text(`Billed to: ${[q.customerName ?? 'Valued customer', q.customerPhone].filter(Boolean).join(' · ')}`);
+    if (q.customerAddress) doc.text(q.customerAddress, { width: doc.page.width - doc.page.margins.left - doc.page.margins.right });
+    if (q.customerEmail) doc.text(q.customerEmail);
     if (q.validUntilLabel) { doc.font('bold').fillColor(BRAND.red).text(`Valid until: ${q.validUntilLabel}`); }
     doc.moveDown();
 
@@ -237,6 +241,14 @@ export function quotePdf(q: QuoteInput): Promise<Buffer> {
 
     doc.moveTo(x, doc.y).lineTo(x + w, doc.y).strokeColor(BRAND.line).stroke();
     doc.moveDown(0.5);
+    // Subtotal, discount and VAT lines only when there is a discount or VAT (an ordinary invoice looks exactly as before)
+    if ((q.discount ?? 0) > 0 || (q.vat ?? 0) > 0) {
+      const sum = (label: string, value: string, color: string = BRAND.ink) => { const sy = doc.y; doc.font('reg').fontSize(9).fillColor(color); doc.text(label, x + w * 0.3, sy, { width: w * 0.4, align: 'right' }); doc.text(value, x + w * 0.7, sy, { width: w * 0.3, align: 'right' }); doc.y = sy + 13; doc.x = x; };
+      sum('Items', ngn(q.subtotal ?? q.lines.reduce((a, l) => a + l.amount, 0)));
+      if ((q.discount ?? 0) > 0) sum('Discount', `-${ngn(q.discount!)}`, BRAND.red);
+      if ((q.vat ?? 0) > 0) sum(`VAT (${q.vatPercent}%)`, ngn(q.vat!));
+      doc.moveDown(0.3);
+    }
     const y = doc.y;
     doc.font('bold').fontSize(12).fillColor(BRAND.ink);
     doc.text('TOTAL TO PAY', x + w * 0.3, y, { width: w * 0.4, align: 'right' });

@@ -72,6 +72,32 @@ describe('making an invoice', () => {
   });
 });
 
+describe('details: name required, address, email, discount, VAT', () => {
+  const D = { ...NEW, delivery: 2000, valid_days: 5, address: '12 Bode Thomas Street, Surulere', email: 'ada@example.com', discount: 5000, vat_percent: 7.5 };
+  it('the customer name is required: no name, or one letter, is refused by the shape', () => {
+    const ok = (e: unknown) => AppInvoiceRequestSchema.safeParse({ ...B, ...(e as object) }).success;
+    expect(ok({ ...D, request_id: 'req-12345678' })).toBe(true);
+    for (const bad of [{ customer: undefined }, { customer: '' }, { customer: ' ' }, { customer: 'A' }]) expect(ok({ ...D, request_id: 'req-12345678', ...bad }), JSON.stringify(bad)).toBe(false);
+    expect(ok({ ...D, request_id: 'req-12345678', vat_percent: 101 })).toBe(false); expect(ok({ ...D, request_id: 'req-12345678', discount: -1 })).toBe(false);
+  });
+  it('the address, email, discount and VAT are saved, the total is right, and the list shows them', async () => {
+    const r = await invoicesForApp(actor(), req({ ...D, request_id: rid() }));
+    // items: 2 × 50,000 + 1 × 5,000 = 105,000; − 5,000 discount + 2,000 delivery = 102,000; VAT 7.5% = 7,650; total 109,650
+    expect(r.ok && r.invoices[0]).toMatchObject({ customer: 'Mama Ngozi', address: '12 Bode Thomas Street, Surulere', email: 'ada@example.com', subtotal: 105000, discount: 5000, vatPercent: 7.5, vat: 7650, total: 109650 });
+    expect(spy.pdfs[0]).toMatchObject({ customerAddress: '12 Bode Thomas Street, Surulere', customerEmail: 'ada@example.com', subtotal: 105000, discount: 5000, vatPercent: 7.5, vat: 7650, total: 109650 });
+  });
+  it('a discount as big as the items, or a bad email, is refused with a plain message and nothing is made', async () => {
+    expect(await invoicesForApp(actor(), req({ ...D, discount: 105000, request_id: rid() }))).toMatchObject({ ok: false, code: 'refused', message: expect.stringContaining('discount') });
+    expect(await invoicesForApp(actor(), req({ ...D, email: 'nope', request_id: rid() }))).toMatchObject({ ok: false, code: 'refused', message: expect.stringContaining('email') });
+    expect(quotes()).toHaveLength(0);
+  });
+  it('marking it paid records sales that add up to the invoice (items after discount, delivery, VAT)', async () => {
+    await invoicesForApp(actor(), req({ ...D, request_id: rid() })); quotes()[0]!.id = '11111111-1111-4111-8111-111111111111';
+    await invoicesForApp(actor(), req({ action: 'paid', id: '11111111-1111-4111-8111-111111111111', method: 'cash' }));
+    const rows = mem.tables.transactions ?? []; expect(rows.reduce((a, t) => a + Number(t.total_amount_ngn), 0)).toBe(109650); expect(rows.map((t) => t.description)).toContain('VAT (7.5%)');
+  });
+});
+
 describe('what each button does', () => {
   const make = async () => { await invoicesForApp(actor(), req({ ...NEW, request_id: rid() })); quotes()[0]!.id = '11111111-1111-4111-8111-111111111111'; return String(quotes()[0]!.id); };
   it('mark paid: the invoice becomes sales in the books (one entry per line and delivery), once', async () => {

@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   confirmed: [] as string[],
   quota: { ok: true },
   failInsertWith23505Once: { on: false },
+  missingDetailColumns: { on: false },
   businessUpdates: [] as Record<string, unknown>[],
   otherUpdates: [] as { table: string; patch: unknown }[],
 }));
@@ -36,6 +37,7 @@ vi.mock('../db/supabase.js', () => {
       if (name === 'customers') { if (op === 'update') m.otherUpdates.push({ table: name, patch }); return { data: null, error: null }; }
       if (op === 'insert') {
         if (m.failInsertWith23505Once.on) { m.failInsertWith23505Once.on = false; return { data: null, error: { code: '23505' } }; }
+        if (m.missingDetailColumns.on && 'customer_address' in patch) return { data: null, error: { code: '42703', message: 'column "customer_address" does not exist' } };   // migration 050 not run yet
         const row = { id: `q-${m.quotes.length + 1}`, status: 'open', paid_method: null, ...patch };
         m.quotes.push(row); return { data: row, error: null };
       }
@@ -161,8 +163,8 @@ describe('creating a quote', () => {
   });
   it('with bank details saved there is no tip; nothing to quote → asks, writes nothing', async () => {
     expect(body(await createQuote(actor('starter_5k', { pay_details: 'GTBank 0123456789' }), req))).not.toContain('MY ACCOUNT');
-    expect(body(await createQuote(actor(), { customer_name: 'X', lines: [] }))).toContain('items and prices');
-    expect(body(await createQuote(actor(), { lines: [{ item_name: 'Gift', quantity: 1, unit_price_ngn: 0 }] }))).toContain('₦0');
+    expect(body(await createQuote(actor(), { customer_name: 'Ada', lines: [] }))).toContain('items and prices');
+    expect(body(await createQuote(actor(), { customer_name: 'Ada', lines: [{ item_name: 'Gift', quantity: 1, unit_price_ngn: 0 }] }))).toContain('₦0');
     expect(m.quotes).toHaveLength(1);
   });
   it('a free plan that has used its PDFs this month is stopped by the same quota as receipts', async () => {
@@ -468,10 +470,11 @@ describe('invoice: customer phone, payment plan, part-payments', () => {
     expect((due!.patch as { debt_due_date: string }).debt_due_date).toBe(m.quotes[0]!.payment_plan[1].due);
   });
   it('a part-payment needs a name; more than the invoice is refused; asking how they paid keeps the amount', async () => {
-    await createQuote(actor(), { lines: [{ item_name: 'Lace', quantity: 1, unit_price_ngn: 50_000 }] });          // no customer name
+    await createQuote(actor(), { customer_name: 'Ada', lines: [{ item_name: 'Lace', quantity: 1, unit_price_ngn: 50_000 }] });
+    m.quotes[0]!.customer_name = null;          // an older invoice, made before the name became required
     expect(body(await quotePaid(actor(), { no: 1 }, 'cash', 20_000))).toContain('need the customer\'s name'); expect(m.batches).toHaveLength(0); expect(m.quotes[0]!.status).toBe('open');
     expect(body(await quotePaid(actor(), { no: 1 }, 'cash', 60_000))).toContain('more than the invoice');
-    await createQuote(actor(), { customer_name: 'Ada', lines: [{ item_name: 'Lace', quantity: 1, unit_price_ngn: 50_000 }] });
+    await createQuote(actor(), { customer_name: 'Ada', lines: [{ item_name: 'Lace', quantity: 1, unit_price_ngn: 50_000 }] });   // the second invoice
     const ask = await quotePaid(actor(), { no: 2 }, null, 20_000);
     expect(buttons(ask)).toEqual(['QPM:q-2:transfer:20000', 'QPM:q-2:cash:20000', 'QPM:q-2:pos:20000']); expect(m.batches).toHaveLength(0);
   });
@@ -503,5 +506,41 @@ describe('invoice: customer phone, payment plan, part-payments', () => {
     const pdf = await receiptPdf({ businessName: 'Ada Fabrics', rcNumber: 'BN 7978345', businessContact: 'Tel 0802 000 1111 · 12 Bode Street, Ibadan', receiptNumber: 'R1', dateWat: '28 Nov 2026', customerName: 'Mama Tunde', customerPhone: '0803 123 4567', lines: [{ description: '1 × Gele', quantity: 1, unitPrice: 5_000, amount: 5_000 }], amountPaid: 5_000, paymentMethod: 'cash' });
     fs.writeFileSync('/tmp/r-issuer.pdf', pdf); const t = execFileSync('pdftotext', ['-layout', '/tmp/r-issuer.pdf', '-'], { encoding: 'utf8' });
     for (const s of ['RECEIPT', 'Ada Fabrics', 'BN 7978345', 'Tel 0802 000 1111', '12 Bode Street, Ibadan', 'Issued to: Mama Tunde · 0803 123 4567']) expect(t).toContain(s);
+  });
+});
+
+
+describe('invoice details: name required, address, email, discount, VAT', () => {
+  const lines = [{ item_name: 'Lace', quantity: 2, unit_price_ngn: 50_000 }, { item_name: 'Gele', quantity: 1, unit_price_ngn: 5_000 }];   // items ₦105,000
+  it('no customer name: asked for, nothing written, no PDF charge', async () => {
+    for (const none of [undefined, '', ' ', 'A']) { expect(body(await createQuote(actor(), { customer_name: none, lines }))).toContain('Who is the invoice for'); }
+    expect(m.quotes).toHaveLength(0);
+  });
+  it('the address and email are kept on the invoice; a bad email is refused', async () => {
+    expect(body(await createQuote(actor(), { customer_name: 'Ada', customer_address: '  12 Bode Thomas   Street,  Surulere ', customer_email: 'ada@example.com', lines }))).toContain('INV-001');
+    expect(m.quotes[0]).toMatchObject({ customer_address: '12 Bode Thomas Street, Surulere', customer_email: 'ada@example.com' });
+    expect(body(await createQuote(actor(), { customer_name: 'Ada', customer_email: 'not an email', lines }))).toContain('email does not look right'); expect(m.quotes).toHaveLength(1);
+  });
+  it('discount comes off the items, delivery is added, VAT is charged on all of that: ₦105,000 − ₦5,000 + ₦2,000 = ₦102,000, VAT 7.5% = ₦7,650, total ₦109,650', async () => {
+    await createQuote(actor(), { customer_name: 'Ada', delivery_fee_ngn: 2_000, discount_ngn: 5_000, vat_percent: 7.5, lines });
+    expect(m.quotes[0]).toMatchObject({ discount_ngn: 5_000, vat_percent: 7.5, vat_ngn: 7_650, delivery_fee_ngn: 2_000, total_ngn: 109_650 });
+  });
+  it('migration 050 not run yet: an invoice WITH a discount, VAT, address or email is not saved without them (its total would not match); an ordinary invoice still works', async () => {
+    m.missingDetailColumns.on = true;
+    expect(body(await createQuote(actor(), { customer_name: 'Ada', discount_ngn: 5_000, vat_percent: 7.5, lines }))).toContain('quick update'); expect(m.quotes).toHaveLength(0);
+    expect(body(await createQuote(actor(), { customer_name: 'Ada', lines }))).toContain('INV-001'); expect(m.quotes).toHaveLength(1);
+    m.missingDetailColumns.on = false;
+  });
+  it('a discount as big as the items is refused; no VAT and no discount is exactly as before', async () => {
+    expect(body(await createQuote(actor(), { customer_name: 'Ada', discount_ngn: 105_000, lines }))).toContain('discount can not be as much'); expect(m.quotes).toHaveLength(0);
+    await createQuote(actor(), { customer_name: 'Ada', lines }); expect(m.quotes[0]).toMatchObject({ total_ngn: 105_000, discount_ngn: 0, vat_ngn: 0 });
+  });
+  it('marking it paid records what the customer really paid: the discount spread over the items, VAT and delivery as their own lines, adding up to the invoice', async () => {
+    await createQuote(actor(), { customer_name: 'Ada', delivery_fee_ngn: 2_000, discount_ngn: 5_000, vat_percent: 7.5, lines });
+    await quotePaid(actor(), { no: 1 }, 'cash');
+    const d = m.batches[0] as { description: string; total_amount_ngn: number; amount_paid_ngn: number }[];
+    expect(d.map((x) => x.description)).toEqual(['2 × Lace', '1 × Gele', 'Delivery', 'VAT (7.5%)']);
+    expect(d.reduce((a, x) => a + x.total_amount_ngn, 0)).toBe(109_650); expect(d.reduce((a, x) => a + x.amount_paid_ngn, 0)).toBe(109_650);
+    expect(d[0]!.total_amount_ngn + d[1]!.total_amount_ngn).toBe(100_000);       // ₦105,000 − ₦5,000
   });
 });
