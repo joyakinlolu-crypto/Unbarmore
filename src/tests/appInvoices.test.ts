@@ -81,6 +81,13 @@ describe('what each button does', () => {
     const rows = mem.tables.transactions ?? []; expect(rows).toHaveLength(3); expect(rows.reduce((a, t) => a + Number(t.total_amount_ngn), 0)).toBe(107000); expect(rows.every((t) => t.tx_type === 'sale')).toBe(true);
     expect(await invoicesForApp(actor(), req({ action: 'paid', id, method: 'transfer' }))).toMatchObject({ ok: false }); expect(mem.tables.transactions).toHaveLength(3);
   });
+  it('the sales are labelled as made in the app; marking it paid on WhatsApp stays labelled WhatsApp', async () => {
+    const id = await make(); await invoicesForApp(actor(), req({ action: 'paid', id, method: 'cash' }));
+    expect((mem.tables.transactions ?? []).every((t) => t.source_channel === 'web_form')).toBe(true);
+    mem.tables.transactions = []; quotes()[0]!.status = 'open';
+    const { quotePaid } = await import('../flows/quotes.js'); await quotePaid(actor(), { id }, 'cash');
+    expect((mem.tables.transactions ?? []).length).toBeGreaterThan(0); expect((mem.tables.transactions ?? []).every((t) => t.source_channel === 'whatsapp_text')).toBe(true);
+  });
   it('a part-payment records what came in and says what is still owed', async () => {
     const id = await make();
     const r = await invoicesForApp(actor(), req({ action: 'paid', id, method: 'cash', amount: 50000 }));

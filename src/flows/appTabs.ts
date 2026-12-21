@@ -71,7 +71,7 @@ async function perform(actor: Actor, req: AppTabRequest, lbl: string): Promise<R
     case 'deposit': return addDeposit(actor, lbl, req.amount, (req.method ?? null) as TabMethod | null);
     case 'name': return setGuestName(actor, lbl, req.guest);
     case 'phone': { const p = normalisePhone(req.phone); return p ? setGuestPhone(actor, lbl, p) : null; }
-    case 'checkout': return checkoutTab(actor, lbl, req.pay ?? null, req.paid_amount ?? null);
+    case 'checkout': return checkoutTab(actor, lbl, req.pay ?? null, req.paid_amount ?? null, 'web_form');
     case 'cancel': return cancelTab(actor, lbl);
     default: return null;
   }

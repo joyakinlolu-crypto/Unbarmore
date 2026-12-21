@@ -84,7 +84,7 @@ export async function invoicesForApp(actor: Actor, req: AppInvoiceRequest): Prom
       return done('Sent to your WhatsApp. Forward it to your customer.', { sent: true });
     }
     if (req.action === 'paid') {
-      const r = await quotePaid(actor, { id: q.id }, req.method, req.amount ?? null);
+      const r = await quotePaid(actor, { id: q.id }, req.method, req.amount ?? null, 'web_form');
       const now = await findQuote(actor.business.id, { id: q.id });
       if (now?.status === 'paid' && q.status === 'open') {
         const partial = (req.amount ?? q.total_ngn) < q.total_ngn;

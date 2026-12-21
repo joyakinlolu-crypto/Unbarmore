@@ -3,7 +3,7 @@
  * Charges and deposits are insert-only rows, so two staff members adding at once never overwrite each other. Nothing reaches the books until checkout.
  * Off for every shop until an admin switches it on for one (businesses.tabs_enabled, migration 046).
  */
-import { createPendingBatch, db, upsertCustomer, type Actor } from '../db/supabase.js';
+import { createPendingBatch, db, upsertCustomer, type Actor, type SourceChannel } from '../db/supabase.js';
 import { normalisePhone } from '../lib/waLink.js';
 import { realBuyerName } from '../lib/placeholderName.js';
 import { displayPhone } from '../lib/phone.js';
@@ -193,7 +193,8 @@ export async function tabsList(actor: Actor): Promise<Reply> {
 // ───────────── Checkout ─────────────
 
 /** "ROOM 4 CHECKOUT": show the bill and, if money is still owed, ask how it was paid. The tab is not closed until it is answered. */
-export async function checkoutTab(actor: Actor, labelRaw: string, pay: TabMethod | 'owes' | null, paidAmount: number | null = null): Promise<Reply> {
+/** `source`: where the checkout was made, so the sales it creates are labelled right in the Money list (WhatsApp by default, the app when the app asked). */
+export async function checkoutTab(actor: Actor, labelRaw: string, pay: TabMethod | 'owes' | null, paidAmount: number | null = null, source: SourceChannel = 'whatsapp_text'): Promise<Reply> {
   if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
   if (!can(actor, 'tab_checkout')) return ownerOnlyReply(actor, 'tab_checkout');
   const label = cleanLabel(labelRaw);
@@ -224,7 +225,7 @@ export async function checkoutTab(actor: Actor, labelRaw: string, pay: TabMethod
   if (!claim.data) return reply(actor.phone).text(`*${label}* was already checked out ✅`);
   try {
     const drafts = checkoutDrafts({ label, tabId: tab.id, guest: tab.guest_name, items, deposits: pays, payNow });
-    const { batchId } = await createPendingBatch(actor, 'whatsapp_text', drafts);
+    const { batchId } = await createPendingBatch(actor, source, drafts);
     await db.from('tabs').update({ checkout_batch_id: batchId }).eq('id', tab.id);
     const r = await confirmAndRespond(actor, batchId);
     const still = owes ? b.balance : payNow ? b.balance - payNow.amount : 0;
