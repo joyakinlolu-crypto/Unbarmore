@@ -3,6 +3,7 @@ import path from 'node:path';
 import { ngn } from '../lib/money.js';
 import { profitStatusFor } from '../lib/profit.js';
 import { tint as tintOf } from '../lib/brandColour.js';
+import { statementLines, type StatementTx } from '../lib/statementRows.js';
 
 // Bundled DejaVu: built-in PDF fonts (Helvetica) have no ₦ glyph.
 const FONT_DIR = path.resolve('assets/fonts');
@@ -11,9 +12,9 @@ const BOLD = path.join(FONT_DIR, 'DejaVuSans-Bold.ttf');
 
 const BRAND = { ink: '#0B1F17', green: '#0E7A4F', muted: '#6B7280', line: '#E5E7EB', stamp: '#0E7A4F', red: '#B42318' };
 
-function render(build: (doc: PDFKit.PDFDocument) => void, size: 'A5' | 'A4'): Promise<Buffer> {
+function render(build: (doc: PDFKit.PDFDocument) => void, size: 'A5' | 'A4', opts: { margin?: number; pages?: boolean } = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size, margin: size === 'A5' ? 32 : 48, info: { Producer: 'Unbarmore', Creator: 'unbarmore.com' } });
+    const doc = new PDFDocument({ size, margin: opts.margin ?? (size === 'A5' ? 32 : 48), bufferPages: opts.pages ?? false, info: { Producer: 'Unbarmore', Creator: 'unbarmore.com' } });
     doc.registerFont('reg', REG);
     doc.registerFont('bold', BOLD);
     const chunks: Buffer[] = [];
@@ -273,7 +274,7 @@ export function quotePdf(q: QuoteInput): Promise<Buffer> {
   }, 'A5');
 }
 
-// ───────────── Weekly statement (A4) ─────────────
+// ───────────── Statement (A4): listed line by line, like a bank statement ─────────────
 
 export interface StatementInput {
   logo?: Buffer | null;
@@ -295,93 +296,164 @@ export interface StatementInput {
   debtors: { name: string; amount: number; days: number }[];
   deadStock: { name: string; qty: number; days: number }[];
   valueRecovered: number;
+  /** Every confirmed entry of the period. Listed with money in, money out and a running total. */
+  entries?: StatementTx[];
+  /** Date the statement was made, as printed ("21 Dec 2026"). */
+  issuedOn?: string;
 }
 
 export function weeklyStatementPdf(s: StatementInput): Promise<Buffer> {
   return render((doc) => {
-    header(doc, `INCOME & EXPENSE STATEMENT\n${s.periodLabel}`, s.businessName, s.rcNumber, s.logo);
-    const x = doc.page.margins.left;
-    const w = doc.page.width - x - doc.page.margins.right;
+    const M = doc.page.margins.left;
+    const x = M, w = doc.page.width - M * 2, bottom = doc.page.height - 56;
+    const INK = BRAND.ink, MUTED = BRAND.muted, NAVY = '#1E3A8A', LINE = BRAND.line, TINT = '#F1F5F9', GREEN = '#059669', RED = '#E11D48', AMBER = '#B45309';
+    const room = (h: number) => { if (doc.y + h > bottom) { doc.addPage(); doc.y = M; } };
+    const sec = (t: string) => { room(40); doc.moveDown(0.9); doc.font('bold').fontSize(11).fillColor(NAVY).text(t, x, doc.y); doc.moveDown(0.3); };
+    const line = (left: string, right: string, color: string = INK, bold = false) => {
+      room(16); const y = doc.y;
+      doc.font(bold ? 'bold' : 'reg').fontSize(9.5).fillColor(color).text(left, x, y, { width: w * 0.68 });
+      doc.text(right, x + w * 0.68, y, { width: w * 0.32, align: 'right' });
+      doc.x = x; doc.y = y + 15;
+    };
+    const small = (t: string, color: string = MUTED) => { room(14); doc.font('reg').fontSize(8).fillColor(color).text(t, x, doc.y, { width: w }); doc.moveDown(0.3); };
 
-    // KPI tiles
+    // ───── Header: logo (or the name's monogram), name, and the title ─────
+    const S = 48;
+    let drew = false;
+    if (s.logo) { try { doc.image(s.logo, x, M - 2, { fit: [S, S], valign: 'center' }); drew = true; } catch { /* not a usable image: the monogram instead */ } }
+    if (!drew) {
+      doc.roundedRect(x, M - 2, S, S, 9).fillColor(BRAND.green).fill();
+      doc.font('bold').fontSize(18).fillColor('#FFFFFF').text(monogram(s.businessName), x, M - 2 + S / 2 - 10, { width: S, align: 'center', lineBreak: false });
+    }
+    const tx = x + S + 10, tw = w * 0.6 - S;
+    doc.font('bold').fontSize(17).fillColor(NAVY).text(s.businessName, tx, M + 4, { width: tw });
+    if (s.rcNumber) doc.font('reg').fontSize(9).fillColor(MUTED).text(`RC ${s.rcNumber}`, tx, doc.y, { width: tw });
+    doc.font('bold').fontSize(12).fillColor('#2563EB').text('STATEMENT OF ACCOUNT', x, M + 2, { width: w, align: 'right' });
+    doc.font('reg').fontSize(9).fillColor(MUTED).text('Income & Expense Statement', x, M + 18, { width: w, align: 'right' });
+    doc.y = Math.max(doc.y, M + S + 4) + 14;
+
+    // ───── Account details ─────
+    const L = statementLines(s.entries ?? []);
+    const bY = doc.y;
+    doc.roundedRect(x, bY, w, 56, 6).fillColor(TINT).fill();
+    ([['Account name', s.businessName], ['Statement period', s.periodLabel], ['Date issued', s.issuedOn ?? ''], ['Entries listed', String(L.shown)]] as [string, string][]).forEach(([k, v], i) => {
+      const cx = x + 12 + (i % 2) * (w / 2), cy = bY + 9 + Math.floor(i / 2) * 24;
+      doc.font('reg').fontSize(7.5).fillColor(MUTED).text(k.toUpperCase(), cx, cy, { width: w / 2 - 20 });
+      doc.font('bold').fontSize(9.5).fillColor(INK).text(v, cx, cy + 9, { width: w / 2 - 20, lineBreak: false });
+    });
+    doc.y = bY + 68;
+
+    // ───── The four figures that matter ─────
     const real = s.trueProfit !== false && s.cogs !== undefined;
     const paidSales = Math.min(s.revenue, Math.max(0, s.cashIn - s.debtCollected));
-    const owedAmt = Math.max(0, s.revenue - paidSales);   // sold on credit and not paid yet: profit is counted on the paid part only
-    // The same rule as every message: by the VALUE of sales without a cost price, compared with the profit being shown.
-    const scale = owedAmt > 0 && s.revenue > 0 ? paidSales / s.revenue : 1;
+    const owed = Math.max(0, s.revenue - paidSales);       // sold on credit and not paid yet: profit is counted on the paid part only
+    const scale = owed > 0 && s.revenue > 0 ? paidSales / s.revenue : 1;
     const status = real ? profitStatusFor(s.netProfit, (s.unpriced ?? 0) * scale, s.revenue * scale) : 'exact';
     const unknownProfit = real && status === 'unknown';
-    const moneyInOut = s.cashIn - s.expenses - s.restock;
-    const profitTile: [string, string, string] = status === 'partial'
-      ? ['Profit (up to)', `${ngn(s.netProfit)}`, s.netProfit >= 0 ? BRAND.green : BRAND.red]
-      : [owedAmt > 0 ? 'Profit so far' : 'Net Profit', ngn(s.netProfit), s.netProfit >= 0 ? BRAND.green : BRAND.red];
-    const tiles: [string, string, string][] = real
-      ? [
-          ['Sales', ngn(s.revenue), BRAND.ink],
-          unknownProfit ? ['Running costs', ngn(s.expenses), BRAND.ink] : ['Cost of goods + running costs', ngn((s.cogs ?? 0) + s.expenses), BRAND.ink],
-          unknownProfit ? ['Profit', 'Not yet', BRAND.muted] : profitTile,
-        ]
-      : [
-          ['Revenue', ngn(s.revenue), BRAND.ink],
-          ['Expenses + Stock', ngn(s.expenses + s.restock), BRAND.ink],
-          ['Money in − out (as recorded)', ngn(moneyInOut), moneyInOut >= 0 ? BRAND.green : BRAND.red],
-        ];
-    const tw = (w - 16) / 3;
-    const ty = doc.y;
+    const moneyIn = L.truncated || !(s.entries?.length) ? s.cashIn : L.totalIn, moneyOut = L.truncated || !(s.entries?.length) ? s.expenses + s.restock : L.totalOut;
+    const tiles: [string, string, string][] = [
+      ['Money received', ngn(moneyIn), GREEN], ['Money out', ngn(moneyOut), RED], ['Still owed to you', ngn(owed), owed > 0 ? AMBER : INK],
+      real && !unknownProfit ? [owed > 0 ? 'Profit so far' : 'Profit', `${status === 'partial' ? 'up to ' : ''}${ngn(s.netProfit)}`, s.netProfit >= 0 ? GREEN : RED] : ['Profit', 'Not yet', MUTED],
+    ];
+    const tW = (w - 18) / 4, tY = doc.y;
     tiles.forEach(([label, v, color], i) => {
-      const tx = x + i * (tw + 8);
-      doc.roundedRect(tx, ty, tw, 56, 6).fillColor('#F6F8F7').fill();
-      doc.font('reg').fontSize(8).fillColor(BRAND.muted).text(label.toUpperCase(), tx + 10, ty + 10, { width: tw - 20 });
-      doc.font('bold').fontSize(16).fillColor(color).text(v, tx + 10, ty + 26, { width: tw - 20 });
+      const tx2 = x + i * (tW + 6);
+      doc.roundedRect(tx2, tY, tW, 46, 5).lineWidth(0.8).strokeColor(LINE).stroke();
+      doc.font('reg').fontSize(7.5).fillColor(MUTED).text(label.toUpperCase(), tx2 + 8, tY + 8, { width: tW - 14, lineBreak: false });
+      doc.font('bold').fontSize(status === 'partial' && i === 3 ? 10.5 : 12).fillColor(color).text(v, tx2 + 8, tY + 23, { width: tW - 14, lineBreak: false });
     });
-    doc.y = ty + 66;
-    doc.x = x;
-    doc.font('reg').fontSize(8).fillColor(BRAND.muted).text(
-      unknownProfit
-        ? `I can't calculate your actual profit yet. Please add the cost price of the goods you sell. ${ngn(s.unpriced ?? 0)} of the ${ngn(s.revenue)} sold has no cost price yet.`
-        : real
-        ? `Profit = sales − cost of the goods sold − running costs. Stock bought this period (${ngn(s.restock)}) is stock on the shelf, not a cost.${(s.unpriced ?? 0) > 0 ? ` ${ngn(s.unpriced ?? 0)} of sales have no cost price yet, so the real profit is between ${ngn(s.netProfit - (s.unpriced ?? 0) * scale)} and ${ngn(s.netProfit)}.` : ''}`
-        : `Money in minus money out (as recorded) = money received − expenses − stock bought. ${'This is not your bank or cash balance.'} Cost prices are not set up yet, so profit is not shown.`,
-      x, doc.y, { width: w },
-    );
-    doc.moveDown(0.4);
+    doc.y = tY + 56; doc.x = x;
 
-    const section = (title: string) => {
-      doc.moveDown(0.6);
-      doc.font('bold').fontSize(11).fillColor(BRAND.ink).text(title, x);
-      doc.moveDown(0.3);
-    };
-    const line = (left: string, right: string, color = BRAND.ink) => {
+    // ───── Transactions ─────
+    sec('Transactions');
+    const cols = [{ k: 'Date', w: 72, a: 'left' as const }, { k: 'Details', w: 168, a: 'left' as const }, { k: 'Paid by', w: 46, a: 'left' as const }, { k: 'Money in', w: 74, a: 'right' as const }, { k: 'Money out', w: 74, a: 'right' as const }, { k: 'Running total', w: w - 72 - 168 - 46 - 74 - 74, a: 'right' as const }];
+    const xs = cols.reduce<number[]>((a, c, i) => [...a, i === 0 ? x : a[i - 1]! + cols[i - 1]!.w], []);
+    const head = () => {
       const y = doc.y;
-      doc.font('reg').fontSize(9).fillColor(color).text(left, x, y, { width: w * 0.7 });
-      doc.text(right, x + w * 0.7, y, { width: w * 0.3, align: 'right' });
-      doc.x = x;
+      doc.rect(x, y, w, 18).fillColor(NAVY).fill();
+      cols.forEach((c, i) => doc.font('bold').fontSize(8).fillColor('#FFFFFF').text(c.k, xs[i]! + 5, y + 5, { width: c.w - 10, align: c.a, lineBreak: false }));
+      doc.y = y + 18; doc.x = x;
     };
+    if (L.lines.length === 0) small(s.entries ? 'No entries in this period.' : 'The individual entries are not listed on this statement.');
+    else {
+      room(60); head();
+      L.lines.forEach((t, idx) => {
+        doc.font('reg').fontSize(8.5);
+        const dh = doc.heightOfString(t.details, { width: cols[1]!.w - 10 });
+        doc.fontSize(7);
+        const nh = t.note ? doc.heightOfString(t.note, { width: cols[1]!.w - 10 }) + 1 : 0;
+        const rh = Math.max(16, dh + nh + 8);
+        if (doc.y + rh > bottom) { doc.addPage(); doc.y = M; head(); }
+        const y = doc.y;
+        if (idx % 2 === 1) doc.rect(x, y, w, rh).fillColor('#F8FAFC').fill();
+        doc.font('reg').fontSize(8).fillColor(INK).text(t.date, xs[0]! + 5, y + 4, { width: cols[0]!.w - 6, lineBreak: false });
+        doc.fontSize(8.5).text(t.details, xs[1]! + 5, y + 4, { width: cols[1]!.w - 10 });
+        if (t.note) doc.font('reg').fontSize(7).fillColor(t.note.startsWith('Stock') ? MUTED : AMBER).text(t.note, xs[1]! + 5, y + 4 + dh, { width: cols[1]!.w - 10 });
+        doc.font('reg').fontSize(8).fillColor(MUTED).text(t.method, xs[2]! + 5, y + 4, { width: cols[2]!.w - 6, lineBreak: false });
+        doc.fontSize(8.5).fillColor(GREEN).text(t.moneyIn > 0 ? ngn(t.moneyIn) : '', xs[3]! + 5, y + 4, { width: cols[3]!.w - 10, align: 'right', lineBreak: false });
+        doc.fillColor(RED).text(t.moneyOut > 0 ? ngn(t.moneyOut) : '', xs[4]! + 5, y + 4, { width: cols[4]!.w - 10, align: 'right', lineBreak: false });
+        doc.fillColor(t.running < 0 ? RED : INK).text(`${t.running < 0 ? '-' : ''}${ngn(Math.abs(t.running))}`, xs[5]! + 5, y + 4, { width: cols[5]!.w - 10, align: 'right', lineBreak: false });
+        doc.moveTo(x, y + rh).lineTo(x + w, y + rh).lineWidth(0.4).strokeColor(LINE).stroke();
+        doc.y = y + rh; doc.x = x;
+      });
+      room(24);
+      const y2 = doc.y;
+      doc.rect(x, y2, w, 20).fillColor(TINT).fill();
+      doc.font('bold').fontSize(8.5).fillColor(INK).text('TOTALS', xs[1]! + 5, y2 + 6, { width: 120, lineBreak: false });
+      doc.fillColor(GREEN).text(ngn(L.totalIn), xs[3]! + 5, y2 + 6, { width: cols[3]!.w - 10, align: 'right', lineBreak: false });
+      doc.fillColor(RED).text(ngn(L.totalOut), xs[4]! + 5, y2 + 6, { width: cols[4]!.w - 10, align: 'right', lineBreak: false });
+      doc.fillColor(INK).text(`${L.totalIn - L.totalOut < 0 ? '-' : ''}${ngn(Math.abs(L.totalIn - L.totalOut))}`, xs[5]! + 5, y2 + 6, { width: cols[5]!.w - 10, align: 'right', lineBreak: false });
+      doc.y = y2 + 26; doc.x = x;
+      small('Running total = money in minus money out, as recorded. This is not your bank or cash balance. A sale on credit counts only what was paid; what is still owed is noted under it and is not money received.');
+      if (L.truncated) small(`Only the first ${L.shown} entries are listed. The figures above come from all of them.`, AMBER);
+    }
 
-    section('Cash movement');
-    line('Cash & transfers received', ngn(s.cashIn));
-    line('…of which old debts paid (as recorded)', ngn(s.debtCollected));
-    if (s.valueRecovered > 0) line('Estimated margin protected by price updates (all-time, an estimate, not cash)', ngn(s.valueRecovered), BRAND.green);
+    // ───── Profit summary ─────
+    sec('Profit summary');
+    if (owed > 0 || s.debtCollected > 0) {
+      line('Sold in the period', ngn(s.revenue)); line('Money received', ngn(s.cashIn), INK, true);
+      if (s.debtCollected > 0) line('…of which old debts collected', ngn(s.debtCollected));
+      if (owed > 0) line('Sold on credit, still owed', ngn(owed), AMBER);
+    } else { line('Sales (revenue)', ngn(s.revenue)); line('Money received', ngn(s.cashIn)); }
+    if (real && unknownProfit) {
+      line('Running costs', ngn(s.expenses)); line('Memo: stock bought (on the shelf, not a cost)', ngn(s.restock));
+      room(40); doc.font('bold').fontSize(9.5).fillColor(AMBER).text("Profit: I can't calculate your actual profit yet.", x);
+      doc.font('reg').fontSize(8.5).fillColor(AMBER).text(`Please add the cost price of the goods you sell. ${ngn(s.unpriced ?? 0)} of the ${ngn(s.revenue)} sold has no cost price yet.`, x); doc.moveDown(0.3);
+    } else if (real) {
+      const cogsPaid = owed > 0 && s.revenue > 0 ? (s.cogs ?? 0) * (paidSales / s.revenue) : (s.cogs ?? 0);
+      line(`Cost of the goods sold${owed > 0 ? ' (paid part)' : ''}`, ngn(cogsPaid)); line('Running costs (rent, fuel, staff…)', ngn(s.expenses));
+      line(owed > 0 ? 'Profit so far (money received only)' : status === 'partial' ? 'Profit (up to)' : 'Net profit', ngn(s.netProfit), s.netProfit >= 0 ? GREEN : RED, true);
+      if (status === 'partial') line('…range, because some costs are missing', `${ngn(s.netProfit - (s.unpriced ?? 0) * scale)} to ${ngn(s.netProfit)}`);
+      line('Memo: stock bought (on the shelf, not a cost)', ngn(s.restock));
+      if (owed > 0) small('Sales that are not paid yet are not counted as profit until the money comes in.');
+      if ((s.unpriced ?? 0) > 0) small(`${ngn(s.unpriced ?? 0)} of sales have no cost price yet, so the real profit is lower than the top of the range. Tell me what your goods cost, for example: lace costs me 15k.`, AMBER);
+    } else {
+      line('Expenses', ngn(s.expenses)); line('Stock bought', ngn(s.restock));
+      line('Money in minus money out (as recorded)', ngn(s.cashIn - s.expenses - s.restock), s.cashIn - s.expenses - s.restock >= 0 ? GREEN : RED, true);
+      small('This is not your bank or cash balance. Cost prices are not set up yet, so profit is not shown.');
+    }
+    if (s.valueRecovered > 0) line('Estimated margin protected by price updates (all-time, an estimate, not cash)', ngn(s.valueRecovered), GREEN);
 
     if (s.expenseByCategory.length) {
-      section('Expenses by category');
+      sec('Expenses by category');
       for (const e of s.expenseByCategory) {
         const flag = e.changePct !== null && e.changePct > 20 ? `  ▲ ${Math.round(e.changePct)}% vs last week` : '';
-        line(`${e.category}${flag}`, ngn(e.amount), flag ? BRAND.red : BRAND.ink);
+        line(`${e.category}${flag}`, ngn(e.amount), flag ? RED : INK);
       }
     }
-    if (s.topProducts.length) {
-      section('Best sellers (money received)');
-      for (const p of s.topProducts) line(`${p.name} × ${p.qty}`, ngn(p.revenue));
+    if (s.topProducts.length) { sec('Best sellers (money received)'); for (const p of s.topProducts) line(`${p.name} × ${p.qty}`, ngn(p.revenue)); }
+    if (s.debtors.length) { sec('Customers owing you'); for (const d of s.debtors) line(`${d.name} (${d.days} days)`, ngn(d.amount), d.days > 14 ? RED : INK); }
+    if (s.deadStock.length) { sec('Goods not selling (no sale in 21+ days)'); for (const d of s.deadStock) line(`${d.name} — ${d.qty} left`, `${d.days} days`); }
+
+    // ───── Footer on every page ─────
+    const range = doc.bufferedPageRange();
+    for (let i = 0; i < range.count; i++) {
+      doc.switchToPage(range.start + i);
+      doc.page.margins.bottom = 0;
+      doc.moveTo(x, doc.page.height - 44).lineTo(x + w, doc.page.height - 44).lineWidth(0.5).strokeColor(LINE).stroke();
+      doc.font('reg').fontSize(7).fillColor('#94A3B8')
+        .text('Made on WhatsApp with Unbarmore (unbarmore.com) from the owner\'s records. Not an audited statement.', x, doc.page.height - 38, { width: w * 0.78, lineBreak: false })
+        .text(`Page ${i + 1} of ${range.count}`, x, doc.page.height - 38, { width: w, align: 'right', lineBreak: false });
     }
-    if (s.debtors.length) {
-      section('Customers owing you');
-      for (const d of s.debtors) line(`${d.name} (${d.days} days)`, ngn(d.amount), d.days > 14 ? BRAND.red : BRAND.ink);
-    }
-    if (s.deadStock.length) {
-      section('Goods not selling (no sale in 21+ days)');
-      for (const d of s.deadStock) line(`${d.name} — ${d.qty} left`, `${d.days} days`);
-    }
-    footer(doc);
-  }, 'A4');
+  }, 'A4', { margin: 40, pages: true });
 }

@@ -10,6 +10,7 @@ import { ngn, ngnShort, watWeekKey } from '../lib/money.js';
 import { promiseLabel, reminderText, type ReminderLang } from '../lib/debtReminders.js';
 import { waLink } from '../lib/waLink.js';
 import { weeklyStatementPdf } from '../services/pdfGenerator.js';
+import { MAX_STATEMENT_LINES, statementDate, type StatementTx } from '../lib/statementRows.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { loadLogo } from './branding.js';
 import { incompleteNote, MISSING_COSTS_SENTENCE, MONEY_IN_OUT_LABEL, NOT_A_BALANCE, profitPhrase, profitStatus, profitView, profitWord, receivedPhrase } from '../lib/profit.js';
@@ -181,11 +182,17 @@ export async function statementReply(actor: Actor): Promise<Reply> {
   // INTERIM (replaced by the usage ledger): a statement that could not be made must not use up the monthly allowance.
   try {
     const r = await buildWeeklyReport(actor.business);
+    // Every confirmed entry of the week, listed line by line like a bank statement (one more than the limit, so a longer list is noticed).
+    const week = periodRange('this_week');
+    const listed = await db.from('transactions').select('tx_type, description, category, total_amount_ngn, amount_paid_ngn, payment_method, transaction_date, customers(name)')
+      .eq('business_id', actor.business.id).eq('status', 'confirmed').gte('transaction_date', week.from.toISOString()).lt('transaction_date', week.to.toISOString())
+      .order('transaction_date', { ascending: true }).limit(MAX_STATEMENT_LINES + 1);
     const pdf = await weeklyStatementPdf({
-      businessName: actor.business.name, rcNumber: actor.business.rc_number, periodLabel: r.periodLabel, logo: await loadLogo(actor.business),
+      businessName: actor.business.name, rcNumber: actor.business.rc_number, periodLabel: `${statementDate(week.from.toISOString())} to ${statementDate(new Date(Math.min(week.to.getTime() - 1, Date.now())).toISOString())}`, logo: await loadLogo(actor.business),
       revenue: r.revenue, expenses: r.expenses, restock: r.restock, netProfit: r.netProfit, cogs: r.cogs, unpriced: r.unpriced, trueProfit: r.trueProfit, cashIn: r.cashIn,
       debtCollected: r.debtCollected, expenseByCategory: r.expenseByCategory, topProducts: r.topProducts,
       debtors: r.debtors, deadStock: r.deadStock, valueRecovered: r.valueRecovered,
+      entries: (listed.error ? undefined : (listed.data ?? [])) as unknown as StatementTx[] | undefined, issuedOn: statementDate(new Date().toISOString()),
     });
     const name = `Statement-${watWeekKey()}.pdf`;
     const path = await uploadFile('pdf-receipts', `${actor.business.id}/statements/${name}`, pdf, 'application/pdf');
