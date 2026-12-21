@@ -3,6 +3,7 @@ import Chart, { type Point } from '@/components/Chart';
 import PushPrompt from '@/components/PushPrompt';
 import CostReminder from '@/components/CostReminder';
 import { requireSession } from '@/lib/auth';
+import { todayLabel } from '@/lib/format';
 import { ngn, waLink, waNumber, watDate, watDayStart, watMonthStart } from '@/lib/format';
 import { db } from '@/lib/supabase';
 import { onboardingSteps } from '@/lib/progress';
@@ -76,7 +77,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       )}
 
       <section className="rounded-3xl border border-slate-100 p-4 shadow-sm" aria-label="Today">
-        <h2 className="mb-3 font-semibold">Today</h2>
+        <h2 className="mb-3 font-semibold">Today <span className="font-normal text-slate-500">· {todayLabel()}</span></h2>
         {todayCount > 0 ? (
           <>
             <div className="grid grid-cols-3 gap-2 text-center">
@@ -96,7 +97,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       {topDebtors.length > 0 && (
         <section className="rounded-3xl border border-alert/20 bg-rose-50 p-4" aria-label="Money owed to you">
-          <p className="text-sm text-slate-600">Customers owe you</p>
+          <p className="text-sm text-slate-600">Customers owing you</p>
           <p className="text-3xl font-extrabold tracking-tight text-alert">{ngn(owed)}</p>
           <ul className="mt-3 divide-y divide-rose-100">
             {topDebtors.map((d) => {
@@ -152,7 +153,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <details className="group rounded-2xl border border-slate-100 px-4 py-3 shadow-sm">
         <summary className="cursor-pointer text-sm font-semibold text-royal">More numbers for this month</summary>
         <div className="mt-3 grid grid-cols-2 gap-3">
-        <Kpi label="Customers owe you" value={ngn(owed)} sub={owed > 0 ? `${debt.data?.length} customer${debt.data?.length === 1 ? '' : 's'}` : 'All paid 🎉'} href="/ledger?tab=debtors" />
+        <Kpi label="Customers owing you" value={ngn(owed)} sub={owed > 0 ? `${debt.data?.length} customer${debt.data?.length === 1 ? '' : 's'}` : 'All paid 🎉'} href="/ledger?tab=debtors" />
         {pv.basis === 'true' && <Kpi label="Stock bought" value={ngn(pv.stockBought)} sub="money out now · a cost once sold" />}
         <Kpi label="Money out this month" value={ngn(pv.running + pv.stockBought)} sub="running costs + stock bought" tone="alert" />
         {pv.basis === 'true' && <Kpi label="Money in minus money out (as recorded)" value={ngn(Number(s.cash_in_ngn ?? 0) - pv.running - pv.stockBought)} sub="This is not your bank or cash balance." tone={Number(s.cash_in_ngn ?? 0) - pv.running - pv.stockBought >= 0 ? 'profit' : 'alert'} />}

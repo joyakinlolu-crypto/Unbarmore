@@ -27,16 +27,16 @@ afterEach(() => { process.env = { ...OLD }; vi.unstubAllGlobals(); });
 
 describe('POST /api/invoices', () => {
   it('creates: only the allowed fields go on, with the business and person from the LOGIN, and the answer is trimmed to what the page needs', async () => {
-    const r = await POST(req({ action: 'create', request_id: 'req-12345678', customer: ' Mama Ngozi ', phone: '0803', delivery: 2000, valid_days: 5, evil: 'x', business_id: 'other', user_id: 'other', lines: [{ item: 'Lace', qty: 2, unit: 50000, junk: 1 }] }));
+    const r = await POST(req({ action: 'create', request_id: 'req-12345678', customer: ' Mama Ngozi ', phone: '0803', address: ' 12 Bode Thomas St ', email: 'a@b.co', delivery: 2000, discount: 5000, vat_percent: 7.5, valid_days: 5, evil: 'x', business_id: 'other', user_id: 'other', lines: [{ item: 'Lace', qty: 2, unit: 50000, junk: 1 }] }));
     expect(r.status).toBe(200); expect((await r.json()).secret).toBeUndefined();
     expect(calls[0]!.url).toBe('https://bot.example.com/internal/invoices'); expect(calls[0]!.headers['x-internal-key']).toBe('k'.repeat(24));
-    expect(calls[0]!.body).toMatchObject({ business_id: 'business-0001', user_id: 'user-0001', action: 'create', request_id: 'req-12345678', customer: 'Mama Ngozi', phone: '0803', delivery: 2000, valid_days: 5, lines: [{ item: 'Lace', qty: 2, unit: 50000 }] });
+    expect(calls[0]!.body).toMatchObject({ business_id: 'business-0001', user_id: 'user-0001', action: 'create', request_id: 'req-12345678', customer: 'Mama Ngozi', phone: '0803', address: '12 Bode Thomas St', email: 'a@b.co', delivery: 2000, discount: 5000, vat_percent: 7.5, valid_days: 5, lines: [{ item: 'Lace', qty: 2, unit: 50000 }] });
     expect(JSON.stringify(calls[0]!.body)).not.toContain('evil'); expect(JSON.stringify(calls[0]!.body)).not.toContain('junk'); expect(calls[0]!.body.business_id).toBe('business-0001');
   });
   it('each action needs its own proper fields: a real id, a real method, a whole number of days, 1 to 15 lines', async () => {
     for (const b of [{ action: 'paid', id: ID, method: 'cash' }, { action: 'paid', id: ID, method: 'transfer', amount: 5000 }, { action: 'extend', id: ID, days: 7 }, { action: 'cancel', id: ID }, { action: 'pdf', id: ID, deliver: 'app' }, { action: 'list' }]) expect((await POST(req(b))).status, JSON.stringify(b)).toBe(200);
-    for (const b of [{ action: 'paid', id: 'x', method: 'cash' }, { action: 'paid', id: ID, method: 'bitcoin' }, { action: 'extend', id: ID, days: 1.5 }, { action: 'pdf', id: ID, deliver: 'email' }, { action: 'create', request_id: 'bad id', lines: [{ item: 'a', qty: 1, unit: 1 }] },
-      { action: 'create', request_id: 'req-12345678', lines: [] }, { action: 'create', request_id: 'req-12345678', lines: Array.from({ length: 16 }, () => ({ item: 'a', qty: 1, unit: 1 })) }, { action: 'wipe' }, 'not json', null]) expect((await POST(req(b as never))).status, JSON.stringify(b)).toBe(400);
+    for (const b of [{ action: 'create', request_id: 'req-12345678', lines: [{ item: 'a', qty: 1, unit: 1 }] }, { action: 'create', request_id: 'req-12345678', customer: 'A', lines: [{ item: 'a', qty: 1, unit: 1 }] }, { action: 'paid', id: 'x', method: 'cash' }, { action: 'paid', id: ID, method: 'bitcoin' }, { action: 'extend', id: ID, days: 1.5 }, { action: 'pdf', id: ID, deliver: 'email' }, { action: 'create', request_id: 'bad id', customer: 'Ada', lines: [{ item: 'a', qty: 1, unit: 1 }] },
+      { action: 'create', request_id: 'req-12345678', customer: 'Ada', lines: [] }, { action: 'create', request_id: 'req-12345678', customer: 'Ada', lines: Array.from({ length: 16 }, () => ({ item: 'a', qty: 1, unit: 1 })) }, { action: 'wipe' }, 'not json', null]) expect((await POST(req(b as never))).status, JSON.stringify(b)).toBe(400);
   });
   it('not logged in: 401. Admin read-only: 403. Another website: 403. Not JSON: 415. None reach the bot', async () => {
     calls.length = 0; st.session = null; expect((await POST(req({ action: 'list' }))).status).toBe(401);
@@ -51,4 +51,22 @@ describe('POST /api/invoices', () => {
     delete process.env.BOT_URL; expect((await POST(req({ action: 'list' }))).status).toBe(503);
   });
 });
+import { billOf } from '@/lib/invoiceMoney';
+import { quoteBreakdown } from '../../../src/lib/quote';
+describe('the preview on the page works the money exactly as the WhatsApp side does', () => {
+  it.each([[[{ qty: 2, unit: 50_000 }, { qty: 1, unit: 5_000 }], 2_000, 5_000, 7.5], [[{ qty: 3, unit: 333 }], 0, 0, 7.5], [[{ qty: 1, unit: 100 }], 50, 40, 0], [[{ qty: 1.5, unit: 1_001 }], 700, 0, 12.5], [[{ qty: 4, unit: 2_500 }], 0, 3_000, 100]])('%j delivery %d discount %d VAT %d%%', (lines, delivery, discount, vat) => {
+    const web = billOf(lines, delivery, discount, vat);
+    const bot = quoteBreakdown(lines.map((l) => ({ item: 'x', qty: l.qty, unit: l.unit })), delivery, discount, vat);
+    expect({ subtotal: web.subtotal, discount: web.discount, delivery: web.delivery, vatPercent: web.vatPercent, vat: web.vat, total: web.total }).toEqual(bot);
+  });
+  it('a discount as big as the items is flagged', () => { expect(billOf([{ qty: 1, unit: 1000 }], 0, 1000, 0).discountTooBig).toBe(true); expect(billOf([{ qty: 1, unit: 1000 }], 0, 999, 0).discountTooBig).toBe(false); });
+});
+
 describe('the board', () => { it('starts by loading', () => { expect(renderToStaticMarkup(<InvoicesBoard />)).toContain('Loading invoices'); }); });
+
+import { todayLabel } from '@/lib/format';
+describe('the date next to "Today" on the Overview', () => {
+  it('is the Lagos date: a late-evening UTC time is already tomorrow in Lagos', () => {
+    expect(todayLabel(new Date('2026-12-21T10:00:00Z'))).toBe('Mon 21 Dec'); expect(todayLabel(new Date('2026-12-21T23:30:00Z'))).toBe('Tue 22 Dec');
+  });
+});

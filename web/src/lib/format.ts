@@ -20,3 +20,6 @@ export function waNumber(raw: string | null | undefined): string | null {
   return d.length >= 11 && d.length <= 15 ? d : null;
 }
 export const waLink = (phone: string | null, text: string) => `https://wa.me/${phone ?? ''}?text=${encodeURIComponent(text)}`;
+
+/** "Mon 21 Dec": a date as the owner reads it, on the Lagos calendar. Used for "Today · Mon 21 Dec" on the Overview. */
+export const todayLabel = (now = new Date()): string => now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Lagos' }).replace(',', '');

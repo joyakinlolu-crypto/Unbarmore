@@ -26,9 +26,10 @@ export async function POST(req: NextRequest) {
   const a = b?.action;
   let payload: Record<string, unknown> | null = null;
   if (a === 'list') payload = { action: a };
-  else if (a === 'create' && typeof b?.request_id === 'string' && RID.test(b.request_id) && Array.isArray(b.lines) && b.lines.length >= 1 && b.lines.length <= 15) {
+  else if (a === 'create' && typeof b?.request_id === 'string' && RID.test(b.request_id) && Array.isArray(b.lines) && b.lines.length >= 1 && b.lines.length <= 15 && text(b.customer, 60) && text(b.customer, 60)!.length >= 2) {
     payload = {
-      action: a, request_id: b.request_id, customer: text(b.customer, 60), phone: text(b.phone, 30), delivery: int(b.delivery), valid_days: int(b.valid_days), note: text(b.note, 160),
+      action: a, request_id: b.request_id, customer: text(b.customer, 60), phone: text(b.phone, 30), address: text(b.address, 200), email: text(b.email, 120), delivery: int(b.delivery), discount: int(b.discount),
+      vat_percent: typeof b.vat_percent === 'number' && b.vat_percent > 0 && b.vat_percent <= 100 ? Math.round(b.vat_percent * 100) / 100 : undefined, valid_days: int(b.valid_days), note: text(b.note, 160),
       lines: (b.lines as Record<string, unknown>[]).map((l) => ({ item: text(l?.item, 60) ?? '', detail: text(l?.detail, 60), qty: typeof l?.qty === 'number' ? l.qty : 0, unit: int(l?.unit) ?? 0 })),
     };
   }
