@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { naira, whole } from '@/lib/entryRules';
 
-interface Tab { id: string; label: string; guest: string | null; until: string | null; charged: number; held: number; balance: number; refund: number; items: { item: string; qty: number; amount: number; section: string }[]; payments: { amount: number; method: string }[] }
+interface Tab { id: string; label: string; guest: string | null; until: string | null; charged: number; held: number; balance: number; refund: number; items: { id: string; item: string; qty: number; amount: number; section: string; canRemove: boolean }[]; payments: { amount: number; method: string }[] }
 interface Rows { s: string; sold: number; got: number }
 interface Board { tabs: Tab[]; canCancel: boolean; sections: { today: Rows[]; month: Rows[] } | null }
 type Method = 'cash' | 'transfer' | 'pos';
@@ -17,6 +17,7 @@ export default function RoomsBoard() {
   const [note, setNote] = useState<{ text: string; good: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<{ id: string; what: 'charge' | 'deposit' | 'checkout' | 'cancel' } | 'open' | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);        // the charge being taken off (asked once before it is)
   const [f, setF] = useState<Record<string, string>>({});
   const [pay, setPay] = useState<Method>('cash');
   const rid = useRef(newId());
@@ -40,12 +41,12 @@ export default function RoomsBoard() {
   const open = useRef(false); open.current = panel !== null;      // never refresh the page under someone who is typing
   useEffect(() => { void load(); const t = setInterval(() => { if (document.visibilityState === 'visible' && !open.current) void load(); }, 25_000); return () => clearInterval(t); }, [load]);
 
-  async function act(body: Record<string, unknown>) {
+  async function act(body: Record<string, unknown>, after?: () => void) {
     setBusy(true); setNote(null);
     try {
       const { j } = await call({ ...body, request_id: rid.current });
       rid.current = newId();                       // a fresh id after every answer: only a lost connection reuses the same one
-      if (j.ok) { if (j.board) setBoard(j.board); setNote({ text: j.message || 'Done ✅', good: true }); setPanel(null); setF({}); }
+      if (j.ok) { if (j.board) setBoard(j.board); setNote({ text: j.message || 'Done ✅', good: true }); setPanel(null); setF({}); after?.(); }
       else setNote({ text: j.message ?? 'We could not do that. Please check the board and try again.', good: false });
     } catch { setNote({ text: 'No connection. Please check the board before trying again, in case it went through.', good: false }); }
     setBusy(false);
@@ -93,7 +94,18 @@ export default function RoomsBoard() {
             </div>
             <p className="text-sm text-slate-600">Charged <b>{naira(t.charged)}</b> · deposit held <b>{naira(t.held)}</b>{t.refund > 0 ? <> · <b className="text-amber-700">hand back {naira(t.refund)}</b></> : ''}</p>
             <details className="text-sm"><summary className="cursor-pointer text-slate-500">What was charged ({t.items.length})</summary>
-              <ul className="mt-2 space-y-1">{t.items.map((i, n) => <li key={n} className="flex justify-between gap-3"><span>{i.qty > 1 ? `${i.qty} × ` : ''}{i.item} <span className="text-slate-400">({i.section})</span></span><b>{naira(i.amount)}</b></li>)}</ul></details>
+              <ul className="mt-2 space-y-1.5">{t.items.map((i) => (
+                <li key={i.id}>
+                  <div className="flex items-center justify-between gap-3"><span>{i.qty > 1 ? `${i.qty} × ` : ''}{i.item} <span className="text-slate-400">({i.section})</span></span>
+                    <span className="flex shrink-0 items-center gap-2"><b>{naira(i.amount)}</b>{i.canRemove && removing !== i.id && <button type="button" aria-label={`Remove ${i.item}`} onClick={() => setRemoving(i.id)} className="px-1 text-slate-400">✕</button>}</span></div>
+                  {removing === i.id && (
+                    <div className="mt-1 flex items-center justify-between gap-2 rounded-xl bg-rose-50 p-2 text-xs text-alert">
+                      <span>Take {i.item} ({naira(i.amount)}) off the bill?</span>
+                      <span className="flex gap-1.5"><button type="button" onClick={() => setRemoving(null)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-600">Keep</button><button type="button" disabled={busy} onClick={() => void act({ action: 'remove', label: t.label, item_id: i.id }, () => setRemoving(null))} className="rounded-lg bg-alert px-2.5 py-1 font-semibold text-white disabled:opacity-50">Remove</button></span>
+                    </div>
+                  )}
+                </li>
+              ))}</ul></details>
 
             {!here && (
               <div className="grid grid-cols-3 gap-2">

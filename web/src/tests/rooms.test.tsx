@@ -30,6 +30,10 @@ describe('POST /api/rooms', () => {
     expect(calls[0]!.url).toBe('https://bot.example.com/internal/tabs'); expect(calls[0]!.headers['x-internal-key']).toBe('k'.repeat(24));
     expect(calls[0]!.body).toEqual({ business_id: 'business-0001', user_id: 'user-0001', action: 'charge', request_id: 'req-12345678', label: 'Room 4', item: 'Beer', qty: 2, amount: 3000 });
   });
+  it('remove: forwards the room and the charge to take off, nothing else', async () => {
+    await POST(req({ action: 'remove', label: 'Room 4', item_id: '11111111-1111-4111-8111-111111111111', amount: 1, evil: 'x' }));
+    expect(calls[0]!.body).toEqual({ business_id: 'business-0001', user_id: 'user-0001', action: 'remove', label: 'Room 4', item_id: '11111111-1111-4111-8111-111111111111' });
+  });
   it('a staff session is accepted (the WhatsApp side decides what staff may do), with THEIR id', async () => {
     st.session = session({ sub: 'staff-0001', role: 'staff' });
     expect((await POST(req({ action: 'board' }))).status).toBe(200); expect(calls[0]!.body).toMatchObject({ user_id: 'staff-0001', action: 'board' });

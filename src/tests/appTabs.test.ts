@@ -133,6 +133,38 @@ describe('who may do what', () => {
   });
 });
 
+describe('taking a mistyped charge off the bill', () => {
+  const setup = async () => {
+    await tabsForApp(actor(), req({ ...OPEN, request_id: rid() }));
+    await tabsForApp(actor({ staff: true }), req({ action: 'charge', request_id: rid(), label: 'Room 4', item: 'Beer', qty: 1, amount: 15000 }));
+    await tabsForApp(actor(), req({ action: 'charge', request_id: rid(), label: 'Room 4', item: 'Wine', qty: 1, amount: 9000 }));
+    (mem.tables.tab_items ?? []).forEach((r, i) => { r.id = `00000000-0000-4000-8000-00000000000${i}`; });      // real ids look like this
+  };
+  const board = async (a: never) => { const r = await tabsForApp(a, req({ action: 'board' })); return r.ok ? r.board.tabs[0]!.items : []; };
+  it('the owner sees a remove on every charge; a staff member only on their own recent ones', async () => {
+    await setup();
+    expect((await board(actor())).map((i) => [i.item, i.canRemove])).toEqual([['3 nights', true], ['Beer', true], ['Wine', true]]);
+    expect((await board(actor({ staff: true }))).map((i) => [i.item, i.canRemove])).toEqual([['3 nights', false], ['Beer', true], ['Wine', false]]);
+  });
+  it('removes the charge that was named (or the newest when none is named) and returns the new bill', async () => {
+    await setup(); const beer = String((await board(actor())).find((i) => i.item === 'Beer')!.id);
+    const r = await tabsForApp(actor(), req({ action: 'remove', label: 'Room 4', item_id: beer }));
+    expect(r).toMatchObject({ ok: true, message: expect.stringContaining('removed Beer') }); expect(r.ok && r.board.tabs[0]!.items.map((i) => i.item)).toEqual(['3 nights', 'Wine']);
+    const last = await tabsForApp(actor(), req({ action: 'remove', label: 'Room 4' })); expect(last).toMatchObject({ ok: true, message: expect.stringContaining('removed Wine') });
+  });
+  it('a staff member can not remove a charge that is not theirs (a plain refusal, nothing changes)', async () => {
+    await setup(); const wine = String((await board(actor())).find((i) => i.item === 'Wine')!.id);
+    const r = await tabsForApp(actor({ staff: true }), req({ action: 'remove', label: 'Room 4', item_id: wine }));
+    expect(r).toMatchObject({ ok: true, message: expect.stringContaining('Only the owner') }); expect((await board(actor())).map((i) => i.item)).toContain('Wine');
+  });
+  it('the same tap twice removes once, and the shape only takes a real charge id', async () => {
+    await setup(); const beer = String((await board(actor())).find((i) => i.item === 'Beer')!.id);
+    await tabsForApp(actor(), req({ action: 'remove', label: 'Room 4', item_id: beer })); await tabsForApp(actor(), req({ action: 'remove', label: 'Room 4', item_id: beer }));
+    expect((await board(actor())).map((i) => i.item)).toEqual(['3 nights', 'Wine']);
+    expect(AppTabRequestSchema.safeParse({ ...B, action: 'remove', label: 'Room 4', item_id: 'x; drop' }).success).toBe(false);
+  });
+});
+
 describe('the server\'s door', () => {
   const seed = (role = 'owner', tier = 'growth_15k', on = true) => { mem.tables.business_users = [{ id: 'user-owner-1', business_id: 'business-one', phone_number: '2348000000001', full_name: 'Joy', role, is_active: true, businesses: { id: 'business-one', name: 'Sunrise', owner_phone: '2348000000001', subscription_tier: tier, tx_logged_this_month: 0, tabs_enabled: on } }]; };
   it('no key: 401; a bad body: 400; another business, inactive, or staff on a plan without staff: 403', async () => {

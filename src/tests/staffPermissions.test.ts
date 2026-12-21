@@ -162,7 +162,7 @@ describe('the staff allowlist', () => {
   const owner = { isStaff: false, business: {} };
   it('every approved staff capability is allowed', () => {
     for (const c of ['record_sale', 'record_payment', 'create_invoice', 'make_receipt', 'make_flyer', 'make_video', 'draft_sales_reply', 'view_product_price_stock', 'view_dead_stock', 'check_transfer_screenshot', 'undo_own_entry', 'use_help', 'check_customer_has_balance', 'open_staff_app']) expect(can(staff(), c), c).toBe(true);
-    expect(STAFF_ALLOWED.size).toBe(20);   // 14 + the five room-tab capabilities (open, charge, deposit, view, checkout) + their own page in the app
+    expect(STAFF_ALLOWED.size).toBe(21);   // 14 + the five room-tab capabilities (open, charge, deposit, view, checkout) + taking back their own recent charge + their own page in the app
   });
   it('unknown, misspelt or future capabilities are refused to staff', () => {
     for (const c of ['view_profit', 'view_statement', 'something_new', 'RECORD_SALE', '', 'invoice_mark_paid']) expect(can(staff(), c), c).toBe(false);
@@ -1207,10 +1207,10 @@ describe('room tabs: off for every shop that was not switched on, and a clear li
   });
   it('spoken (the router\'s TAB intent) is decided by the action, and an unknown or missing action is refused to staff', () => {
     const staff = { isStaff: true, business: business() as never };
-    for (const a of ['open', 'charge', 'deposit', 'show', 'checkout']) expect(reqCaps({ intent: 'TAB', tab: { action: a } }).every((c) => can(staff, c)), a).toBe(true);
+    for (const a of ['open', 'charge', 'deposit', 'show', 'checkout', 'remove']) expect(reqCaps({ intent: 'TAB', tab: { action: a } }).every((c) => can(staff, c)), a).toBe(true);
     for (const a of ['cancel', 'delete', '', undefined]) expect(reqCaps({ intent: 'TAB', tab: { action: a } }).every((c) => can(staff, c)), String(a)).toBe(false);
     expect(reqCaps({ intent: 'TAB', tab: null }).every((c) => can(staff, c))).toBe(false);
-    expect(Object.keys(TAB_ACTION_CAPABILITY).sort()).toEqual(['cancel', 'charge', 'checkout', 'deposit', 'open', 'show']);
+    expect(Object.keys(TAB_ACTION_CAPABILITY).sort()).toEqual(['cancel', 'charge', 'checkout', 'deposit', 'open', 'remove', 'show']);
   });
   it('the plain-words commands reach the same routes as the old ones (and staff keep their permissions)', () => {
     const route = (raw: string, staff = false) => classifyCommand(COMMAND_ROUTES, ctx(staff, raw, false))?.id;

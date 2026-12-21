@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 /** What each action may carry. Nothing else is forwarded, and the business and the person come ONLY from the login. */
 const FIELDS: Record<string, string[]> = {
   board: [], open: ['request_id', 'label', 'guest', 'phone', 'nights', 'rate', 'deposit', 'method'], charge: ['request_id', 'label', 'item', 'qty', 'amount'],
-  deposit: ['request_id', 'label', 'amount', 'method'], name: ['label', 'guest'], phone: ['label', 'phone'], checkout: ['request_id', 'label', 'pay', 'paid_amount'], cancel: ['label'],
+  deposit: ['request_id', 'label', 'amount', 'method'], name: ['label', 'guest'], phone: ['label', 'phone'], checkout: ['request_id', 'label', 'pay', 'paid_amount'], cancel: ['label'], remove: ['label', 'item_id'],
 };
 
 /** Room bills from the app, for the owner and for staff. The WhatsApp side applies who may do what. */
