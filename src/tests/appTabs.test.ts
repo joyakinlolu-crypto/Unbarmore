@@ -88,6 +88,16 @@ describe('checking out', () => {
     expect(r).toMatchObject({ ok: true, message: expect.stringContaining('checked out') }); expect(tabs()[0]!.status).toBe('closed'); expect(spy.confirmed).toHaveLength(1);
     expect(r.ok && r.board.tabs).toEqual([]);
   });
+  it('the sales a checkout makes are labelled as made in the app; the same checkout on WhatsApp stays labelled WhatsApp', async () => {
+    const a = actor(); await tabsForApp(a, req({ ...OPEN, request_id: rid() }));
+    await tabsForApp(a, req({ action: 'checkout', request_id: rid(), label: 'Room 4', pay: 'cash' }));
+    expect((mem.tables.transactions ?? []).length).toBeGreaterThan(0); expect((mem.tables.transactions ?? []).every((t) => t.source_channel === 'web_form')).toBe(true);
+    mem.tables.transactions = [];
+    const { openTab, checkoutTab } = await import('../flows/tabs.js');
+    await openTab(a, { label: 'room 5', guest: 'Ada', nights: 1, rate: 10000, deposit: 10000, method: 'cash' });
+    await checkoutTab(a, 'room 5', null);
+    expect((mem.tables.transactions ?? []).length).toBeGreaterThan(0); expect((mem.tables.transactions ?? []).every((t) => t.source_channel === 'whatsapp_text')).toBe(true);
+  });
   it('a second checkout of the same room records the sales once', async () => {
     const a = actor(); await tabsForApp(a, req({ ...OPEN, request_id: rid() }));
     await tabsForApp(a, req({ action: 'checkout', request_id: rid(), label: 'Room 4', pay: 'cash' }));

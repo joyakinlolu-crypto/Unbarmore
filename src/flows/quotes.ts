@@ -4,7 +4,7 @@ import { nextOpRef } from '../lib/opScope.js';
 import { can, ownerOnlyReply } from '../lib/permissions.js';
 import { PLANS } from '../config/plans.js';
 import { env } from '../config/env.js';
-import { consumeQuota, ledgerReady, opKeyColumnReady, refundQuota, refundUnlessLedgered, createPendingBatch, db, signedUrl, uploadFile, upsertCustomer, type Actor, type TxnDraft } from '../db/supabase.js';
+import { consumeQuota, ledgerReady, opKeyColumnReady, refundQuota, refundUnlessLedgered, createPendingBatch, db, signedUrl, uploadFile, upsertCustomer, type Actor, type SourceChannel, type TxnDraft } from '../db/supabase.js';
 import { businessContact } from '../lib/contact.js';
 import { displayPhone } from '../lib/phone.js';
 import { normalisePhone } from '../lib/waLink.js';
@@ -180,7 +180,7 @@ export async function quotesListReply(actor: Actor): Promise<Reply> {
 const missing = (no: number) => reply('').text(`I can't find invoice ${quoteLabel(no)}. Say *INVOICES* to see your open ones.`);
 
 /** "INV-014 PAID": ask HOW they paid (cash and transfers are counted differently in the drawer), unless the owner already said. */
-export async function quotePaid(actor: Actor, ref: { no?: number; id?: string }, method: 'cash' | 'transfer' | 'pos' | null, amount: number | null = null): Promise<Reply> {
+export async function quotePaid(actor: Actor, ref: { no?: number; id?: string }, method: 'cash' | 'transfer' | 'pos' | null, amount: number | null = null, source: SourceChannel = 'whatsapp_text'): Promise<Reply> {
   if (!can(actor, 'invoice_mark_paid')) return ownerOnlyReply(actor, 'invoice_mark_paid');   // staff may CREATE invoices; only the owner records that one was paid
   const q = await findQuote(actor.business.id, ref);
   if (!q) return reply(actor.phone).text(`I can't find that invoice. Say *INVOICES* to see your open ones.`);
@@ -217,7 +217,7 @@ export async function quotePaid(actor: Actor, ref: { no?: number; id?: string },
       tx_type: 'sale', description: 'Delivery', category: 'Sales', quantity: 1, unit_price_ngn: q.delivery_fee_ngn, total_amount_ngn: q.delivery_fee_ngn,
       amount_paid_ngn: take(q.delivery_fee_ngn), payment_method: method, item_name: null, customer_name: q.customer_name,
     });
-    const { batchId } = await createPendingBatch(actor, 'whatsapp_text', drafts);
+    const { batchId } = await createPendingBatch(actor, source, drafts);
     // confirmAndRespond is what confirms the batch (and replies with the profit line, stock warnings, Undo and receipt buttons).
     const r = await confirmAndRespond(actor, batchId);
     if (!partial) return r.text('', `🧾 ${quoteLabel(q.quote_no)} marked paid (${method}).`);
