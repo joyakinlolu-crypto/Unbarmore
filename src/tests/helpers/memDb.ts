@@ -31,9 +31,12 @@ export function makeMemDb(): MemDb {
   const builder = (t: string) => {
     const f: ((r: Row) => boolean)[] = [];
     let op: 'select' | 'insert' | 'upsert' | 'update' | 'delete' = 'select'; let payload: any = null; let opts: any = {};
-    let ord: { c: string; asc: boolean } | null = null; let lim = 1000; let head = false; let wantCount = false; let returning = false;
+    let ord: { c: string; asc: boolean } | null = null; let lim = 1000; let head = false; let wantCount = false; let returning = false; let badCol: string | null = null;
     const run = (): { data: any; error: any; count?: number } => {
       if (db.failTables.has(t)) return { data: null, error: { message: `relation "${t}" does not exist`, code: '42P01' } };
+      // A column that is not there yet (a migration not run): filtering or updating on it is an error, like the real database
+      const gone2 = badCol ?? (op === 'update' ? (db.missingColumns[t] ?? []).find((c) => c in (payload ?? {})) : null);
+      if (gone2) return { data: null, error: { code: '42703', message: `column "${gone2}" of relation "${t}" does not exist` } };
       if (op === 'insert' || op === 'upsert') {
         const list: Row[] = Array.isArray(payload) ? payload : [payload];
         const gone = (db.missingColumns[t] ?? []).find((c) => list.some((p) => c in p));
@@ -61,7 +64,7 @@ export function makeMemDb(): MemDb {
       update: (p: any) => { op = 'update'; payload = p; return q; }, delete: () => { op = 'delete'; return q; },
       eq: (c: string, v: any) => { f.push((r) => r[c] === v); return q; }, neq: (c: string, v: any) => { f.push((r) => r[c] !== v); return q; },
       in: (c: string, vs: any[]) => { f.push((r) => vs.includes(r[c])); return q; },
-      is: (c: string, v: any) => { f.push((r) => (r[c] ?? null) === v); return q; },
+      is: (c: string, v: any) => { if ((db.missingColumns[t] ?? []).includes(c)) badCol = c; f.push((r) => (r[c] ?? null) === v); return q; },
       lt: (c: string, v: any) => { f.push((r) => r[c] !== null && r[c] !== undefined && r[c] < v); return q; }, lte: (c: string, v: any) => { f.push((r) => r[c] !== null && r[c] !== undefined && r[c] <= v); return q; },
       gte: (c: string, v: any) => { f.push((r) => r[c] !== null && r[c] !== undefined && r[c] >= v); return q; },
       not: (c: string, o: string, v: any) => { if (o === 'is') f.push((r) => (r[c] ?? null) !== v); return q; },

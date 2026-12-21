@@ -165,6 +165,34 @@ describe('taking a mistyped charge off the bill', () => {
   });
 });
 
+describe('taking a mistyped deposit off the bill', () => {
+  const setup = async () => {
+    await tabsForApp(actor(), req({ ...OPEN, request_id: rid() }));      // a ₦50,000 deposit by the owner
+    await tabsForApp(actor({ staff: true }), req({ action: 'deposit', request_id: rid(), label: 'Room 4', amount: 500000, method: 'cash' }));
+    (mem.tables.tab_payments ?? []).forEach((r, i) => { r.id = `00000000-0000-4000-8000-0000000001${i}0`; });
+  };
+  const pays = async (a: never) => { const r = await tabsForApp(a, req({ action: 'board' })); return r.ok ? r.board.tabs[0]!.payments : []; };
+  it('the board lists each deposit with a remove: the owner on all, staff only on their own recent ones', async () => {
+    await setup();
+    expect((await pays(actor())).map((p) => [p.amount, p.canRemove])).toEqual([[50000, true], [500000, true]]);
+    expect((await pays(actor({ staff: true }))).map((p) => [p.amount, p.canRemove])).toEqual([[50000, false], [500000, true]]);
+  });
+  it('removes the deposit that was named, and the bill shows the deposit held without it', async () => {
+    await setup(); const wrong = String((await pays(actor())).find((p) => p.amount === 500000)!.id);
+    const r = await tabsForApp(actor(), req({ action: 'remove', what: 'deposit', label: 'Room 4', item_id: wrong }));
+    expect(r).toMatchObject({ ok: true, message: expect.stringContaining('deposit of ₦500,000') }); expect(r.ok && r.board.tabs[0]!.held).toBe(50000);
+  });
+  it('a staff member can not remove a deposit that is not theirs; "what" must be charge or deposit', async () => {
+    await setup(); const owners = String((await pays(actor())).find((p) => p.amount === 50000)!.id);
+    expect(await tabsForApp(actor({ staff: true }), req({ action: 'remove', what: 'deposit', label: 'Room 4', item_id: owners }))).toMatchObject({ ok: true, message: expect.stringContaining('Only the owner') });
+    expect((await pays(actor())).length).toBe(2); expect(AppTabRequestSchema.safeParse({ ...B, action: 'remove', label: 'Room 4', what: 'cash' }).success).toBe(false);
+  });
+  it('migration 052 not run yet: the board still lists every deposit (as before)', async () => {
+    await setup(); (mem as any).missingColumns.tab_payments = ['voided_at'];
+    try { expect((await pays(actor())).length).toBe(2); } finally { (mem as any).missingColumns.tab_payments = []; }
+  });
+});
+
 describe('the server\'s door', () => {
   const seed = (role = 'owner', tier = 'growth_15k', on = true) => { mem.tables.business_users = [{ id: 'user-owner-1', business_id: 'business-one', phone_number: '2348000000001', full_name: 'Joy', role, is_active: true, businesses: { id: 'business-one', name: 'Sunrise', owner_phone: '2348000000001', subscription_tier: tier, tx_logged_this_month: 0, tabs_enabled: on } }]; };
   it('no key: 401; a bad body: 400; another business, inactive, or staff on a plan without staff: 403', async () => {

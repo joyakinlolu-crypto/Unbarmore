@@ -58,3 +58,19 @@ describe.skipIf(!pgAvailable())('room tabs in the database (migration 046, real 
     await pg.sql(sql); await pg.sql(sql);
   });
 });
+
+describe.skipIf(!pgAvailable())('migration 052: a removed deposit (real PostgreSQL)', () => {
+  it('adds the removed marker to deposits, can be run twice, and a removed deposit is left out of a "not removed" read', async () => {
+    const pg2 = await startScratchPg();
+    try {
+      const sql = fs.readFileSync(new URL('../../supabase/migrations/052_tab_deposit_removal.sql', import.meta.url), 'utf8');
+      await pg2.sql(sql); await pg2.sql(sql);
+      const biz = (await pg2.sql(`INSERT INTO businesses (name, owner_phone) VALUES ('S', '2348080000099') RETURNING id`)).split('\n')[0]!;
+      const tab = (await pg2.sql(`INSERT INTO tabs (business_id, label, label_key) VALUES ('${biz}', 'Room 4', 'room4') RETURNING id`)).split('\n')[0]!;
+      await pg2.sql(`INSERT INTO tab_payments (tab_id, business_id, amount_ngn, method) VALUES ('${tab}', '${biz}', 20000, 'cash'), ('${tab}', '${biz}', 500000, 'cash')`);
+      await pg2.sql(`UPDATE tab_payments SET voided_at = NOW() WHERE amount_ngn = 500000`);
+      expect(await pg2.sql(`SELECT SUM(amount_ngn)::int FROM tab_payments WHERE tab_id = '${tab}' AND voided_at IS NULL`)).toBe('20000');
+      expect(await pg2.sql(`SELECT count(*) FROM tab_payments WHERE tab_id = '${tab}'`)).toBe('2');
+    } finally { await pg2.stop(); }
+  });
+});

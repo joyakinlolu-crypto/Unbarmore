@@ -34,6 +34,10 @@ describe('POST /api/rooms', () => {
     await POST(req({ action: 'remove', label: 'Room 4', item_id: '11111111-1111-4111-8111-111111111111', amount: 1, evil: 'x' }));
     expect(calls[0]!.body).toEqual({ business_id: 'business-0001', user_id: 'user-0001', action: 'remove', label: 'Room 4', item_id: '11111111-1111-4111-8111-111111111111' });
   });
+  it('remove a deposit: the same, with what = deposit (only "charge" or "deposit" go on)', async () => {
+    await POST(req({ action: 'remove', what: 'deposit', label: 'Room 4', item_id: '11111111-1111-4111-8111-111111111111' }));
+    expect(calls[0]!.body).toMatchObject({ action: 'remove', what: 'deposit', label: 'Room 4', item_id: '11111111-1111-4111-8111-111111111111' });
+  });
   it('a staff session is accepted (the WhatsApp side decides what staff may do), with THEIR id', async () => {
     st.session = session({ sub: 'staff-0001', role: 'staff' });
     expect((await POST(req({ action: 'board' }))).status).toBe(200); expect(calls[0]!.body).toMatchObject({ user_id: 'staff-0001', action: 'board' });
