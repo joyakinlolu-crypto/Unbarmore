@@ -32,6 +32,10 @@ export async function GET(req: NextRequest) {
   const s = ((sum.data as Record<string, string>[] | null)?.[0]) ?? {};
   const n = (k: string) => Number(s[k] ?? 0);
 
+  // The business's own logo, if it has one (a missing or unreadable file never stops the statement).
+  const logoPath = session.business.logo_url && session.business.logo_url !== 'none' ? session.business.logo_url : null;
+  const logo = logoPath ? await db.storage.from('cleaned-images').download(logoPath).then(async (r) => (r.data ? Buffer.from(await r.data.arrayBuffer()) : null), () => null) : null;
+
   const pdf = await monthlyStatementPdf({
     businessName: session.business.name, rcNumber: session.business.rc_number, monthLabel: label,
     revenue: n('revenue_ngn'), expenses: n('expenses_ngn'), restock: n('restock_ngn'), netProfit: 'cogs_ngn' in s ? n('net_profit_ngn') : n('revenue_ngn') - n('expenses_ngn') - n('restock_ngn'),
@@ -43,6 +47,7 @@ export async function GET(req: NextRequest) {
     entries: (entries.data ?? []) as unknown as StatementTx[],
     periodLabel: periodLabel(from, to),
     issuedOn: statementDate(new Date().toISOString()),
+    logo,
   });
   const file = `Statement-${label.replace(' ', '-')}.pdf`;
   return new NextResponse(new Uint8Array(pdf), { headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${file}"`, 'cache-control': 'private, no-store' } });

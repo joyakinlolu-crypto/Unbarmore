@@ -19,6 +19,8 @@ export interface MonthlyStatement {
   periodLabel?: string;
   /** Date the statement was made, as printed. */
   issuedOn?: string;
+  /** The business's own logo (PNG or JPEG bytes), when it has one. Without it the statement shows just the name, as before. */
+  logo?: Buffer | null;
 }
 
 const FONTS = path.join(process.cwd(), 'assets', 'fonts'); // DejaVu: built-in PDF fonts have no ₦ glyph
@@ -47,11 +49,15 @@ export function monthlyStatementPdf(s: MonthlyStatement): Promise<Buffer> {
     const small = (t: string, color = MUTED) => { room(14); doc.font('r').fontSize(8).fillColor(color).text(t, x, doc.y, { width: w }); doc.moveDown(0.3); };
 
     // ───── Header ─────
-    doc.font('b').fontSize(19).fillColor(NAVY).text(s.businessName, x, M, { width: w * 0.58 });
-    if (s.rcNumber) doc.font('r').fontSize(9).fillColor(MUTED).text(`RC ${s.rcNumber}`);
+    let nameX = x, nameW = w * 0.58;
+    if (s.logo) {
+      try { doc.image(s.logo, x, M - 2, { fit: [48, 48], valign: 'center' }); nameX = x + 58; nameW = w * 0.58 - 58; } catch { /* not a usable image: just the name */ }
+    }
+    doc.font('b').fontSize(19).fillColor(NAVY).text(s.businessName, nameX, nameX === x ? M : M + 6, { width: nameW });
+    if (s.rcNumber) doc.font('r').fontSize(9).fillColor(MUTED).text(`RC ${s.rcNumber}`, nameX, doc.y, { width: nameW });
     doc.font('b').fontSize(12).fillColor('#2563EB').text('STATEMENT OF ACCOUNT', x, M + 2, { width: w, align: 'right' });
     doc.font('r').fontSize(9).fillColor(MUTED).text('Income & Expense Statement', x, M + 18, { width: w, align: 'right' });
-    doc.y = Math.max(doc.y, M + 40) + 8;
+    doc.y = Math.max(doc.y, M + (s.logo ? 52 : 40)) + 14;
 
     // ───── Account details, like the top of a bank statement ─────
     const entries = s.entries ?? [];
