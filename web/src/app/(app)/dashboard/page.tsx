@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import Chart, { type Point } from '@/components/Chart';
 import PushPrompt from '@/components/PushPrompt';
+import CostReminder from '@/components/CostReminder';
 import { requireSession } from '@/lib/auth';
 import { ngn, waLink, waNumber, watDate, watDayStart, watMonthStart } from '@/lib/format';
 import { db } from '@/lib/supabase';
@@ -147,6 +148,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </>
         )}
       </section>
+      {pv.basis === 'true' && pv.unpriced > 0 && <CostReminder value={pv.unpriced} />}
       <details className="group rounded-2xl border border-slate-100 px-4 py-3 shadow-sm">
         <summary className="cursor-pointer text-sm font-semibold text-royal">More numbers for this month</summary>
         <div className="mt-3 grid grid-cols-2 gap-3">
