@@ -113,6 +113,44 @@ describe('details: name required, address, email, discount, VAT', () => {
   });
 });
 
+describe('pay in parts', () => {
+  const lines = [{ item: 'Lace', qty: 2, unit: 50000 }, { item: 'Gele', qty: 1, unit: 5000 }];   // items ₦105,000
+  const P = { ...NEW, lines, delivery: 0 };
+  it('a plan is saved with dated instalments that add up to the total EXACTLY (the last part is what is left), shown on the PDF and in the list', async () => {
+    const r = await invoicesForApp(actor(), req({ ...P, request_id: rid(), plan: [{ amount: 52500, days: 0, label: 'Deposit' }, { days: 14 }] }));
+    const inv = r.ok && r.invoices[0]!;
+    expect(inv && inv.plan).toMatchObject([{ no: 1, amount: 52500, label: 'Deposit' }, { no: 2, amount: 52500, label: 'Balance' }]);
+    expect(inv && inv.plan!.reduce((a, x) => a + x.amount, 0)).toBe(105000);
+    expect(spy.pdfs[0]!.planLines).toHaveLength(2);
+  });
+  it('the plan is worked out on the FINAL total (after discount, delivery and VAT)', async () => {
+    const r = await invoicesForApp(actor(), req({ ...P, delivery: 2000, discount: 5000, vat_percent: 7.5, request_id: rid(), plan: [{ amount: 50000, days: 0 }, { amount: 30000, days: 7 }, { days: 21 }] }));
+    const inv = r.ok && r.invoices[0]!; expect(inv && inv.total).toBe(109650);
+    expect(inv && inv.plan!.map((x) => x.amount)).toEqual([50000, 30000, 29650]);
+  });
+  it('a plan that does not add up is refused BEFORE anything is made: parts reaching the total, dates going backwards', async () => {
+    for (const plan of [[{ amount: 105000, days: 0 }, { days: 7 }], [{ amount: 200000, days: 0 }, { days: 7 }], [{ amount: 50000, days: 14 }, { days: 7 }], [{ amount: 40000, days: 0 }, { amount: 40000, days: 30 }, { amount: 40000, days: 7 }]]) {
+      const r = await invoicesForApp(actor(), req({ ...P, request_id: rid(), plan }));
+      expect(r, JSON.stringify(plan)).toMatchObject({ ok: false, code: 'refused', message: expect.stringContaining('does not add up') });
+    }
+    expect(quotes()).toHaveLength(0); expect(spy.charges).toBe(0);
+  });
+  it('the shape: 2 to 6 parts, days 0 to 365, no negative or fractional amounts', () => {
+    const ok = (plan: unknown) => AppInvoiceRequestSchema.safeParse({ ...B, ...P, request_id: 'req-12345678', plan }).success;
+    expect(ok([{ amount: 1, days: 0 }, { days: 5 }])).toBe(true);
+    for (const bad of [[{ days: 0 }], [], Array.from({ length: 7 }, () => ({ amount: 1, days: 0 })), [{ amount: 1, days: -1 }, { days: 5 }], [{ amount: 1, days: 366 }, { days: 5 }], [{ amount: 1.5, days: 0 }, { days: 5 }], [{ amount: -4, days: 0 }, { days: 5 }]]) expect(ok(bad), JSON.stringify(bad)).toBe(false);
+  });
+  it('no plan: exactly as before', async () => {
+    const r = await invoicesForApp(actor(), req({ ...P, request_id: rid() })); expect(r.ok && r.invoices[0]!.plan).toBeNull(); expect(spy.pdfs[0]!.planLines ?? []).toHaveLength(0);
+  });
+  it('the deposit can be recorded as a part-payment: what came in is recorded and the rest is what the customer owes', async () => {
+    await invoicesForApp(actor(), req({ ...P, request_id: rid(), plan: [{ amount: 52500, days: 0 }, { days: 14 }] })); quotes()[0]!.id = '11111111-1111-4111-8111-111111111111';
+    const r = await invoicesForApp(actor(), req({ action: 'paid', id: '11111111-1111-4111-8111-111111111111', method: 'transfer', amount: 52500 }));
+    expect(r.ok).toBe(true); const rows = mem.tables.transactions ?? [];
+    expect(rows.reduce((a, t) => a + Number(t.amount_paid_ngn), 0)).toBe(52500); expect(rows.reduce((a, t) => a + Number(t.total_amount_ngn), 0)).toBe(105000);
+  });
+});
+
 describe('what each button does', () => {
   const make = async () => { await invoicesForApp(actor(), req({ ...NEW, request_id: rid() })); quotes()[0]!.id = '11111111-1111-4111-8111-111111111111'; return String(quotes()[0]!.id); };
   it('mark paid: the invoice becomes sales in the books (one entry per line and delivery), once', async () => {

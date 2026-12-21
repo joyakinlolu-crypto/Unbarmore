@@ -53,6 +53,22 @@ describe('POST /api/invoices', () => {
 });
 import { billOf } from '@/lib/invoiceMoney';
 import { quoteBreakdown } from '../../../src/lib/quote';
+describe('a payment plan through the route', () => {
+  const L = [{ item: 'Lace', qty: 1, unit: 100000 }];
+  it('is forwarded as 2 to 6 parts with whole-naira amounts and days 0 to 365, and nothing else', async () => {
+    await POST(req({ action: 'create', request_id: 'req-12345678', customer: 'Ada', lines: L, plan: [{ amount: 50000, days: 0, label: 'Deposit', evil: 'x' }, { days: 14 }] }));
+    expect(calls[0]!.body.plan).toEqual([{ amount: 50000, days: 0, label: 'Deposit' }, { days: 14 }]); expect(JSON.stringify(calls[0]!.body)).not.toContain('evil');
+  });
+  it('a plan that is sent but not usable is refused (never silently dropped, so an invoice is never made without the plan the owner asked for)', async () => {
+    for (const plan of [[{ days: 0 }], [], 'x', Array.from({ length: 7 }, () => ({ amount: 1, days: 0 })), [{ amount: 1.5, days: 0 }, { days: 5 }], [{ amount: -5, days: 0 }, { days: 5 }], [{ amount: 5, days: 400 }, { days: 5 }], [{ amount: 5, days: -1 }, { days: 5 }], [{ amount: 5 }, { days: 5 }]])
+      expect((await POST(req({ action: 'create', request_id: 'req-12345678', customer: 'Ada', lines: L, plan }))).status, JSON.stringify(plan)).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+  it('no plan: the request is exactly as before', async () => {
+    await POST(req({ action: 'create', request_id: 'req-12345678', customer: 'Ada', lines: L })); expect(calls[0]!.body.plan).toBeUndefined();
+  });
+});
+
 describe('the preview on the page works the money exactly as the WhatsApp side does', () => {
   it.each([[[{ qty: 2, unit: 50_000 }, { qty: 1, unit: 5_000 }], 2_000, 5_000, 7.5], [[{ qty: 3, unit: 333 }], 0, 0, 7.5], [[{ qty: 1, unit: 100 }], 50, 40, 0], [[{ qty: 1.5, unit: 1_001 }], 700, 0, 12.5], [[{ qty: 4, unit: 2_500 }], 0, 3_000, 100]])('%j delivery %d discount %d VAT %d%%', (lines, delivery, discount, vat) => {
     const web = billOf(lines, delivery, discount, vat);

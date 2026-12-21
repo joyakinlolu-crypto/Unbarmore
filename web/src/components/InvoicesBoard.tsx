@@ -3,10 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { naira, whole } from '@/lib/entryRules';
 import { billOf } from '@/lib/invoiceMoney';
 
-interface Inv { id: string; label: string; customer: string | null; phone: string | null; address: string | null; email: string | null; subtotal: number; discount: number; vatPercent: number; vat: number; total: number; delivery: number; status: string; paidMethod: string | null; validUntil: string | null; daysLeft: number | null; lines: { item: string; detail: string | null; qty: number; unit: number }[] }
+interface Inv { id: string; label: string; customer: string | null; phone: string | null; address: string | null; email: string | null; subtotal: number; discount: number; vatPercent: number; vat: number; total: number; delivery: number; status: string; paidMethod: string | null; validUntil: string | null; daysLeft: number | null; plan: { no: number; amount: number; due: string; label: string }[] | null; lines: { item: string; detail: string | null; qty: number; unit: number }[] }
 interface Answer { ok?: boolean; code?: string; message?: string; invoices?: Inv[]; url?: string; filename?: string; canExtend?: boolean }
 type Method = 'cash' | 'transfer' | 'pos';
 interface Line { item: string; detail: string; qty: string; unit: string }
+interface Part { amount: string; days: string; label: string }
+const day = (ymd: string) => new Date(`${ymd.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const blank = (): Line => ({ item: '', detail: '', qty: '1', unit: '' });
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40).padEnd(8, 'x');
 const field = 'mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-base outline-none focus:border-accent focus:ring-2 focus:ring-accent/20';
@@ -25,8 +27,9 @@ export default function InvoicesBoard() {
   const [f, setF] = useState({ customer: '', phone: '', address: '', email: '', delivery: '', days: '3', note: '', discount: '', discountIn: 'naira' as 'naira' | 'percent', vat: false, vatRate: '7.5' });
   const [lines, setLines] = useState<Line[]>([blank()]);
   const [method, setMethod] = useState<Method>('transfer');
-  const [part, setPart] = useState('');
+  const [part, setPartPaid] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [parts, setParts] = useState<Part[] | null>(null);       // null = the customer pays all at once
   const rid = useRef(newId()); const have = useRef(false); const open = useRef(false);
   open.current = form || panel !== null;
 
@@ -56,12 +59,22 @@ export default function InvoicesBoard() {
 
   const valid = lines.filter((l) => l.item.trim() && Number(l.qty) > 0 && whole(l.unit) > 0);
   const calc = billOf(valid.map((l) => ({ qty: Number(l.qty), unit: whole(l.unit) })), whole(f.delivery), f.discountIn === 'percent' ? Math.round((valid.reduce((a, l) => a + Math.round(Number(l.qty) * whole(l.unit)), 0) * Math.min(100, Number(f.discount) || 0)) / 100) : whole(f.discount), f.vat ? Number(f.vatRate) || 0 : 0);
-  const ready = f.customer.trim().length >= 2 && valid.length > 0 && !calc.discountTooBig;
+  // The payment plan: every part but the last has its own amount; the last part is whatever is left, so the parts always add up to the total.
+  const planAmounts = parts ? parts.map((p, i) => (i === parts.length - 1 ? calc.total - parts.slice(0, -1).reduce((a, q) => a + whole(q.amount), 0) : whole(p.amount))) : [];
+  const planDays = parts ? parts.map((p) => Number(p.days) || 0) : [];
+  const planProblem = !parts ? null
+    : planAmounts.slice(0, -1).some((a) => a <= 0) ? 'Give every part before the last one an amount.'
+    : planAmounts[planAmounts.length - 1]! <= 0 ? 'The parts add up to the whole invoice already. Make the earlier parts smaller, so something is left for the last part.'
+    : planDays.some((d, i) => i > 0 && d < planDays[i - 1]!) ? 'Put the dates in order: each part is due on or after the one before.' : null;
+  const ready = f.customer.trim().length >= 2 && valid.length > 0 && !calc.discountTooBig && !planProblem && calc.total > 0;
+  const preset = (kind: 'half' | 'thirds') => setParts(kind === 'half' ? [{ amount: String(Math.round(calc.total / 2)), days: '0', label: 'Deposit' }, { amount: '', days: '14', label: '' }] : [{ amount: String(Math.round(calc.total * 0.4)), days: '0', label: 'Deposit' }, { amount: String(Math.round(calc.total * 0.3)), days: '14', label: '' }, { amount: '', days: '30', label: '' }]);
+  const setPart = (i: number, k: keyof Part, v: string) => setParts((ps) => ps && ps.map((p, n) => (n === i ? { ...p, [k]: v } : p)));
   const create = () => act({
     action: 'create', request_id: rid.current, customer: f.customer.trim(), phone: f.phone || undefined, address: f.address || undefined, email: f.email || undefined, delivery: whole(f.delivery) || undefined,
     discount: calc.discount || undefined, vat_percent: f.vat && Number(f.vatRate) > 0 ? Number(f.vatRate) : undefined, valid_days: canExtend ? Number(f.days) || undefined : undefined, note: f.note || undefined,
     lines: valid.map((l) => ({ item: l.item.trim(), detail: l.detail.trim() || undefined, qty: Number(l.qty), unit: whole(l.unit) })),
-  }, () => { setForm(false); setF({ customer: '', phone: '', address: '', email: '', delivery: '', days: '3', note: '', discount: '', discountIn: 'naira', vat: false, vatRate: '7.5' }); setLines([blank()]); });
+    plan: parts ? parts.map((p, i) => ({ ...(i < parts.length - 1 ? { amount: planAmounts[i] } : {}), days: planDays[i], label: p.label.trim() || undefined })) : undefined,
+  }, () => { setParts(null); setForm(false); setF({ customer: '', phone: '', address: '', email: '', delivery: '', days: '3', note: '', discount: '', discountIn: 'naira', vat: false, vatRate: '7.5' }); setLines([blank()]); });
   const setLine = (i: number, k: keyof Line, v: string) => setLines((ls) => ls.map((l, n) => (n === i ? { ...l, [k]: v } : l)));
 
   if (off) return <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{off}</p>;
@@ -83,13 +96,14 @@ export default function InvoicesBoard() {
             {i.delivery > 0 && <li className="flex justify-between gap-3"><span>Delivery</span><b>{naira(i.delivery)}</b></li>}
             {i.vat > 0 && <li className="flex justify-between gap-3"><span>VAT ({i.vatPercent}%)</span><b>{naira(i.vat)}</b></li>}</ul>
           {(i.address || i.email) && <p className="mt-2 text-xs text-slate-500">{[i.address, i.email].filter(Boolean).join(' · ')}</p>}</details>
+        {i.plan && <p className="rounded-xl bg-mist p-2 text-xs text-slate-600"><b>Pays in parts:</b> {i.plan.map((p) => `${p.label} ${naira(p.amount)} (${p.due === i.plan![0]!.due && p.no === 1 ? 'on issue' : `by ${day(p.due)}`})`).join(' · ')}</p>}
         <div className="grid grid-cols-2 gap-2">
           <button disabled={busy} onClick={() => void act({ action: 'pdf', id: i.id, deliver: 'app' })} className="rounded-xl border border-royal py-2.5 text-sm font-bold text-royal disabled:opacity-50">Open PDF</button>
           <button disabled={busy} onClick={() => void act({ action: 'pdf', id: i.id, deliver: 'whatsapp' })} className="rounded-xl border border-royal py-2.5 text-sm font-bold text-royal disabled:opacity-50">Send to my WhatsApp</button>
         </div>
         {i.status === 'open' && !here && (
           <div className="grid grid-cols-3 gap-2">
-            <button onClick={() => { setPanel({ id: i.id, what: 'paid' }); setNote(null); setPart(''); setMethod('transfer'); }} className="rounded-xl bg-royal py-2.5 text-sm font-bold text-white">✅ Paid</button>
+            <button onClick={() => { setPanel({ id: i.id, what: 'paid' }); setNote(null); setPartPaid(''); setMethod('transfer'); }} className="rounded-xl bg-royal py-2.5 text-sm font-bold text-white">✅ Paid</button>
             <button onClick={() => { setPanel({ id: i.id, what: 'extend' }); setNote(null); }} className="rounded-xl border border-slate-300 py-2.5 text-sm font-bold text-slate-600">⏳ More time</button>
             <button onClick={() => { setPanel({ id: i.id, what: 'cancel' }); setNote(null); }} className="rounded-xl border border-slate-300 py-2.5 text-sm font-bold text-slate-600">✖ Cancel</button>
           </div>
@@ -98,7 +112,8 @@ export default function InvoicesBoard() {
           <div className="space-y-3 rounded-2xl bg-mist p-3">
             <p className="text-sm font-semibold">How did {i.customer ?? 'the customer'} pay?</p>
             <div className="flex gap-2">{(['cash', 'transfer', 'pos'] as const).map((m) => <button key={m} type="button" onClick={() => setMethod(m)} className={chip(method === m)}>{m === 'pos' ? 'POS' : m[0]!.toUpperCase() + m.slice(1)}</button>)}</div>
-            <label className="block text-sm font-medium">Amount received (₦) <span className="font-normal text-slate-400">(leave empty if they paid all {naira(i.total)})</span><input value={part} onChange={(e) => setPart(e.target.value)} inputMode="numeric" placeholder={String(i.total)} className={field} /></label>
+            {i.plan && <button type="button" onClick={() => setPartPaid(String(i.plan![0]!.amount))} className="w-full rounded-xl border border-royal py-2 text-sm font-bold text-royal">The first part, {naira(i.plan[0]!.amount)}, was paid</button>}
+            <label className="block text-sm font-medium">Amount received (₦) <span className="font-normal text-slate-400">(leave empty if they paid all {naira(i.total)})</span><input value={part} onChange={(e) => setPartPaid(e.target.value)} inputMode="numeric" placeholder={String(i.total)} className={field} /></label>
             <p className="text-xs text-slate-500">This records the invoice as sales. A part-payment needs the customer&apos;s name on the invoice, and what is left becomes what they owe you.</p>
             <div className="grid grid-cols-2 gap-2"><button onClick={() => setPanel(null)} className="rounded-xl border border-slate-300 py-2.5 font-bold text-slate-600">Back</button>
               <button disabled={busy || (!!part && (whole(part) <= 0 || whole(part) > i.total))} onClick={() => void act({ action: 'paid', id: i.id, method, amount: part ? whole(part) : undefined })} className="rounded-xl bg-accent py-2.5 font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Mark paid'}</button></div>
@@ -172,6 +187,27 @@ export default function InvoicesBoard() {
             <input value={canExtend ? f.days : ''} onChange={(e) => setF({ ...f, days: e.target.value.replace(/\D/g, '') })} inputMode="numeric" disabled={!canExtend} placeholder={canExtend ? '' : 'Starter and Growth only'} className={`${field} ${canExtend ? '' : 'cursor-not-allowed bg-slate-100 text-slate-400'}`} />
             {!canExtend && <span className="mt-1 block text-xs font-normal text-slate-500">How long the price holds is on Starter and Growth. <a href="/plans" className="font-semibold text-royal underline">See plans</a></span>}
           </label>
+          <div className="space-y-2 rounded-2xl bg-mist p-3">
+            <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={!!parts} onChange={(e) => (e.target.checked ? preset('half') : setParts(null))} className="h-4 w-4" /> Let the customer pay in parts</label>
+            {parts && (<>
+              <div className="flex gap-2"><button type="button" onClick={() => preset('half')} className={chip(parts.length === 2)}>Half now, half later</button><button type="button" onClick={() => preset('thirds')} className={chip(parts.length === 3)}>40% · 30% · 30%</button></div>
+              {parts.map((p, i) => {
+                const last = i === parts.length - 1;
+                return (
+                  <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-xl bg-white p-2">
+                    <label className="text-xs font-medium">{i === 0 ? 'First part' : last ? 'The rest' : `Part ${i + 1}`} (₦)
+                      {last ? <p className="mt-1 rounded-lg bg-slate-50 px-2 py-2.5 text-[15px] font-bold">{naira(Math.max(0, planAmounts[i] ?? 0))}</p> : <input value={p.amount} onChange={(e) => setPart(i, 'amount', e.target.value)} inputMode="numeric" className={`${field} mt-1`} />}
+                    </label>
+                    <label className="text-xs font-medium">Due in (days)<input value={p.days} onChange={(e) => setPart(i, 'days', e.target.value.replace(/\D/g, '').slice(0, 3))} inputMode="numeric" placeholder={i === 0 ? '0 = today' : ''} className={`${field} mt-1`} /></label>
+                    {parts.length > 2 ? <button type="button" aria-label={`Remove part ${i + 1}`} onClick={() => setParts((ps) => (ps ? ps.filter((_x, n) => n !== i) : ps))} className="pb-3 text-slate-400">✕</button> : <span />}
+                  </div>
+                );
+              })}
+              {parts.length < 6 && <button type="button" onClick={() => setParts((ps) => { if (!ps) return ps; const mid = (Number(ps[ps.length - 2]?.days) || 0) + 14, last = ps[ps.length - 1]!; return [...ps.slice(0, -1), { amount: '', days: String(mid), label: '' }, { ...last, days: String(Math.max(Number(last.days) || 0, mid + 14)) }]; })} className="w-full rounded-xl border border-dashed border-slate-300 py-2 text-sm font-bold text-royal">＋ Add a part</button>}
+              {planProblem ? <p className="text-xs text-alert">{planProblem}</p> : <p className="text-xs text-slate-500">The parts add up to the total of {naira(calc.total)}. The last part is always what is left. The plan is printed on the invoice.</p>}
+              {!f.customer.trim() && <p className="text-xs text-slate-500">The customer&apos;s name is needed, so I can follow what they still owe.</p>}
+            </>)}
+          </div>
           <label className="block text-sm font-medium">Note <span className="font-normal text-slate-400">(optional)</span><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={160} className={field} /></label>
           <div className="space-y-1 rounded-2xl border border-slate-200 p-3 text-sm">
             <p className="flex justify-between"><span>Items</span><b>{naira(calc.subtotal)}</b></p>

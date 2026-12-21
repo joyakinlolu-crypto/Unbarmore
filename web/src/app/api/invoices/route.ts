@@ -10,6 +10,18 @@ const ID = /^[0-9a-f-]{36}$/i, RID = /^[A-Za-z0-9_-]{8,64}$/;
 const METHODS = ['cash', 'transfer', 'pos'];
 const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
 const int = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) ? v : undefined);
+/** A payment plan: 2 to 6 parts. null = none sent; false = sent but not usable (refused, never silently dropped). */
+function planOf(v: unknown): { amount?: number; days: number; label?: string }[] | null | false {
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v) || v.length < 2 || v.length > 6) return false;
+  const out: { amount?: number; days: number; label?: string }[] = [];
+  for (const p of v as Record<string, unknown>[]) {
+    const days = int(p?.days); const amount = p?.amount === undefined || p?.amount === null ? undefined : int(p.amount);
+    if (days === undefined || days < 0 || days > 365 || (p?.amount !== undefined && p?.amount !== null && (amount === undefined || amount < 1))) return false;
+    out.push({ ...(amount !== undefined ? { amount } : {}), days, ...(text(p?.label, 24) ? { label: text(p?.label, 24) } : {}) });
+  }
+  return out;
+}
 
 /** Invoices from the app, owner only. The WhatsApp side makes and changes them with the same functions WhatsApp uses. The business and the person come ONLY from the login. */
 export async function POST(req: NextRequest) {
@@ -25,11 +37,12 @@ export async function POST(req: NextRequest) {
   const b = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const a = b?.action;
   let payload: Record<string, unknown> | null = null;
+  const plan = a === 'create' ? planOf(b?.plan) : null;
   if (a === 'list') payload = { action: a };
-  else if (a === 'create' && typeof b?.request_id === 'string' && RID.test(b.request_id) && Array.isArray(b.lines) && b.lines.length >= 1 && b.lines.length <= 15 && text(b.customer, 60) && text(b.customer, 60)!.length >= 2) {
+  else if (a === 'create' && plan !== false && typeof b?.request_id === 'string' && RID.test(b.request_id) && Array.isArray(b.lines) && b.lines.length >= 1 && b.lines.length <= 15 && text(b.customer, 60) && text(b.customer, 60)!.length >= 2) {
     payload = {
       action: a, request_id: b.request_id, customer: text(b.customer, 60), phone: text(b.phone, 30), address: text(b.address, 200), email: text(b.email, 120), delivery: int(b.delivery), discount: int(b.discount),
-      vat_percent: typeof b.vat_percent === 'number' && b.vat_percent > 0 && b.vat_percent <= 100 ? Math.round(b.vat_percent * 100) / 100 : undefined, valid_days: int(b.valid_days), note: text(b.note, 160),
+      vat_percent: typeof b.vat_percent === 'number' && b.vat_percent > 0 && b.vat_percent <= 100 ? Math.round(b.vat_percent * 100) / 100 : undefined, valid_days: int(b.valid_days), note: text(b.note, 160), ...(plan ? { plan } : {}),
       lines: (b.lines as Record<string, unknown>[]).map((l) => ({ item: text(l?.item, 60) ?? '', detail: text(l?.detail, 60), qty: typeof l?.qty === 'number' ? l.qty : 0, unit: int(l?.unit) ?? 0 })),
     };
   }
