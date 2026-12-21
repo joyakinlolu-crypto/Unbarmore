@@ -10,7 +10,7 @@ vi.mock('@/lib/auth', () => ({ getSession: async () => st.session, requireSessio
 import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/import/route';
 import ImportForm from '@/components/ImportForm';
-import { money, parseCustomerLines, parseProductLines, resetImportBrake, tooManyImportTries } from '@/lib/importRules';
+import { customersFromTable, money, parseCustomerLines, parseProductLines, productsFromTable, resetImportBrake, tooManyImportTries } from '@/lib/importRules';
 
 describe('reading what is typed: customers', () => {
   it('a name, with or without a phone number in any common shape', () => {
@@ -44,6 +44,34 @@ describe('reading what is typed: products', () => {
     expect(r.rows).toEqual([]); expect(r.unread).toHaveLength(3);
   });
   it('money words', () => { expect([money('5k'), money('1.5m'), money('₦2,500'), money('NGN 700'), money('free'), money('0')]).toEqual([5000, 1_500_000, 2500, 700, undefined, undefined]); });
+});
+
+describe('a line typed without commas (the way it was misread before)', () => {
+  it('"Honey 250ml 7000 3500": the numbers at the end are the price and the cost; "250ml" stays in the name', () => {
+    expect(parseProductLines('Honey 250ml 7000 3500\nHoney 500ml 12,000 5500').rows).toEqual([{ name: 'Honey 250ml', price: 7000, cost: 3500 }, { name: 'Honey 500ml', price: 12000, cost: 5500 }]);
+  });
+  it('a number at the start of the name stays in the name: "1 Acre of palm plantation 5,000,000 3,000,000"', () => {
+    expect(parseProductLines('1 Acre of palm plantation 5,000,000 3,000,000').rows).toEqual([{ name: '1 Acre of palm plantation', price: 5_000_000, cost: 3_000_000 }]);
+  });
+  it('three numbers at the end are price, cost and stock', () => { expect(parseProductLines('Lace 15k 10k 40').rows).toEqual([{ name: 'Lace', price: 15000, cost: 10000, quantity: 40 }]); });
+  it('a name that is only numbers is not a product', () => { expect(parseProductLines('5000 3000').rows).toEqual([]); });
+});
+
+describe('the typing table', () => {
+  const P = (o: Partial<{ name: string; price: string; cost: string; qty: string }>) => ({ name: '', price: '', cost: '', qty: '', ...o });
+  it('products: each column is read as its own column, so nothing is mistaken for something else', () => {
+    const r = productsFromTable([P({ name: 'Honey 250ml', price: '7,000', cost: '3500', qty: '12' }), P({ name: '1 Acre of palm plantation', price: '5,000,000', cost: '3,000,000' }), P({}), P({ name: 'Lace', price: '15k' })]);
+    expect(r.problems).toEqual([]); expect(r.rows).toEqual([{ name: 'Honey 250ml', price: 7000, cost: 3500, quantity: 12 }, { name: '1 Acre of palm plantation', price: 5_000_000, cost: 3_000_000 }, { name: 'Lace', price: 15000 }]);
+  });
+  it('products: empty rows are ignored; a row with numbers but no name, a number that is not a number, or a name with nothing else is reported by its row number', () => {
+    const r = productsFromTable([P({ price: '5000' }), P({ name: 'Gele', price: 'cheap' }), P({ name: 'Honey' }), P({ name: 'Lace', cost: '3k' })]);
+    expect(r.rows).toEqual([{ name: 'Lace', cost: 3000 }]);
+    expect(r.problems).toEqual(['Row 1: write the product name.', expect.stringContaining('Row 2 (Gele)'), expect.stringContaining('Row 3 (Honey): add at least')]);
+  });
+  it('customers: name and optional phone; a phone that does not look like one is reported, not saved', () => {
+    const r = customersFromTable([{ name: 'Femi Ade', phone: '0803 123 4567' }, { name: 'Kalu Obi', phone: '' }, { name: '', phone: '' }, { name: 'Ada Eze', phone: '12345' }, { name: '', phone: '08031234567' }]);
+    expect(r.rows).toEqual([{ name: 'Femi Ade', phone: '08031234567' }, { name: 'Kalu Obi' }]); expect(r.problems).toEqual([expect.stringContaining('Row 4 (Ada Eze)'), 'Row 5: write the customer\'s name.']);
+  });
 });
 
 const OLD = { ...process.env };
@@ -95,9 +123,19 @@ describe('POST /api/import', () => {
 });
 
 describe('the screen', () => {
-  it('opens on customers with a box, a Check button, a file choice, and the two tabs', () => {
+  it('opens on a customers TABLE (name, phone), with Check my list, and the paste box and file upload tucked under "long list"', () => {
     const h = renderToStaticMarkup(<ImportForm />);
-    for (const w of ['Customers', 'Products', 'Check my list', 'Choose a file', 'One customer per line']) expect(h).toContain(w);
-    expect(renderToStaticMarkup(<ImportForm initial="products" />)).toContain('selling price, cost price');
+    for (const w of ['Customers', 'Products', 'Customer name', 'Phone (optional)', 'Check my list', 'Add more rows', 'Have a long list?', 'Choose a file']) expect(h).toContain(w);
+    expect((h.match(/aria-label="Customer \d"/g) ?? []).length).toBe(5);
+  });
+  it('the products TABLE has a column for each thing, says what each means, and starts with a worked example row', () => {
+    const h = renderToStaticMarkup(<ImportForm initial="products" />);
+    for (const w of ['>Product<', 'Selling price ₦', 'Cost price ₦', '>In stock<', 'what the customer pays', 'what one costs you', 'placeholder="Honey 500ml"', 'placeholder="12,000"', 'placeholder="5,500"']) expect(h).toContain(w);
+    expect((h.match(/aria-label="Product \d"/g) ?? []).length).toBe(5);
+  });
+  it('"Add my cost prices": the products with no cost are already in the table with their price and stock, and the cost column is empty', () => {
+    const h = renderToStaticMarkup(<ImportForm initial="products" prefill={[{ name: 'Lace', price: '15000', cost: '', qty: '40' }, { name: 'Gele', price: '5000', cost: '', qty: '' }]} />);
+    expect(h).toContain('These products have no cost price yet'); expect(h).toContain('value="Lace"'); expect(h).toContain('value="15000"'); expect(h).toContain('value="40"'); expect(h).toContain('value="Gele"');
+    expect((h.match(/aria-label="Product \d"/g) ?? []).length).toBe(4);   // the two products and two empty rows
   });
 });

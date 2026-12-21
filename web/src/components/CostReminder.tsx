@@ -11,7 +11,7 @@ export default function CostReminder({ value }: { value: number }) {
       <h2 className="font-semibold">💡 Add what your goods cost you</h2>
       <p className="mt-1">{ngn(value)} of your sales has no cost price, so your profit is only a guess. Tell me what each item cost you to make or buy, and you will see your real profit.</p>
       <p className="mt-1 text-xs text-amber-900/80">On WhatsApp, just say: <i>lace costs me 15k</i>.</p>
-      <Link href="/import?tab=products" className="mt-3 inline-block rounded-xl bg-amber-500 px-4 py-2.5 font-bold text-white">Add my cost prices</Link>
+      <Link href="/import?tab=products&costs=1" className="mt-3 inline-block rounded-xl bg-amber-500 px-4 py-2.5 font-bold text-white">Add my cost prices</Link>
     </section>
   );
 }

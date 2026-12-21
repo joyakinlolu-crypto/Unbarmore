@@ -14,6 +14,7 @@ export function money(raw: string): number | undefined {
 }
 
 const PHONE = /(?:\+?234|0)[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{4}|\+?\d{10,13}/;
+const PHONE_WHOLE = new RegExp(`^(?:${PHONE.source})$`);
 const lines = (text: string) => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
 /** One customer per line: "Femi Ade 08031234567", "Kalu, 0805 123 4567" or just "Mama Tunde". */
@@ -34,9 +35,12 @@ export function parseProductLines(text: string): { rows: ProductLine[]; unread: 
   for (const line of lines(text)) {
     // a comma between digits and exactly three digits (5,000) is a thousands comma, not a separator
     let parts = line.split(/[;\t|]+|(?<!\d),|,(?!\d{3}(?!\d))/).map((p) => p.trim()).filter(Boolean);
-    if (parts.length === 1) {                                           // "Lace 15000" or "Lace 15k"
-      const m = /^(.*?\p{L}.*?)[\s:=-]+(₦?\s?[\d,.]+\s?[km]?)$/iu.exec(line);
-      if (m) parts = [m[1]!.trim(), m[2]!.trim()];
+    if (parts.length === 1) {
+      // No commas: "Lace 15000", "Honey 250ml 7000 3500" or "1 Acre of land 5,000,000 3,000,000". The numbers at the END of the line are the price, the cost and the stock, in that order;
+      // a number inside the name ("250ml", a leading "1") stays in the name.
+      const tokens = line.split(/\s+/), nums: string[] = [];
+      while (tokens.length > 1 && nums.length < 3 && /^₦?\d[\d,]*(?:\.\d+)?[km]?$/i.test(tokens[tokens.length - 1]!)) nums.unshift(tokens.pop()!);
+      if (nums.length) parts = [tokens.join(' '), ...nums];
     }
     const name = (parts[0] ?? '').replace(/[:=-]+$/, '').trim();
     const price = parts[1] ? money(parts[1]) : undefined, cost = parts[2] ? money(parts[2]) : undefined;
@@ -47,6 +51,35 @@ export function parseProductLines(text: string): { rows: ProductLine[]; unread: 
     rows.push({ name, ...(price !== undefined ? { price } : {}), ...(cost !== undefined ? { cost } : {}), ...(quantity !== undefined ? { quantity } : {}) });
   }
   return { rows: rows.slice(0, MAX_LINES), unread, tooMany: rows.length > MAX_LINES };
+}
+
+/** The rows of the typing table: a row is used when anything is typed in it; a row with numbers but no name is reported (by its position) instead of being guessed at. */
+export interface TableProduct { name: string; price: string; cost: string; qty: string }
+export interface TableCustomer { name: string; phone: string }
+export function productsFromTable(rows: TableProduct[]): { rows: ProductLine[]; problems: string[] } {
+  const out: ProductLine[] = [], problems: string[] = [];
+  rows.forEach((r, i) => {
+    const name = r.name.replace(/\s+/g, ' ').trim(), any = [r.price, r.cost, r.qty].some((v) => v.trim()) || name;
+    if (!any) return;
+    const price = r.price.trim() ? money(r.price) : undefined, cost = r.cost.trim() ? money(r.cost) : undefined;
+    const q = r.qty.trim() ? Number(r.qty.replace(/[,\s]/g, '')) : undefined, qty = q !== undefined && Number.isFinite(q) && q >= 0 ? q : undefined;
+    if (!/\p{L}{2}/u.test(name)) { problems.push(`Row ${i + 1}: write the product name.`); return; }
+    if ((r.price.trim() && price === undefined) || (r.cost.trim() && cost === undefined) || (r.qty.trim() && qty === undefined)) { problems.push(`Row ${i + 1} (${name}): a price, cost or stock number could not be read. Use numbers like 5000 or 5k.`); return; }
+    if (price === undefined && cost === undefined && qty === undefined) { problems.push(`Row ${i + 1} (${name}): add at least a selling price, a cost price or how many you have.`); return; }
+    out.push({ name, ...(price !== undefined ? { price } : {}), ...(cost !== undefined ? { cost } : {}), ...(qty !== undefined ? { quantity: qty } : {}) });
+  });
+  return { rows: out.slice(0, MAX_LINES), problems };
+}
+export function customersFromTable(rows: TableCustomer[]): { rows: CustomerLine[]; problems: string[] } {
+  const out: CustomerLine[] = [], problems: string[] = [];
+  rows.forEach((r, i) => {
+    const name = r.name.replace(/\s+/g, ' ').trim(), phone = r.phone.replace(/[\s-]/g, '');
+    if (!name && !phone) return;
+    if (!/\p{L}{2}/u.test(name)) { problems.push(`Row ${i + 1}: write the customer's name.`); return; }
+    if (phone && !PHONE_WHOLE.test(phone)) { problems.push(`Row ${i + 1} (${name}): that phone number does not look right. Leave it empty if you do not have it.`); return; }
+    out.push(phone ? { name, phone } : { name });
+  });
+  return { rows: out.slice(0, MAX_LINES), problems };
 }
 
 export const FILE_OK = /\.(csv|xlsx|txt)$/i;
