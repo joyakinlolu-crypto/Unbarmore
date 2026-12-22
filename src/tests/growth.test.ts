@@ -38,7 +38,7 @@ import { checklistText, nextStep, nudgeLine, onboardingSteps } from '../flows/on
 
 const day = 86_400_000;
 const ago = (d: number) => new Date(Date.now() - d * day).toISOString();
-const stat = (o: Partial<ClientStat>): ClientStat => ({ id: 'x', name: 'X', phone: null, spent: 0, owes: 0, lastBuy: ago(1), createdAt: ago(100), ...o });
+const stat = (o: Partial<ClientStat>): ClientStat => ({ id: 'x', name: 'X', phone: null, spent: 0, paid: Math.max(0, (o.spent ?? 0) - (o.owes ?? 0)), owes: 0, lastBuy: ago(1), createdAt: ago(100), ...o });
 const actor = { phone: '2348000000001', isStaff: false, business: { id: 'b1', name: 'Ada Shop' } } as never;
 const text = (r: { toPayload(): any }) => (r.toPayload() as any).text.body as string;
 beforeEach(() => { db.counts = {}; db.customers = []; db.tx = []; db.msgs = []; });
@@ -50,18 +50,22 @@ describe('client list and win-back', () => {
     stat({ id: 'c', name: 'Bisi', spent: 30000, lastBuy: ago(60), phone: '2348051234567' }),
     stat({ id: 'd', name: 'New Lead', spent: 0, lastBuy: null }),
   ];
-  it('lists clients by spend with last purchase, what they owe, and a 📞 when we have their number', () => {
+  it('lists clients by what they have PAID (not what they were sold) with last purchase, what they owe, and a 📞 when we have their number', () => {
     const t = myClientsText(stats);
     expect(t).toContain('4 on your list');
-    expect(t).toContain('1. Mama Tunde — ₦120,000 spent · last bought 5 days ago · owes ₦20,000 📞');
-    expect(t).toContain('2. Kalu — ₦90,000 spent · last bought 45 days ago');
-    expect(t).toContain('New Lead — ₦0 spent · no purchase yet');
+    expect(t).toContain('1. Mama Tunde — ₦100,000 paid · last bought 5 days ago · owes ₦20,000 📞');
+    expect(t).toContain('2. Kalu — ₦90,000 paid · last bought 45 days ago');
+    expect(t).toContain('New Lead — ₦0 paid · no purchase yet');
     expect(t).toContain('2 customers haven\'t bought in 30+ days');
   });
   it('an empty list explains how to start', () => { expect(myClientsText([])).toContain('no customers on your list yet'); });
-  it('"gone quiet" = bought before, not in 30+ days, biggest spenders first; never-bought leads are not "lapsed"', () => {
+  it('a customer who was sold a lot but has paid little ranks BELOW one who paid in full (money received, not money promised)', () => {
+    const t = myClientsText([stat({ id: '1', name: 'Big Debtor', spent: 500000, owes: 450000 }), stat({ id: '2', name: 'Pays Cash', spent: 80000 })]);
+    expect(t.indexOf('Pays Cash')).toBeLessThan(t.indexOf('Big Debtor')); expect(t).toContain('Big Debtor — ₦50,000 paid'); expect(t).toContain('owes ₦450,000'); expect(t).not.toContain('spent');
+  });
+  it('"gone quiet" = bought before, not in 30+ days, biggest payers first; never-bought leads are not "lapsed"', () => {
     expect(lapsed(stats).map((c) => c.name)).toEqual(['Kalu', 'Bisi']);
-    expect(lapsedText(stats)).toContain('1. Kalu: 45 days · spent');
+    expect(lapsedText(stats)).toContain('1. Kalu: 45 days · paid');
     expect(lapsedText([stat({})])).toContain('Nobody has gone quiet');
   });
   it('win-back: AI-written messages with a tap-to-send link only for people whose number we have', async () => {
@@ -83,7 +87,7 @@ describe('client list and win-back', () => {
     db.customers = [{ id: 'a', name: 'Mama Tunde', phone_number: null, total_spent_ngn: 100, outstanding_debt_ngn: 5, created_at: ago(3) }];
     db.tx = [{ customer_id: 'a', transaction_date: ago(2) }, { customer_id: 'a', transaction_date: ago(9) }];
     const [s] = await clientStats('b1');
-    expect(s).toMatchObject({ name: 'Mama Tunde', spent: 100, owes: 5 });
+    expect(s).toMatchObject({ name: 'Mama Tunde', spent: 100, paid: 95, owes: 5 });
     expect(Math.round((Date.now() - new Date(s!.lastBuy!).getTime()) / day)).toBe(2);
   });
 });

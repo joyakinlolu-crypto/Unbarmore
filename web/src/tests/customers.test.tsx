@@ -47,6 +47,11 @@ describe('customer rules', () => {
     expect(pick(rows, 'owing', '').map((r) => r.name)).toEqual(['Kalu', 'Femi']);
     expect(pick(rows, 'quiet', '').map((r) => r.name)).toEqual(['Mama Tunde', 'Kalu']);
   });
+  it('paid is what was sold less what is still owed, never below zero; the big list ranks by it, so a large unpaid sale does not make someone a top customer', () => {
+    const r = customerRows([c({ id: 'a', name: 'Owes Most', total_spent_ngn: 500000, outstanding_debt_ngn: 450000 }), c({ id: 'b', name: 'Pays', total_spent_ngn: 80000 }), c({ id: 'z', name: 'Odd', total_spent_ngn: 1000, outstanding_debt_ngn: 5000 })], new Map());
+    expect(r.map((x) => [x.name, x.paid])).toEqual([['Owes Most', 50000], ['Pays', 80000], ['Odd', 0]]);
+    expect(pick(r, 'all', '').map((x) => x.name)).toEqual(['Pays', 'Owes Most', 'Odd']);
+  });
   it('search by name or by phone digits (ignoring spaces), not by 1-2 stray digits', () => {
     expect(pick(rows, 'all', 'tunde').map((r) => r.name)).toEqual(['Mama Tunde']);
     expect(pick(rows, 'all', '0803123').map((r) => r.name)).toEqual(['Mama Tunde']);
@@ -96,9 +101,9 @@ describe('customers CSV download', () => {
     const bytes = new Uint8Array(await res.arrayBuffer());
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // BOM so Excel shows ₦ and accents correctly
     const lines = new TextDecoder().decode(bytes).trim().split('\r\n');
-    expect(lines[0]).toBe('Name,Phone,Total spent,Still owes,Last bought,Days since last purchase');
+    expect(lines[0]).toBe('Name,Phone,Total paid,Still owes,Last bought,Days since last purchase');
     expect(lines).toHaveLength(4);
-    expect(lines.some((l) => l.startsWith("Femi,08051234567,50000,14000,"))).toBe(true);
+    expect(lines.some((l) => l.startsWith("Femi,08051234567,36000,14000,"))).toBe(true);
     expect(lines.some((l) => l.startsWith(`"'=HYPERLINK(""x"")"`))).toBe(true); // a name starting with = can never run as a formula
   });
 });
