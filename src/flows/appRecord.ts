@@ -87,7 +87,7 @@ export function draftsFor(entry: AppEntry, customer: { name: string } | null): {
 }
 
 /** `replacing`: this entry corrects one that is already saved (see replaceFromApp): it does not use up another of the month's entries, and it does not look for inquiries it won. */
-export async function recordFromApp(actor: Actor, requestId: string, entry: AppEntry, opts: { allowRepeat?: boolean; replacing?: boolean } = {}): Promise<AppRecordResult> {
+export async function recordFromApp(actor: Actor, requestId: string, entry: AppEntry, opts: { allowRepeat?: boolean; replacing?: boolean; /** Editing one line of a message of several: puts the corrected line back among the others, which are carried over exactly as they were. */ compose?: (corrected: TxnDraft[]) => TxnDraft[] } = {}): Promise<AppRecordResult> {
   // The same permissions as WhatsApp: a staff member may record sales and customer payments, and expenses only while the owner has switched that on. Never another day.
   const needs = txCapability(entry.kind === 'sale' ? 'sale' : entry.kind === 'expense' ? 'expense' : 'debt_repayment');
   if (!can(actor, needs)) return fail('not_allowed', entry.kind === 'expense' ? 'Only the owner can record expenses. Ask the owner.' : 'You can not record that from the app.');
@@ -105,8 +105,9 @@ export async function recordFromApp(actor: Actor, requestId: string, entry: AppE
     if (!(customer.owes > 0)) return fail('owes_less', `${customer.name} does not owe anything.`);
     if (entry.amount_ngn > customer.owes) return fail('owes_less', actor.isStaff ? `That is more than ${customer.name} owes. Please check the amount, or ask the owner.` : `${customer.name} owes you ${ngn(customer.owes)}, and you entered ${ngn(entry.amount_ngn)}.`);
   }
-  const built = draftsFor(entry, customer);
-  if ('error' in built) return built.error;
+  const made0 = draftsFor(entry, customer);
+  if ('error' in made0) return made0.error;
+  const built = { drafts: opts.compose ? opts.compose(made0.drafts) : made0.drafts };
 
   // The monthly allowance applies the same way to an entry made here (checked before anything is written).
   const cap = PLANS[actor.business.subscription_tier].tx_logged_this_month;
@@ -163,9 +164,19 @@ export async function replaceFromApp(actor: Actor, requestId: string, transactio
   if ((old.tx_type === 'sale') !== (entry.kind === 'sale') || (old.tx_type === 'expense') !== (entry.kind === 'expense')) return fail('invalid', 'A sale stays a sale and an expense stays an expense. To change that, remove it and enter the right one.');
   if (Date.now() - Date.parse(String(old.confirmed_at ?? old.created_at)) > VOID_DAYS * 86_400_000) return fail('not_editable', `It is older than ${VOID_DAYS} days, so it can not be corrected here.`);
   const together = (await getBatchRows(String(old.batch_id))).filter((t) => t.status === 'confirmed');
-  if (together.length !== 1) return fail('not_editable', `That entry was saved together with ${together.length - 1} other${together.length === 2 ? '' : 's'}. Remove it and enter the right ones.`);
+  // Saved together with others ("sold 2 lace 50k, bought fuel 5k"): the corrected line goes back among the others, which are carried over exactly as they were
+  // (same product, customer, day, person). Only sales and expenses can be carried over safely: stock bought and customer payments change balances in a way that
+  // can not be repeated without changing them, so a message that holds one of those is removed and entered again instead.
+  const others = together.filter((t) => t.id !== old.id);
+  if (!together.some((t) => t.id === old.id)) return fail('not_editable', 'That entry is already removed or replaced.');
+  if (others.some((t) => t.tab_id || (t.tx_type !== 'sale' && t.tx_type !== 'expense'))) return fail('not_editable', `That entry was saved together with ${others.some((t) => t.tx_type === 'restock') ? 'stock you bought' : others.some((t) => t.tx_type === 'debt_repayment') ? 'a customer payment' : 'an entry that can not be repeated'}, so it can not be corrected on its own. Remove them and enter the right ones.`);
+  const compose = others.length === 0 ? undefined : (corrected: TxnDraft[]): TxnDraft[] => together.flatMap((t) => (t.id === old.id ? corrected : [{
+    tx_type: t.tx_type, description: t.description, category: t.category, quantity: Number(t.quantity), unit_price_ngn: t.unit_price_ngn === null ? null : Number(t.unit_price_ngn),
+    total_amount_ngn: Number(t.total_amount_ngn), amount_paid_ngn: Number(t.amount_paid_ngn), payment_method: t.payment_method, item_name: null, customer_name: null,
+    product_id: t.product_id ?? null, customer_id: t.customer_id ?? null, transaction_date: t.transaction_date, logged_by_user_id: t.logged_by_user_id ?? null,
+  } satisfies TxnDraft]));
 
-  const made = await recordFromApp(actor, requestId, entry, { allowRepeat: true, replacing: true });
+  const made = await recordFromApp(actor, requestId, entry, { allowRepeat: true, replacing: true, compose });
   if (!made.ok || made.already || !made.batchId) return made;
   const { data: n, error } = await db.rpc('void_batch', { p_business_id: actor.business.id, p_batch_id: String(old.batch_id), p_user_id: actor.user.id, p_reason: 'corrected by the owner in the app', p_max_age_days: VOID_DAYS });
   if (error || !Number(n ?? 0)) {
@@ -173,7 +184,7 @@ export async function replaceFromApp(actor: Actor, requestId: string, transactio
     await releaseOutbound(actor.business.id, 'app_record', requestId).catch(() => undefined);
     return fail('not_editable', error ? 'We could not replace it just now. Nothing was changed. Please try again.' : 'That entry was already removed or replaced by someone else. Nothing was changed.');
   }
-  return { ...made, message: 'Corrected ✅', notes: [...made.notes, ...(actor.business.google_sheet_id ? ['Your Google Sheet keeps the old row. Delete that row there.'] : [])] };
+  return { ...made, message: 'Corrected ✅', notes: [...made.notes, ...(others.length ? [`The ${others.length} other ${others.length === 1 ? 'entry' : 'entries'} saved with it ${others.length === 1 ? 'is' : 'are'} unchanged.`] : []), ...(actor.business.google_sheet_id ? ['Your Google Sheet keeps the old row. Delete that row there.'] : [])] };
 }
 
 /** The server's door for the website, as a plain function (so it can be tested without a server): key check, shape check, owner check, then the entry. */

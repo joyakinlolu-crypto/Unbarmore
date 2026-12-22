@@ -63,7 +63,7 @@ export default function EntryForm({ customers, owing, bot, staff = false, kinds,
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(false); }} onChange={edited} className="space-y-4">
-      {edit && <p className="rounded-xl bg-blue-50 p-3 text-sm text-royal">✏️ <b>Correcting a saved entry.</b> Change what is wrong and save. The corrected version replaces the old one, and your sales, stock and balances are put right.</p>}
+      {edit && <p className="rounded-xl bg-blue-50 p-3 text-sm text-royal">✏️ <b>Correcting a saved entry.</b> Change what is wrong and save. The corrected version replaces the old one, and your sales, stock and balances are put right.{edit.together ? ` It was saved together with ${edit.together} other ${edit.together === 1 ? 'entry' : 'entries'}. ${edit.together === 1 ? 'That one stays' : 'Those stay'} exactly as ${edit.together === 1 ? 'it is' : 'they are'}.` : ''}</p>}
       <div className="flex gap-2" role="tablist" aria-label="What happened">
         {([['sale', 'Sale'], ['expense', 'Expense'], ['customer_paid', 'Customer paid']] as const).filter(([k]) => (!kinds || kinds.includes(k)) && (!edit || k === edit.kind)).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => { setKind(k); edited(); }} className={chip(kind === k)}>{l}</button>

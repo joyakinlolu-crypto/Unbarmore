@@ -146,6 +146,58 @@ describe('a staff member in the app: the same permissions as on WhatsApp', () =>
   });
 });
 
+describe('correcting one line of a message saved with others', () => {
+  const voidCalls2: string[] = [];
+  beforeEach(() => {
+    voidCalls2.length = 0;
+    (mem as any).rpc = vi.fn(async (name: string, args: Record<string, any>) => {
+      if (name !== 'void_batch') return { data: null, error: { message: 'no' } };
+      voidCalls2.push(args.p_batch_id); let n = 0; for (const r of mem.tables.transactions ?? []) if (r.batch_id === args.p_batch_id && r.status === 'confirmed') { r.status = 'undone'; n++; }
+      return { data: n, error: null };
+    });
+  });
+  /** "sold 2 lace 50k to Mama Tunde, paid 30k, and bought fuel 5k": one batch, two lines, a customer, a product, an earlier day, saved by a staff member */
+  const seedTogether = () => {
+    const day = '2026-12-10T11:00:00.000Z';
+    mem.tables.transactions = [
+      { id: '11111111-1111-4111-8111-111111111111', business_id: 'b1', batch_id: 'batch-1', status: 'confirmed', tx_type: 'sale', description: '2 × Lace', category: 'Sales', quantity: 2, unit_price_ngn: 25000, total_amount_ngn: 50000, amount_paid_ngn: 30000, payment_method: 'transfer', customer_id: 'c1', product_id: 'p1', transaction_date: day, logged_by_user_id: 'u-staff', confirmed_at: new Date().toISOString(), created_at: '2026-12-10T11:00:00.001Z', tab_id: null },
+      { id: '22222222-2222-4222-8222-222222222222', business_id: 'b1', batch_id: 'batch-1', status: 'confirmed', tx_type: 'expense', description: 'Fuel/Diesel', category: 'Fuel/Diesel', quantity: 1, unit_price_ngn: 5000, total_amount_ngn: 5000, amount_paid_ngn: 5000, payment_method: 'cash', customer_id: null, product_id: null, transaction_date: day, logged_by_user_id: 'u-staff', confirmed_at: new Date().toISOString(), created_at: '2026-12-10T11:00:00.002Z', tab_id: null },
+    ];
+    mem.tables.customers = [{ id: 'c1', business_id: 'b1', name: 'Mama Tunde', name_key: 'mama tunde', outstanding_debt_ngn: 20000 }];
+  };
+  const live = () => txs().filter((t) => t.status === 'confirmed');
+  it('the sale is corrected and the fuel expense comes along exactly as it was: same amount, same day, same person; the old message is taken out whole', async () => {
+    seedTogether();
+    const r = await replaceFromApp(actor(), rid(), '11111111-1111-4111-8111-111111111111', { kind: 'sale', item: 'Lace', quantity: 2, amount_ngn: 45_000, paid_ngn: 30_000, method: 'transfer', customer_name: 'Mama Tunde' });
+    expect(r).toMatchObject({ ok: true, message: 'Corrected ✅', notes: expect.arrayContaining([expect.stringContaining('1 other entry saved with it is unchanged')]) });
+    expect(live().map((t) => [t.tx_type, Number(t.total_amount_ngn)]).sort()).toEqual([['expense', 5000], ['sale', 45000]]);
+    const fuel = live().find((t) => t.tx_type === 'expense')!; expect(fuel).toMatchObject({ amount_paid_ngn: 5000, payment_method: 'cash', category: 'Fuel/Diesel', logged_by_user_id: 'u-staff' }); expect(String(fuel.transaction_date)).toContain('2026-12-10');
+    expect(txs().filter((t) => t.batch_id === 'batch-1').every((t) => t.status === 'undone')).toBe(true); expect(voidCalls2).toEqual(['batch-1']);
+    expect(new Set(live().map((t) => t.batch_id)).size).toBe(1);                                    // the two live lines are in ONE new message
+  });
+  it('correcting the expense instead leaves the sale alone, with its customer and product still attached', async () => {
+    seedTogether();
+    await replaceFromApp(actor(), rid(), '22222222-2222-4222-8222-222222222222', { kind: 'expense', category: 'Fuel/Diesel', amount_ngn: 15_000, method: 'cash', date: '2026-12-10' });
+    const sale = live().find((t) => t.tx_type === 'sale')!; expect(sale).toMatchObject({ total_amount_ngn: 50000, amount_paid_ngn: 30000, customer_id: 'c1', product_id: 'p1', quantity: 2 });
+    expect(Number(live().find((t) => t.tx_type === 'expense')!.total_amount_ngn)).toBe(15000);
+  });
+  it('the corrected line can be put on another day while the others keep theirs', async () => {
+    seedTogether();
+    await replaceFromApp(actor(), rid(), '22222222-2222-4222-8222-222222222222', { kind: 'expense', category: 'Fuel/Diesel', amount_ngn: 5000, method: 'cash', date: '2026-12-12' });
+    expect(String(live().find((t) => t.tx_type === 'sale')!.transaction_date)).toContain('2026-12-10'); expect(String(live().find((t) => t.tx_type === 'expense')!.transaction_date)).toContain('2026-12-12');
+  });
+  it('if taking the old message out fails, the whole new one is taken back: never both, never neither', async () => {
+    seedTogether(); (mem as any).rpc = vi.fn(async () => ({ data: 0, error: null }));
+    const r = await replaceFromApp(actor(), rid(), '11111111-1111-4111-8111-111111111111', { kind: 'sale', item: 'Lace', quantity: 2, amount_ngn: 45_000, paid_ngn: 30_000, method: 'transfer', customer_name: 'Mama Tunde' });
+    expect(r).toMatchObject({ ok: false, code: 'not_editable' }); expect(live().map((t) => Number(t.total_amount_ngn)).sort()).toEqual([5000, 50000]);
+  });
+  it('a message with three lines keeps their order and carries both others over', async () => {
+    seedTogether(); txs().push({ ...txs()[1]!, id: '33333333-3333-4333-8333-333333333333', description: 'Packaging', category: 'Packaging', total_amount_ngn: 1200, amount_paid_ngn: 1200, created_at: '2026-12-10T11:00:00.003Z' });
+    await replaceFromApp(actor(), rid(), '22222222-2222-4222-8222-222222222222', { kind: 'expense', category: 'Fuel/Diesel', amount_ngn: 6000, method: 'cash', date: '2026-12-10' });
+    expect(live().map((t) => Number(t.total_amount_ngn))).toEqual([50000, 6000, 1200]);
+  });
+});
+
 describe('what the website may send', () => {
   const ok = (e: unknown) => AppEntrySchema.safeParse(e).success;
   it('good shapes pass; bad amounts, unknown kinds and categories, bad dates and long text do not', () => {
@@ -239,7 +291,9 @@ describe('correcting a saved entry', () => {
     expect(await replaceFromApp(actor({ staff: true }), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_allowed' });
     old.tab_id = 't1'; expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' }); old.tab_id = null;
     old.tx_type = 'debt_repayment'; expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' }); old.tx_type = 'sale';
-    txs().push({ ...old, id: 'other-line' }); expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable', message: expect.stringContaining('together') }); txs().pop();
+    txs().push({ ...old, id: 'other-line', tx_type: 'restock' }); expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable', message: expect.stringContaining('stock you bought') }); txs().pop();
+    txs().push({ ...old, id: 'other-line', tx_type: 'debt_repayment' }); expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable', message: expect.stringContaining('customer payment') }); txs().pop();
+    txs().push({ ...old, id: 'other-line', tab_id: 't9' }); expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' }); txs().pop();
     old.confirmed_at = new Date(Date.now() - 91 * 86_400_000).toISOString(); expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' }); old.confirmed_at = new Date().toISOString();
     old.business_id = 'other'; expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' }); old.business_id = 'b1';
     old.status = 'undone'; expect(await replaceFromApp(actor(), rid(), id, SALE)).toMatchObject({ ok: false, code: 'not_editable' });
