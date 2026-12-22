@@ -27,6 +27,24 @@ beforeEach(() => {
 });
 afterEach(() => { process.env = { ...OLD }; vi.unstubAllGlobals(); });
 
+describe('paying by card or by bank transfer', () => {
+  it('card is the default (a plan that renews itself); transfer is a one-off payment at the same price with NO plan code, so every bank, OPay, Moniepoint and USSD are offered', async () => {
+    await POST(req({ tier: 'starter_5k', interval: 'monthly' })); await POST(req({ tier: 'starter_5k', interval: 'monthly', method: 'card' })); await POST(req({ tier: 'starter_5k', interval: 'monthly', method: 'transfer' }));
+    expect(calls[0]!.body.plan).toBe('PLN_starterM12345'); expect(calls[1]!.body.plan).toBe('PLN_starterM12345'); expect(calls[0]!.body.metadata.pay_method).toBeUndefined();
+    expect(calls[2]!.body.plan).toBeUndefined(); expect(calls[2]!.body).toMatchObject({ amount: 1_000_000, channels: ['card', 'bank_transfer', 'ussd', 'bank'] });
+    expect(calls[2]!.body.metadata).toMatchObject({ business_id: 'b1', tier: 'starter_5k', interval: 'monthly', wallet_applied: 0, pay_method: 'transfer' });
+  });
+  it('any other method is refused before Paystack is called', async () => {
+    for (const method of ['crypto', '', 5, null, 'Transfer ']) { const r = await POST(req({ tier: 'starter_5k', interval: 'monthly', method })); expect(r.status, String(method)).toBe(400); }
+    expect(calls).toHaveLength(0);
+  });
+  it('the plans page offers the choice, with the one-line reason for each', async () => {
+    const { default: PlanPicker } = await import('@/components/PlanPicker');
+    const html = renderToStaticMarkup(<PlanPicker bot="2348000000000" plans={[{ tier: 'starter_5k', name: 'Starter', monthly: 10000, annual: 100000, bullets: ['x'], canMonthly: true, canAnnual: true, state: 'choose' }]} />);
+    expect(html).toContain('How will you pay?'); expect(html).toContain('💳 Card'); expect(html).toContain('🏦 Transfer / bank'); expect(html).toContain('Renews itself every period. Only cards are shown.'); expect(html).not.toContain('card, bank transfer or USSD');
+  });
+});
+
 describe('the payment that is started', () => {
   it('Starter monthly: ₦10,000, in kobo, on the Starter monthly plan, with the details the bot\'s confirmation needs', async () => {
     const r = await POST(req({ tier: 'starter_5k', interval: 'monthly' }));

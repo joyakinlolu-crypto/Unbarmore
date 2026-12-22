@@ -11,7 +11,7 @@ import { parseGrantPlan } from '../lib/grantPlan.js';
 import { stageFor } from '../lib/renewal.js';
 import { marginAlarms } from '../lib/pricing.js';
 import { PAID_TIERS as WEEKLY_PAID } from '../lib/weekly.js';
-import { createCheckoutLink, PaymentsNotLiveError } from '../services/paystack.js';
+import { canChoosePayMethod, createCheckoutLink, PaymentsNotLiveError } from '../services/paystack.js';
 
 afterEach(() => { delete process.env.LITE_ENABLED; vi.unstubAllGlobals(); });
 
@@ -77,5 +77,28 @@ describe('Lite is OFF until it is switched on', () => {
     const m = await createCheckoutLink(biz, 'lite', 'monthly'), y = await createCheckoutLink(biz, 'lite', 'annual');
     expect([m.amountNgn, y.amountNgn]).toEqual([5000, 50_000]);
     expect(bodies[0]).toMatchObject({ amount: 500_000, plan: 'PLN_lite_monthly_1', metadata: { tier: 'lite', interval: 'monthly' } }); expect(bodies[1]).toMatchObject({ amount: 5_000_000, plan: 'PLN_lite_annual_1', metadata: { tier: 'lite', interval: 'annual' } });
+  });
+});
+
+describe('paying by transfer or bank: a one-off payment with no Paystack plan, so every bank, OPay, Moniepoint and USSD are offered', () => {
+  const biz = { id: 'b9', name: 'Shop', owner_phone: '2348031234567', referral_wallet_ngn: 0, referral_apply_to_renewal: false, founding_until: null, founding_price_ngn: null } as never;
+  const stub = () => { const bodies: Record<string, any>[] = []; vi.stubGlobal('fetch', vi.fn(async (_u: string, init: { body: string }) => { bodies.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ status: true, message: 'ok', data: { authorization_url: 'https://checkout.paystack.com/x' } }) }; })); return bodies; };
+  it('card (the default) is a plan; transfer is the SAME price and the same plan details, but with no plan code, and says it is a transfer', async () => {
+    const bodies = stub();
+    const card = await createCheckoutLink(biz, 'starter_5k', 'monthly'), tr = await createCheckoutLink(biz, 'starter_5k', 'monthly', 'transfer');
+    expect(card.amountNgn).toBe(10_000); expect(tr.amountNgn).toBe(10_000);
+    expect(bodies[0]!.plan).toBe('PLN_starter_monthly_1'); expect(bodies[0]!.metadata.pay_method).toBeUndefined();
+    expect(bodies[1]!.plan).toBeUndefined(); expect(bodies[1]).toMatchObject({ amount: 1_000_000, currency: 'NGN', channels: ['card', 'bank_transfer', 'ussd', 'bank'] });
+    expect(bodies[1]!.metadata).toMatchObject({ business_id: 'b9', tier: 'starter_5k', interval: 'monthly', wallet_applied: 0, pay_method: 'transfer' });   // the webhook upgrades the plan from this
+  });
+  it('yearly and Lite work the same way, and Lite is still refused while it is off', async () => {
+    const bodies = stub(); process.env.LITE_ENABLED = 'true';
+    const y = await createCheckoutLink(biz, 'lite', 'annual', 'transfer'); expect(y.amountNgn).toBe(50_000); expect(bodies[0]!.plan).toBeUndefined(); expect(bodies[0]!.amount).toBe(5_000_000);
+    delete process.env.LITE_ENABLED; await expect(createCheckoutLink(biz, 'lite', 'monthly', 'transfer')).rejects.toBeInstanceOf(PaymentsNotLiveError);
+  });
+  it('a shop only gets the card-or-transfer question when there is a real choice: not when a plan does not exist or wallet credit already makes it a one-off charge', () => {
+    expect(canChoosePayMethod(biz, 'starter_5k', 'monthly')).toBe(true);
+    expect(canChoosePayMethod({ ...(biz as object), referral_apply_to_renewal: true, referral_wallet_ngn: 3000 } as never, 'starter_5k', 'monthly')).toBe(false);
+    expect(canChoosePayMethod(biz, 'growth_15k', 'monthly')).toBe(false);   // no Growth plan code in this test's environment
   });
 });
