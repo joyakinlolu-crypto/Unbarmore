@@ -33,7 +33,7 @@ export function profitFromRow(row: Record<string, string | number | null | undef
 export const profitLabel = (v: ProfitView) => (v.basis === 'true' ? (v.owed > 0 ? 'Profit so far' : 'Profit') : MONEY_IN_OUT_LABEL);
 export function profitPhrase(v: ProfitView): string {
   const { P } = profitInputs(v);
-  if (profitStatus(v) === 'partial') { const r = profitRange(v); return `up to ${ngn(r.high)} (between ${ngn(r.low)} and ${ngn(r.high)})`; }
+  if (profitStatus(v) === 'partial') { const r = profitRange(v); return `up to ${ngn(r.high)}, could be as low as ${ngn(r.low)}`; }
   return ngn(P);
 }
 

@@ -172,7 +172,7 @@ export function cashTrendInsight(c: CashTotals, pts: TrendPoint[], daily: boolea
   const best = [...pts].sort((a, b) => b.profit - a.profit)[0]!;
   const partial = cashProfitStatus(c) === 'partial';
   const k = c.sold > 0 ? c.soldPaid / c.sold : 1;
-  const profitText = partial ? `up to ${money(c.profit)} (between ${money(c.profit - c.unpriced * k)} and ${money(c.profit)})` : `${c.profit >= 0 ? '' : '-'}${money(Math.abs(c.profit))}`;
+  const profitText = partial ? `up to ${money(c.profit)}, but could be as low as ${money(c.profit - c.unpriced * k)} because a few items have no cost price yet` : `${c.profit >= 0 ? '' : '-'}${money(Math.abs(c.profit))}`;
   const credit = c.owed > 0 ? ` ${money(c.owed)} of the ${money(c.sold)} you sold is still owed, and is not counted until it is paid.` : '';
   return `You received ${money(c.received)}.${credit} Profit${c.owed > 0 ? ' so far' : ''}: ${profitText} (money received for sales, minus what those goods cost, minus running costs ${money(c.running)}). Best ${daily ? 'day' : 'week'}: ${best.label}.`;
 }

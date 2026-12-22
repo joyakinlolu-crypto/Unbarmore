@@ -46,7 +46,7 @@ describe('charts: the approved rule on the money line', () => {
     const rows = [sale(9_700_000, 6_000_000), sale(300_000, null)];            // 3% of sales, 8% of profit
     const c = cashTotals(rows);
     expect(cashProfitStatus(c)).toBe('partial');
-    expect(cashTrendInsight(c, trend(rows, new Date('2026-11-22T23:00:00Z'), 1), true)).toMatch(/up to ₦[\d,]+ \(between ₦[\d,]+ and ₦[\d,]+\)/);
+    expect(cashTrendInsight(c, trend(rows, new Date('2026-11-22T23:00:00Z'), 1), true)).toMatch(/up to ₦[\d,]+, but could be as low as ₦[\d,]+ because a few items have no cost price yet/);
   });
 });
 
@@ -71,5 +71,13 @@ describe('the Overview profit card, in plain words', () => {
   it('costs not known: "Not yet" and what to do; no profit figure', () => {
     const t = profitCardTexts(profitFromRow({ ...acenook, unpriced_revenue_ngn: '3000000' }));
     expect(t.value).toBe('Not yet'); expect(t.sub).toBe('Add the cost price of what you sell');
+  });
+});
+
+describe('the Today strip and the Charts sentence say it the same plain way as the profit card', () => {
+  it('"up to X, could be as low as Y": no "between … and …" anywhere in the app\'s own profit wording', async () => {
+    const { profitPhrase, profitFromRow } = await import('@/lib/profit');
+    const v = profitFromRow({ revenue_ngn: '1000000', cash_in_ngn: '1000000', expenses_ngn: '100000', restock_ngn: '0', net_profit_ngn: '0', cogs_ngn: '600000', unpriced_revenue_ngn: '20000', gross_profit_ngn: '0', debt_collected_ngn: '0', tx_count: 5 } as never);
+    const p = profitPhrase(v); expect(p).toMatch(/^up to ₦[\d,]+, could be as low as ₦[\d,]+$/); expect(p).not.toContain('between');
   });
 });
