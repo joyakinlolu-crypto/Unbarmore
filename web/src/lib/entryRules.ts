@@ -47,7 +47,7 @@ export function buildEntry(f: FormState): Record<string, unknown> {
 }
 
 /** What the form starts with when an owner corrects a saved entry. */
-export interface EditStart { id: string; kind: 'sale' | 'expense'; item: string; qty: string; amount: string; paid: Paid; paidAmt: string; method: Method; customer: string; category: (typeof CATEGORIES)[number]; note: string; date: string }
+export interface EditStart { /** how many other entries were saved in the same message (they stay as they are) */ together?: number; id: string; kind: 'sale' | 'expense'; item: string; qty: string; amount: string; paid: Paid; paidAmt: string; method: Method; customer: string; category: (typeof CATEGORIES)[number]; note: string; date: string }
 
 export interface SavedRow { id: string; tx_type: string; description: string; category: string | null; quantity: number | string; total_amount_ngn: number | string; amount_paid_ngn: number | string; payment_method: string | null; transaction_date: string; customers: { name: string } | null }
 

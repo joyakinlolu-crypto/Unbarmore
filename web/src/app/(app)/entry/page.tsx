@@ -15,10 +15,17 @@ export default async function NewEntry({ searchParams }: { searchParams: Promise
   // Correcting a saved entry: only a sale or an expense of this shop that is still saved. The bot checks everything again when it is saved.
   let edit = null, editProblem: string | null = null;
   if (wanted) {
-    const { data: row } = /^[0-9a-f-]{36}$/i.test(wanted) ? await db.from('transactions').select('id, tx_type, description, category, quantity, total_amount_ngn, amount_paid_ngn, payment_method, transaction_date, status, tab_id, customers(name)').eq('id', wanted).eq('business_id', b.id).maybeSingle() : { data: null };
-    const r = row as (SavedRow & { status: string; tab_id: string | null }) | null;
+    const { data: row } = /^[0-9a-f-]{36}$/i.test(wanted) ? await db.from('transactions').select('id, batch_id, tx_type, description, category, quantity, total_amount_ngn, amount_paid_ngn, payment_method, transaction_date, status, tab_id, customers(name)').eq('id', wanted).eq('business_id', b.id).maybeSingle() : { data: null };
+    const r = row as (SavedRow & { status: string; tab_id: string | null; batch_id: string }) | null;
     edit = r && r.status === 'confirmed' && !r.tab_id ? editStart(r) : null;
     if (!edit) editProblem = 'That entry can not be corrected here. It may be removed already, from a room bill, or a customer payment. Remove it and enter the right one.';
+    // Saved together with others: the others stay exactly as they are, but only sales and expenses can be carried over (the bot decides again when it is saved).
+    if (edit && r) {
+      const { data: sib } = await db.from('transactions').select('id, tx_type, tab_id').eq('business_id', b.id).eq('batch_id', r.batch_id).eq('status', 'confirmed').limit(50);
+      const others = ((sib ?? []) as { id: string; tx_type: string; tab_id: string | null }[]).filter((x) => x.id !== r.id);
+      if (others.some((x) => x.tab_id || (x.tx_type !== 'sale' && x.tx_type !== 'expense'))) { edit = null; editProblem = `That entry was saved together with ${others.some((x) => x.tx_type === 'restock') ? 'stock you bought' : others.some((x) => x.tx_type === 'debt_repayment') ? 'a customer payment' : 'an entry that can not be repeated'}, so it can not be corrected on its own. Remove them and enter the right ones.`; }
+      else if (edit) edit = { ...edit, together: others.length };
+    }
   }
   const { data } = await db.from('customers').select('name, outstanding_debt_ngn').eq('business_id', b.id).order('name').limit(500);
   const rows = (data ?? []) as { name: string; outstanding_debt_ngn: string | number }[];

@@ -105,6 +105,11 @@ export interface TxnDraft {
   section?: 'Rooms' | 'Food' | 'Bar' | 'Other' | null;
   tab_id?: string | null;
   tab_label?: string | null;
+  /** Set only when an existing entry is carried over unchanged into a corrected message (editing one line of several): the same product, customer, day and person. */
+  product_id?: string | null;
+  customer_id?: string | null;
+  transaction_date?: string;
+  logged_by_user_id?: string | null;
 }
 
 export interface TxnRow {
@@ -526,15 +531,15 @@ export async function createPendingBatch(
   const rows = [];
   const base = Date.now();
   for (const [i, d] of drafts.entries()) {
-    const product = d.item_name && (d.tx_type === 'sale' || d.tx_type === 'restock') ? await upsertProduct(actor.business.id, d.item_name) : null;
+    const product = d.product_id !== undefined ? null : d.item_name && (d.tx_type === 'sale' || d.tx_type === 'restock') ? await upsertProduct(actor.business.id, d.item_name) : null;
     const buyer = realBuyerName(d.customer_name);
-    const customerId = buyer ? await upsertCustomer(actor.business.id, buyer) : null;
+    const customerId = d.customer_id !== undefined ? d.customer_id : buyer ? await upsertCustomer(actor.business.id, buyer) : null;
     rows.push({
       business_id: actor.business.id,
       batch_id: batchId,
-      logged_by_user_id: actor.user.id,
+      logged_by_user_id: d.logged_by_user_id ?? actor.user.id,
       customer_id: customerId,
-      product_id: product?.id ?? null,
+      product_id: d.product_id !== undefined ? d.product_id : (product?.id ?? null),
       tx_type: d.tx_type,
       category: d.category,
       description: d.description,
@@ -552,7 +557,7 @@ export async function createPendingBatch(
       ...(d.section ? { section: d.section, tab_id: d.tab_id ?? null, tab_label: d.tab_label ?? null } : {}),
       status: 'pending_confirm',
       created_at: new Date(base + i).toISOString(),     // one millisecond apart, in the order typed: "line 3" means the same line every time it is looked up
-      ...(occurredAt ? { transaction_date: occurredAt } : {}),
+      ...(d.transaction_date ? { transaction_date: d.transaction_date } : occurredAt ? { transaction_date: occurredAt } : {}),
     });
   }
   const inserted = must<TxnRow[]>(await db.from('transactions').insert(rows).select('*'), 'insertTxns');

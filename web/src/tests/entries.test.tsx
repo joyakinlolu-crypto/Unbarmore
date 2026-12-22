@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => { process.env.JWT_SECRET = 'x'.repeat(40); process.env.SUPABASE_URL = 'http://x.co'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'; process.env.WHATSAPP_DISPLAY_NUMBER = '2348000000000'; });
 vi.mock('server-only', () => ({}));
-const st = vi.hoisted(() => ({ session: null as null | Record<string, unknown>, customers: [] as Record<string, unknown>[], tx: null as null | Record<string, unknown> }));
+const st = vi.hoisted(() => ({ session: null as null | Record<string, unknown>, customers: [] as Record<string, unknown>[], tx: null as null | Record<string, unknown>, siblings: [] as Record<string, unknown>[] }));
 vi.mock('@/lib/auth', () => ({ getSession: async () => st.session, getAnySession: async () => st.session, requireSession: async () => st.session, READ_ONLY_MESSAGE: 'ro' }));
-vi.mock('@/lib/supabase', () => ({ db: { from: () => { const c: any = { select: () => c, eq: () => c, order: () => c, limit: () => Promise.resolve({ data: st.customers }), maybeSingle: () => Promise.resolve({ data: st.tx }) }; return c; } } }));
+vi.mock('@/lib/supabase', () => ({ db: { from: (t: string) => { const isTx = t === 'transactions'; const c: any = { select: () => c, eq: () => c, order: () => c, limit: () => Promise.resolve({ data: isTx ? st.siblings : st.customers }), maybeSingle: () => Promise.resolve({ data: st.tx }) }; return c; } } }));
 vi.mock('@/lib/whatsapp', () => ({ botNumber: () => '2348000000000' }));
 
 import { NextRequest } from 'next/server';
@@ -161,6 +161,16 @@ describe('correcting a saved entry', () => {
   it('the page for ?edit= starts with the saved values and a "correcting" note, only the matching kind, and the Save button says correction', async () => {
     st.session = session(); st.tx = sale; const h = await page(ID);
     expect(h).toContain('Correcting a saved entry'); expect(h).toContain('Save correction'); expect(h).toContain('value="Lace"'); expect(h).toContain('value="Femi Ade"'); expect(h).not.toContain('>Expense<'); expect(h).toContain('Correct an entry');
+  });
+  it('an entry saved together with others can be corrected on its own: the page says the others stay; stock bought or a customer payment in the same message makes it uncorrectable', async () => {
+    st.session = session(); st.tx = { ...sale, batch_id: 'bt-1' };
+    st.siblings = [{ id: ID, tx_type: 'sale', tab_id: null }, { id: '22222222-2222-4222-8222-222222222222', tx_type: 'expense', tab_id: null }];
+    let h = await page(ID); expect(h).toContain('saved together with 1 other entry'); expect(h).toContain('Save correction');
+    st.siblings = [{ id: ID, tx_type: 'sale', tab_id: null }, { id: 'x', tx_type: 'restock', tab_id: null }];
+    h = await page(ID); expect(h).toContain('stock you bought'); expect(h).not.toContain('Save correction');
+    st.siblings = [{ id: ID, tx_type: 'sale', tab_id: null }, { id: 'y', tx_type: 'debt_repayment', tab_id: null }];
+    h = await page(ID); expect(h).toContain('a customer payment'); expect(h).not.toContain('Save correction');
+    st.siblings = [];
   });
   it('an entry that can not be corrected (missing, a room bill, removed, a bad id) gets a plain message and no form', async () => {
     st.session = session();
