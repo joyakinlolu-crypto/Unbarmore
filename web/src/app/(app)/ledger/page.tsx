@@ -225,7 +225,7 @@ async function Customers(bid: string, bizName: string, o: { q: string; filter: C
               <li key={c.id} className="flex items-center gap-3 rounded-2xl border border-slate-100 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{c.name}{c.quiet && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">QUIET {c.daysSince}d</span>}</p>
-                  <p className="text-xs text-slate-500">{ngn(c.total_spent_ngn)} spent · {c.daysSince === null ? 'no purchase yet' : c.daysSince < 1 ? 'bought today' : `last bought ${c.daysSince} day${c.daysSince === 1 ? '' : 's'} ago`}{c.owing && <> · <span className="text-alert">owes {ngn(c.outstanding_debt_ngn)}</span></>}</p>
+                  <p className="text-xs text-slate-500">{ngn(c.paid)} paid · {c.daysSince === null ? 'no purchase yet' : c.daysSince < 1 ? 'bought today' : `last bought ${c.daysSince} day${c.daysSince === 1 ? '' : 's'} ago`}{c.owing && <> · <span className="text-alert">owes {ngn(c.outstanding_debt_ngn)}</span></>}</p>
                   {!link && <a href={waLink(bot, `${c.name}'s number is `)} target="_blank" rel="noopener" className="text-xs font-semibold text-royal underline">Add phone number</a>}
                 </div>
                 <a href={waLink(link, msg)} target="_blank" rel="noopener" aria-label={`Message ${c.name} on WhatsApp`} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#25D366] text-white"><MessageCircle size={18} /></a>

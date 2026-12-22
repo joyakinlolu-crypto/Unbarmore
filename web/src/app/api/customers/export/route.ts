@@ -18,7 +18,7 @@ export async function GET() {
   const last = new Map<string, string>();
   for (const t of tx.data ?? []) if (!last.has(t.customer_id as string)) last.set(t.customer_id as string, t.transaction_date as string);
   const rows = customerRows((cs.data ?? []).map((c) => ({ id: c.id as string, name: c.name as string, phone_number: (c.phone_number as string | null) ?? null, total_spent_ngn: Number(c.total_spent_ngn), outstanding_debt_ngn: Number(c.outstanding_debt_ngn) })) as CustomerIn[], last);
-  const csv = toCsv(['Name', 'Phone', 'Total spent', 'Still owes', 'Last bought', 'Days since last purchase'],
-    rows.map((r) => [r.name, r.phone_number ?? '', r.total_spent_ngn, r.outstanding_debt_ngn, last.has(r.id) ? watDate(last.get(r.id)!) : '', r.daysSince ?? '']));
+  const csv = toCsv(['Name', 'Phone', 'Total paid', 'Still owes', 'Last bought', 'Days since last purchase'],
+    rows.map((r) => [r.name, r.phone_number ?? '', r.paid, r.outstanding_debt_ngn, last.has(r.id) ? watDate(last.get(r.id)!) : '', r.daysSince ?? '']));
   return new NextResponse(new Uint8Array(csv), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="customers.csv"', 'cache-control': 'private, no-store' } });
 }

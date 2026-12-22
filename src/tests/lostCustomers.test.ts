@@ -4,7 +4,7 @@ vi.hoisted(() => { Object.assign(process.env, { SUPABASE_URL: 'http://x.co', SUP
 import { lapsed, lapsedText, LAPSED_AFTER_DAYS, type ClientStat } from '../flows/clients.js';
 
 const day = 86_400_000;
-const c = (name: string, daysAgo: number | null, spent: number, phone: string | null = null): ClientStat => ({ id: name, name, phone, spent, owes: 0, lastBuy: daysAgo === null ? null : new Date(Date.now() - daysAgo * day - 3_600_000).toISOString(), createdAt: '2026-01-01T00:00:00Z' });
+const c = (name: string, daysAgo: number | null, spent: number, phone: string | null = null): ClientStat => ({ id: name, name, phone, spent, paid: spent, owes: 0, lastBuy: daysAgo === null ? null : new Date(Date.now() - daysAgo * day - 3_600_000).toISOString(), createdAt: '2026-01-01T00:00:00Z' });
 
 describe('who counts as lost', () => {
   it('30 days or more since the last sale, and only people who bought at least once', () => {
@@ -16,10 +16,10 @@ describe('who counts as lost', () => {
 describe('the list', () => {
   const stats = [c('Femi Ade', 40, 120_000, '2348031234567'), c('Kalu', 95, 300_000), c('Mama Tunde', 31, 45_000, '2348039999999'), c('Recent Buyer', 3, 900_000)];
   const t = lapsedText(stats);
-  it('says how many, and what they spent before', () => { expect(t).toContain('*3 customers have not bought for 30 days or more*'); expect(t).toContain('They spent ₦465,000 with you before.'); });
-  it('each line has the days, the amount, and 📞 only when a number is saved; biggest spenders first', () => {
+  it('says how many, and what they paid before', () => { expect(t).toContain('*3 customers have not bought for 30 days or more*'); expect(t).toContain('They paid you ₦465,000 before.'); });
+  it('each line has the days, the amount, and 📞 only when a number is saved; biggest payers first', () => {
     const lines = t.split('\n').filter((l) => /^\d+\./.test(l));
-    expect(lines).toEqual(['1. Kalu: 95 days · spent ₦300,000', '2. Femi Ade: 40 days · spent ₦120,000 📞', '3. Mama Tunde: 31 days · spent ₦45,000 📞']);
+    expect(lines).toEqual(['1. Kalu: 95 days · paid ₦300,000', '2. Femi Ade: 40 days · paid ₦120,000 📞', '3. Mama Tunde: 31 days · paid ₦45,000 📞']);
   });
   it('a customer who bought recently is not on it, and it points to BRING BACK', () => { expect(t).not.toContain('Recent Buyer'); expect(t).toContain('Say *BRING BACK*'); });
   it('one customer reads naturally', () => { expect(lapsedText([c('Kalu', 40, 5000)])).toContain('*1 customer has not bought for 30 days or more*'); });
