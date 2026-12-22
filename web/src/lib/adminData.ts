@@ -3,6 +3,7 @@ import 'server-only';
 import { db } from './supabase';
 import { watDate } from './format';
 import { profitFromRow, type ProfitView } from './profit';
+import { liability, referredNotPaying, referrers, results, type LedgerRow, type RefShop } from './referralMetrics';
 import { abandoned, attemptStats, funnel, lapsedPlans, planIncome, readyToPay, type Attempt, type PlanPayment, type RevShop } from './revenueMetrics';
 import { attention, mrrNgn, shopGaps, shopStatus, type Attention, type Gap, type ShopStatus } from './adminMetrics';
 
@@ -199,4 +200,29 @@ export async function loadRevenue(): Promise<RevenueView> {
     income30: planIncome(payments, now), steps: funnel(rev, attempts, payments, now), ways: attemptStats(attempts, payments, now),
     ready: readyToPay(rev, attempts, now), dropped: abandoned(attempts, payments, rev, now), lapsed: lapsedPlans(rev, payments, now),
   };
+}
+
+export interface ReferralView {
+  now: number; referrers: ReturnType<typeof referrers>; waiting: ReturnType<typeof referredNotPaying>; results: ReturnType<typeof results>; owed: ReturnType<typeof liability>;
+}
+
+/** Everything on the admin Referrals page. Reads only. */
+export async function loadReferrals(): Promise<ReferralView> {
+  const now = Date.now();
+  const shops = await loadShops();
+  const ids = shops.map((s) => s.id);
+  const [cols, led] = await Promise.all([
+    db.from('businesses').select('id, referred_by_business_id, referral_reward_paid, referral_wallet_ngn').in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']).limit(1000),
+    db.from('referral_ledger').select('business_id, related_business_id, entry_type, amount_ngn, hold_state, status, available_at, created_at').in('entry_type', ['referrer_bonus', 'cash_payout']).limit(10000),
+  ]);
+  const extra = new Map(((cols.data ?? []) as { id: string; referred_by_business_id: string | null; referral_reward_paid: boolean | null; referral_wallet_ngn: string | number | null }[]).map((r) => [r.id, r]));
+  const rs: RefShop[] = shops.map((s) => {
+    const e = extra.get(s.id);
+    return { id: s.id, name: s.name, tier: s.tier, cycle: s.cycle, status: s.status, createdAt: s.createdAt, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, hasEntries: s.hasEntries, activeDays7: s.activeDays7, entries7: s.entries7, revenue30: s.revenue30,
+      referredBy: e?.referred_by_business_id ?? null, rewardPaid: !!e?.referral_reward_paid, wallet: Number(e?.referral_wallet_ngn ?? 0) };
+  });
+  const real = new Set(ids);
+  const ledger = ((led.data ?? []) as LedgerRow[]).filter((l) => real.has(l.business_id));
+  const refs = referrers(rs, ledger, now);
+  return { now, referrers: refs, waiting: referredNotPaying(rs, now), results: results(rs, now), owed: liability(refs) };
 }
