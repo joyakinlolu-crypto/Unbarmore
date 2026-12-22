@@ -30,9 +30,11 @@ async function itemsOf(tabId: string): Promise<TabItem[]> {
   const { data } = await db.from('tab_items').select('*').eq('tab_id', tabId).is('voided_at', null).order('created_at', { ascending: true });
   return ((data ?? []) as Record<string, unknown>[]).map((r) => ({ item: String(r.item), qty: Number(r.qty), unit: Number(r.unit_ngn), amount: Number(r.amount_ngn), section: r.section as Section }));
 }
-async function paymentsOf(tabId: string): Promise<(TabPayment & { at: string })[]> {
-  const { data } = await db.from('tab_payments').select('*').eq('tab_id', tabId).order('created_at', { ascending: true });
-  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({ amount: Number(r.amount_ngn), method: r.method as TabMethod, at: String(r.created_at) }));
+/** Deposits still on the bill. A removed deposit (migration 052) does not count. Before that migration is run, the removed marker does not exist, so every deposit counts, as it always did. */
+async function paymentsOf(tabId: string): Promise<(TabPayment & { at: string; id: string; addedBy: string | null })[]> {
+  let r = await db.from('tab_payments').select('*').eq('tab_id', tabId).is('voided_at', null).order('created_at', { ascending: true });
+  if (r.error) r = await db.from('tab_payments').select('*').eq('tab_id', tabId).order('created_at', { ascending: true });
+  return ((r.data ?? []) as Record<string, unknown>[]).map((p) => ({ id: String(p.id), amount: Number(p.amount_ngn), method: p.method as TabMethod, at: String(p.created_at), addedBy: (p.added_by_user_id as string | null) ?? null }));
 }
 const noOpen = (label: string) => reply('').text(`There is no open tab for *${label}*.`, 'Open one: _OPEN ROOM 4 Mr Okon 3 nights 30k a night deposit 50k transfer_');
 
@@ -273,6 +275,25 @@ export async function removeCharge(actor: Actor, labelRaw: string, chargeId: str
   return reply(actor.phone).text(`↩️ *${label}*: removed ${itemText({ item: target.item, qty: target.qty })} ${money(target.amount)} (${target.section}).`, `Charged so far: *${money(b.charged)}*${b.held ? ` · deposit held ${money(b.held)}` : ''}`);
 }
 
+/** "ROOM 4 REMOVE DEPOSIT" (or the ✕ on a deposit in the app). Same rules as a charge: the owner any deposit, a staff member only their own for 30 minutes, and the owner is told. Marked removed, never deleted. */
+export async function removeDeposit(actor: Actor, labelRaw: string, depositId: string | null = null): Promise<Reply> {
+  if (!tabsOn(actor)) return reply(actor.phone).text(NOT_ON);
+  if (!can(actor, 'tab_remove')) return ownerOnlyReply(actor, 'tab_remove');
+  const label = cleanLabel(labelRaw);
+  const tab = label ? await findOpen(actor.business.id, label) : null;
+  if (!label || !tab) return noOpen(label ?? 'that room');
+  const all = await paymentsOf(tab.id);
+  const target = depositId ? all.find((p) => p.id === depositId) : all[all.length - 1];
+  if (!target) return reply(actor.phone).text(depositId ? `That deposit is not on *${label}* any more (it may already be removed).` : `*${label}* has no deposit to remove.`);
+  if (!canRemoveCharge(actor, { addedBy: target.addedBy, at: target.at })) return reply(actor.phone).text(`Only the owner can remove that deposit${actor.isStaff ? `: you can take off your own within ${STAFF_REMOVE_MINUTES} minutes` : ''}. Please ask the owner.`);
+  const done = await db.from('tab_payments').update({ voided_at: new Date().toISOString() }).eq('id', target.id).eq('tab_id', tab.id).eq('business_id', actor.business.id).is('voided_at', null).select('id').maybeSingle();
+  if (done.error) return reply(actor.phone).text(NOT_READY);       // migration 052 not run yet
+  if (!done.data) return reply(actor.phone).text(`That deposit was already removed from *${label}* ✅`);
+  await tell(actor, `removed a deposit from ${label}`, [{ description: `${label}: deposit of ${money(target.amount)} (${target.method}) removed`, total_amount_ngn: target.amount }]);
+  const b = billOf(await itemsOf(tab.id), all.filter((p) => p.id !== target.id));
+  return reply(actor.phone).text(`↩️ *${label}*: deposit of ${money(target.amount)} (${target.method}) removed.`, `Deposit held now: ${money(b.held)} · charged so far ${money(b.charged)}`);
+}
+
 // ───────────── Cancel (owner only) ─────────────
 
 export async function cancelTab(actor: Actor, labelRaw: string): Promise<Reply> {
@@ -348,7 +369,7 @@ export async function runTabCommand(actor: Actor, c: import('../lib/tabs.js').Ta
     case 'show': return showTab(actor, c.label);
     case 'checkout': return checkoutTab(actor, c.label, c.pay);
     case 'cancel': return cancelTab(actor, c.label);
-    case 'remove': return removeCharge(actor, c.label);
+    case 'remove': return c.what === 'deposit' ? removeDeposit(actor, c.label) : removeCharge(actor, c.label);
   }
 }
 

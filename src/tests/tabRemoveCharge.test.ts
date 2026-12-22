@@ -14,7 +14,7 @@ vi.mock('../flows/staffNotices.js', () => ({ notifyOwner: vi.fn(async (_a: unkno
 
 import { mem } from './helpers/memDbSingleton.js';
 import { reply } from '../services/whatsapp.js';
-import { addCharges, canRemoveCharge, checkoutTab, openTab, removeCharge, runTabCommand, showTab, STAFF_REMOVE_MINUTES } from '../flows/tabs.js';
+import { addCharges, canRemoveCharge, checkoutTab, openTab, removeCharge, removeDeposit, runTabCommand, showTab, STAFF_REMOVE_MINUTES } from '../flows/tabs.js';
 import { parseTabCommand } from '../lib/tabs.js';
 (globalThis as any).__reply = reply;
 
@@ -33,7 +33,7 @@ const setup = async () => {
 };
 
 describe('the command', () => {
-  it.each(['ROOM 4 REMOVE LAST', 'room 4 remove', 'Room 4 undo', 'room 4 delete that', 'ROOM 4 REMOVE THE LAST CHARGE'])('%s', (t) => { expect(parseTabCommand(t)).toEqual({ kind: 'remove', label: 'Room 4' }); });
+  it.each(['ROOM 4 REMOVE LAST', 'room 4 remove', 'Room 4 undo', 'room 4 delete that', 'ROOM 4 REMOVE THE LAST CHARGE'])('%s', (t) => { expect(parseTabCommand(t)).toEqual({ kind: 'remove', label: 'Room 4', what: 'charge' }); });
   it('is not mistaken for a charge, and "remove" with something else is not a command', () => {
     expect(parseTabCommand('room 4 remove 5k')).not.toMatchObject({ kind: 'remove' });
     expect(parseTabCommand('room 4 ordered 2 jollof 6k')).toMatchObject({ kind: 'charge' });
@@ -42,7 +42,7 @@ describe('the command', () => {
 
 describe('the owner', () => {
   it('REMOVE LAST takes off the newest charge only, says what was removed, and the bill is right', async () => {
-    await setup(); const r = await runTabCommand(actor(), { kind: 'remove', label: 'Room 4' });
+    await setup(); const r = await runTabCommand(actor(), { kind: 'remove', label: 'Room 4', what: 'charge' });
     expect(body(r)).toContain('removed Beer'); expect(body(r)).toContain('₦15,000'); expect(live().map((i) => i.item)).toEqual(['2 nights', 'Jollof rice']);
     expect(body(r)).toContain('₦66,000');     // 60,000 + 6,000
     expect(items().find((i) => i.item === 'Beer')!.voided_at).toBeTruthy();       // marked removed, never deleted
@@ -93,3 +93,45 @@ describe('staff', () => {
 });
 
 describe('switched off', () => { it('says room bills are not on and changes nothing', async () => { await setup(); expect(body(await removeCharge(actor({ tabs: false }), 'room 4'))).toContain('not switched on'); expect(live()).toHaveLength(3); }); });
+
+// ───────────── deposits ─────────────
+const pays = () => mem.tables.tab_payments ?? [];
+const liveP = () => pays().filter((p) => !p.voided_at);
+const setupD = async () => {
+  await openTab(actor(), { label: 'room 4', guest: 'Mr Okon', nights: 2, rate: 30000 });
+  await runTabCommand(actor(), { kind: 'deposit', label: 'Room 4', amount: 20000, method: 'cash' });
+  await runTabCommand(actor({ staff: true }), { kind: 'deposit', label: 'Room 4', amount: 500000, method: 'transfer' });   // mistyped (₦50,000 meant)
+};
+describe('removing a mistyped deposit', () => {
+  it.each(['ROOM 4 REMOVE DEPOSIT', 'room 4 delete deposit', 'Room 4 undo the last deposit'])('%s', (t) => { expect(parseTabCommand(t)).toEqual({ kind: 'remove', label: 'Room 4', what: 'deposit' }); });
+  it('REMOVE LAST still means the newest CHARGE, not a deposit', () => { expect(parseTabCommand('room 4 remove last')).toEqual({ kind: 'remove', label: 'Room 4', what: 'charge' }); });
+  it('the owner removes the newest deposit: it stops counting toward the bill, and is marked removed, not deleted', async () => {
+    await setupD(); const r = await runTabCommand(actor(), { kind: 'remove', label: 'Room 4', what: 'deposit' });
+    expect(body(r)).toContain('deposit of ₦500,000'); expect(body(r)).toContain('Deposit held now: ₦20,000'); expect(liveP()).toHaveLength(1); expect(pays()).toHaveLength(2);
+    expect(body(await showTab(actor(), 'room 4'))).not.toContain('₦500,000');
+  });
+  it('a staff member may take off their OWN recent deposit (the owner is told); not the owner\'s, and not after 30 minutes', async () => {
+    await setupD(); const mine = pays().find((p) => p.amount_ngn === 500000)!;
+    const r = await removeDeposit(actor({ staff: true }), 'room 4'); expect(body(r)).toContain('removed'); expect(spy.notices.some((n) => n.action.includes('removed a deposit from Room 4') && n.rows[0].total_amount_ngn === 500000)).toBe(true);
+    const owners = String(pays().find((p) => p.amount_ngn === 20000)!.id); expect(body(await removeDeposit(actor({ staff: true }), 'room 4', owners))).toContain('Only the owner'); expect(liveP()).toHaveLength(1);
+    mine.voided_at = null; mine.created_at = new Date(Date.now() - 31 * 60_000).toISOString();
+    expect(body(await removeDeposit(actor({ staff: true }), 'room 4', String(mine.id)))).toContain('Only the owner'); expect(liveP()).toHaveLength(2);
+  });
+  it('a double tap removes it once; a room with no deposit says so', async () => {
+    await setupD(); const id = String(pays()[1]!.id);
+    await removeDeposit(actor(), 'room 4', id); expect(body(await removeDeposit(actor(), 'room 4', id))).toContain('not on'); expect(liveP()).toHaveLength(1);
+    await openTab(actor(), { label: 'room 6', guest: 'Ada' }); expect(body(await removeDeposit(actor(), 'room 6'))).toContain('no deposit to remove');
+  });
+  it('checkout counts only the deposits that are still on the bill', async () => {
+    await setupD(); await removeDeposit(actor(), 'room 4');
+    await addCharges(actor(), 'room 4', [{ item: 'Jollof', qty: 1, amount: 6000 }]);       // bill: 60,000 + 6,000; deposit 20,000
+    const r = await checkoutTab(actor(), 'room 4', null); expect(body(r)).toContain('₦46,000');     // asks how the ₦46,000 left is paid
+  });
+  it('migration 052 not run yet: nothing breaks (every deposit counts, as before) and removing says it needs a quick update', async () => {
+    await setupD(); (mem as any).missingColumns.tab_payments = ['voided_at'];
+    try {
+      expect(body(await showTab(actor(), 'room 4'))).toContain('₦520,000');                      // both deposits still counted
+      expect(body(await removeDeposit(actor(), 'room 4'))).toContain('quick update'); expect(liveP()).toHaveLength(2);
+    } finally { (mem as any).missingColumns.tab_payments = []; }
+  });
+});
