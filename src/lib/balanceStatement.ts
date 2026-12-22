@@ -27,9 +27,17 @@ export function statementMessage(o: { customer: string; business: string; owes: 
   ].join('\n');
 }
 
-const FILLER = /^(?:please|pls|plz|now|today|again|thanks?|thank you|ok|okay|abeg|weekly|week|this week|last week|report|pdf|me|my|our)[\s.!?]*$/i;
+const FILLER = /^(?:please|pls|plz|now|today|again|thanks?|thank you|ok|okay|abeg|weekly|week|this week|last week|month|monthly|this month|last month|past month|previous month|report|pdf|me|my|our)[\s.!?]*$/i;
 
 /** "BALANCE Mama Tunde", "balance of mama tunde", "statement for Mama Tunde". null = not this command. */
+/** "STATEMENT MONTH" (this month so far) or "STATEMENT LAST MONTH". null = not this command. */
+export function parseMonthStatement(text: string): 'this_month' | 'last_month' | null {
+  const t = text.trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ').toUpperCase();
+  if (/^(?:STATEMENT|MONTHLY STATEMENT)(?: (?:OF|FOR))?(?: (?:LAST|PAST|PREVIOUS) MONTH)$/.test(t) || t === 'LAST MONTH STATEMENT' || t === 'STATEMENT LAST MONTH') return 'last_month';
+  if (/^STATEMENT (?:THIS MONTH|MONTH|MONTHLY)$/.test(t) || t === 'MONTHLY STATEMENT' || t === 'MONTH STATEMENT' || t === 'THIS MONTH STATEMENT') return 'this_month';
+  return null;
+}
+
 export function parseBalanceCommand(text: string): { name: string } | null {
   const m = text.trim().match(/^(?:balance|statement)\s+(?:of\s+|for\s+)?(.{2,60})$/i);
   // Names only: a digit means it is a sentence about money ("balance 5000 from Ada"), which belongs to the normal router.

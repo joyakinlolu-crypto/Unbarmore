@@ -648,7 +648,7 @@ const ROUTE_EXAMPLES: Record<string, string> = {
   'getting-started': 'START', 'reminders-off': 'REMINDERS OFF', 'reminders-on': 'REMINDERS ON', 'invoice-action': 'INV-014 PAID', 'invoices': 'INVOICES',
   'invoice-address': 'MY ADDRESS 12 Bode Street', 'invoice-bank-details': 'MY ACCOUNT GTBank 0123456789 Ada Fabrics', 'boost': 'BOOST', 'calendar': 'CALENDAR',
   'flyer-help': 'FLYER', 'make-logo': 'MAKE LOGO', 'cash-count': 'COUNT 85000', 'profit-split': 'SET ASIDE 40 20 40', 'chase': 'CHASE', 'promise-date': 'Femi will pay Friday',
-  'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID', 'my-plan': 'MY PLAN', 'web-plan': 'Hi Unbarmore #web-starter', 'staff-info': 'STAFF', 'lost-customers': 'LOST CUSTOMERS', 'tab': 'ROOM 4 CANCEL', 'sections': 'SECTIONS', 'feedback': 'FEEDBACK', 'inquiries': 'INQUIRIES', 'inquiry-won': 'WON Chinedu', 'inquiry-drop': 'DROP Chinedu',
+  'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'statement-month': 'STATEMENT MONTH', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID', 'my-plan': 'MY PLAN', 'web-plan': 'Hi Unbarmore #web-starter', 'staff-info': 'STAFF', 'lost-customers': 'LOST CUSTOMERS', 'tab': 'ROOM 4 CANCEL', 'sections': 'SECTIONS', 'feedback': 'FEEDBACK', 'inquiries': 'INQUIRIES', 'inquiry-won': 'WON Chinedu', 'inquiry-drop': 'DROP Chinedu',
   'withdraw': 'WITHDRAW', 'use-credit': 'USE CREDIT', 'keep-cash': 'KEEP CASH', 'refer-wallet': 'REFER', 'theme': 'THEME', 'rc-number': 'RC 123456',
   'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'add-buyer': 'BUYER Segun Obanla', 'change-date': 'DATE Monday', 'export': 'EXPORT', 'import-photo': 'IMPORT PHOTO', 'remove-entry': 'REMOVE ENTRY', 'fix-record': 'Fix this record: 1 × item on 2026-12-07', 'my-bills': 'MY BILLS', 'add-bill': 'ADD BILL Shop rent 600k yearly 1 March', 'edit-bill': 'EDIT BILL rent 700k', 'pause-bill': 'PAUSE BILL rent', 'resume-bill': 'RESUME BILL rent', 'stop-bill': 'STOP BILL rent', 'bill-paid': 'BILL PAID rent 50k', 'bill-done': 'BILL DONE rent', 'bill-skip': 'BILL SKIP rent', 'my-balance': 'MY BALANCE', 'follow-up': 'CLIENTS TO FOLLOW', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
 };
@@ -837,7 +837,7 @@ describe('route shadowing: no earlier route captures a message meant for a later
 
   // Variants people really type: case, spacing, punctuation, a polite word. The first route that matches must still be the intended one.
   const VARIANTS: [string, string][] = [
-    ['statement', 'STATEMENT'], ['statement', 'statement'], ['statement', '  Statement  '],
+    ['statement', 'STATEMENT'], ['statement', 'statement'], ['statement', '  Statement  '], ['statement-month', 'STATEMENT LAST MONTH'], ['statement-month', 'statement this month'], ['statement-month', 'Monthly statement.'],
     ['chase', 'chase'], ['chase', 'CHASE PIDGIN'], ['chase', '  Chase  '], ['who-owes', 'who dey owe me'], ['who-owes', 'WHO DEY OWE ME?'],
     ['my-clients', 'my customers'], ['win-back', 'win-back'], ['balance', 'balance of Mama Tunde'], ['balance', 'statement for Mama Tunde'], ['balance', 'BALANCE mama'],
     ['invoices', 'invoice'], ['invoices', 'my quotes'], ['invoice-action', 'inv 14 paid'], ['invoice-action', 'INV-014 cancel'], ['invoice-action', 'quote 5 extend 3'],

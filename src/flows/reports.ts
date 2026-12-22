@@ -36,9 +36,21 @@ export interface WeeklyReport {
 }
 
 /** "Week" for a Sunday 6 PM report = Monday 00:00 → now (WAT). */
-export async function buildWeeklyReport(b: Business): Promise<WeeklyReport> {
-  const cur = periodRange('this_week');
-  const prev = periodRange('last_week');
+/** Which stretch a statement covers. The Sunday report is always the week; the monthly statement is asked for by hand (STATEMENT MONTH / STATEMENT LAST MONTH). */
+export type StatementSpan = 'week' | 'this_month' | 'last_month';
+
+/** The stretch, the one before it (for "this cost went up"), and its name. A month before last is worked out here because periodRange stops at last month. */
+export function spanRanges(span: StatementSpan, now = new Date()): { cur: { from: Date; to: Date }; prev: { from: Date; to: Date }; word: string } {
+  if (span === 'week') return { cur: periodRange('this_week', now), prev: periodRange('last_week', now), word: 'week' };
+  if (span === 'this_month') return { cur: periodRange('this_month', now), prev: periodRange('last_month', now), word: 'month' };
+  const cur = periodRange('last_month', now);
+  const watStart = new Date(cur.from.getTime() + 3600_000);
+  const before = new Date(Date.UTC(watStart.getUTCFullYear(), watStart.getUTCMonth() - 1, 1) - 3600_000);
+  return { cur, prev: { from: before, to: cur.from }, word: 'month' };
+}
+
+export async function buildWeeklyReport(b: Business, span: StatementSpan = 'week'): Promise<WeeklyReport> {
+  const { cur, prev } = spanRanges(span);
   const [s, catNow, catPrev, debt, dead, top, mb] = await Promise.all([
     ledgerSummary(b.id, cur.from, cur.to),
     expensesByCategory(b.id, cur.from, cur.to),
@@ -66,7 +78,7 @@ export async function buildWeeklyReport(b: Business): Promise<WeeklyReport> {
     valueRecovered: Number(b.total_value_recovered_ngn),
     moneyBack: mb,
     completeness: await completenessFor(b.id, cur.from, cur.to, s).catch(() => null),
-    periodLabel: `${fmt(cur.from)} → ${fmt(new Date(cur.to.getTime() - 1))} (${watWeekKey()})`,
+    periodLabel: span === 'week' ? `${fmt(cur.from)} → ${fmt(new Date(cur.to.getTime() - 1))} (${watWeekKey()})` : `${fmt(cur.from)} → ${fmt(new Date(Math.min(cur.to.getTime(), Date.now()) - 1))}`,
   };
 }
 
@@ -174,16 +186,16 @@ export async function deadStockPromoReply(actor: Actor): Promise<Reply> {
   return startClearanceVideo(actor, actor.business, dead[0].id);
 }
 
-export async function statementReply(actor: Actor): Promise<Reply> {
+export async function statementReply(actor: Actor, span: StatementSpan = 'week'): Promise<Reply> {
   if (!can(actor, 'view_statement')) return ownerOnlyReply(actor, 'view_statement');   // revenue, expenses, profit, debtors: owner only
   if (!(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) {
     return reply(actor.phone).text('You\'ve used your free PDFs this month.').button('PLANS', '⭐ See plans');
   }
   // INTERIM (replaced by the usage ledger): a statement that could not be made must not use up the monthly allowance.
   try {
-    const r = await buildWeeklyReport(actor.business);
+    const r = await buildWeeklyReport(actor.business, span);
     // Every confirmed entry of the week, listed line by line like a bank statement (one more than the limit, so a longer list is noticed).
-    const week = periodRange('this_week');
+    const week = spanRanges(span).cur;
     const listed = await db.from('transactions').select('tx_type, description, category, total_amount_ngn, amount_paid_ngn, payment_method, transaction_date, customers(name)')
       .eq('business_id', actor.business.id).eq('status', 'confirmed').gte('transaction_date', week.from.toISOString()).lt('transaction_date', week.to.toISOString())
       .order('transaction_date', { ascending: true }).limit(MAX_STATEMENT_LINES + 1);
@@ -194,11 +206,11 @@ export async function statementReply(actor: Actor): Promise<Reply> {
       debtors: r.debtors, deadStock: r.deadStock, valueRecovered: r.valueRecovered,
       entries: (listed.error ? undefined : (listed.data ?? [])) as unknown as StatementTx[] | undefined, issuedOn: statementDate(new Date().toISOString()),
     });
-    const name = `Statement-${watWeekKey()}.pdf`;
+    const name = span === 'week' ? `Statement-${watWeekKey()}.pdf` : `Statement-${new Date(week.from.getTime() + 3600_000).toISOString().slice(0, 7)}.pdf`;
     const path = await uploadFile('pdf-receipts', `${actor.business.id}/statements/${name}`, pdf, 'application/pdf');
     return reply(actor.phone)
       .document(await signedUrl('pdf-receipts', path), name)
-      .text(`📄 Income & Expense Statement, ${r.periodLabel}. ${statementHeadline(r)}`, 'Good for loan applications & your accountant.');
+      .text(`📄 Income & Expense Statement${span === 'week' ? '' : span === 'this_month' ? ' (this month so far)' : ' (last month)'}, ${r.periodLabel}. ${statementHeadline(r)}`, 'Good for loan applications & your accountant.');
   } catch (e) {
     await refundUnlessLedgered(() => refundQuota(actor.business.id, 'pdf_receipts_used_this_month')).catch(() => undefined);
     throw e;

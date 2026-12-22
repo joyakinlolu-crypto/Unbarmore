@@ -46,7 +46,7 @@ import {
   acceptMarginShield, attachBuyerToPending, BTN, bankAlertReply, latestNamelessPending, eachNotTotal, customerPaidDelivery, canTouchBatch, confirmAndRespond, discardPending, linesToDrafts, MAX_LINES_PER_MESSAGE, proposeBatch, quotaReply, undoAndRespond,
 } from '../flows/ledger.js';
 import { balanceReply } from '../flows/balance.js';
-import { parseBalanceCommand } from '../lib/balanceStatement.js';
+import { parseBalanceCommand, parseMonthStatement } from '../lib/balanceStatement.js';
 import { chaseDebtsReply, deadStockPromoReply, statementReply } from '../flows/reports.js';
 import { linkReferrer, lookupReferrer, REF_CODE_RE } from '../flows/referral.js';
 import { parseChaseCommand, parsePromise } from '../lib/debtReminders.js';
@@ -991,6 +991,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'promise-date', match: (c) => parsePromise(c.t, watDateKey()), capability: 'set_promise_date', run: (c, m) => recordPromise(c.actor, m.name, m.date) }),
   defineRoute({ id: 'promo', match: (c) => c.upper === 'PROMO', capability: 'make_video', run: (c) => deadStockPromoReply(c.actor) }),
   // BALANCE: staff are allowed the route, and balanceReply gives them only a yes/no for ONE customer (never an amount or a statement).
+  defineRoute({ id: 'statement-month', match: (c) => parseMonthStatement(c.t), capability: 'view_statement', run: (c, m) => statementReply(c.actor, m) }),
   defineRoute({ id: 'balance', match: (c) => parseBalanceCommand(c.t), capability: 'check_customer_has_balance', run: (c, m) => balanceReply(c.actor, m.name) }),
   // Words that mean more than one thing get a question, not a guess: "balance" (owed? cash? sales?) and "clients to follow" (who owes? who stopped buying?).
   defineRoute({ id: 'my-balance', match: (c) => BALANCE_ASK.test(c.t), capability: 'view_cash', run: (c) => balanceMenu(c.actor) }),
@@ -1125,7 +1126,7 @@ function helpMenu(actor: Actor): Reply {
     '📄 Say "invoice for Mama Tunde, 2 lace 50k each" for a branded invoice · INVOICES · INV-014 PAID · MY ACCOUNT (bank details) · MY ADDRESS (shown on receipts and invoices)',
     '🖼️ FLYER — send a photo with "flyer Ankara gown 15k" for a ready poster · MAKE LOGO — a free logo',
     '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me what is in your drawer and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
-    'Commands: INQUIRIES (people who asked your price) · UNDO · ASK FOR MONEY (people who owe you) · BALANCE Mama Tunde · PROMO · STATEMENT · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · BRAND COLOUR (Starter and Growth) · REFER · PLANS · RC 1234567',
+    'Commands: INQUIRIES (people who asked your price) · UNDO · ASK FOR MONEY (people who owe you) · BALANCE Mama Tunde · PROMO · STATEMENT (or STATEMENT MONTH / STATEMENT LAST MONTH) · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · BRAND COLOUR (Starter and Growth) · REFER · PLANS · RC 1234567',
   );
 }
 
