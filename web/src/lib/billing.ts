@@ -52,7 +52,11 @@ const fail = (code: Extract<CheckoutResult, { ok: false }>['code'], message: str
 const foundingPrice = (b: CheckoutBusiness, now = Date.now()): number | null =>
   b.founding_price_ngn && b.founding_until && Date.parse(b.founding_until) > now ? Number(b.founding_price_ngn) : null;
 
-export async function startCheckout(b: CheckoutBusiness, tier: PaidTier, interval: Interval, appUrl: string): Promise<CheckoutResult> {
+/** 'card' = a plan that renews itself (Paystack shows only card on it). 'transfer' = a one-off payment: every bank, OPay, Moniepoint, transfer and USSD are offered, and the shop is reminded to pay again. */
+export const PAY_METHODS = ['card', 'transfer'] as const;
+export type PayMethod = (typeof PAY_METHODS)[number];
+
+export async function startCheckout(b: CheckoutBusiness, tier: PaidTier, interval: Interval, appUrl: string, method: PayMethod = 'card'): Promise<CheckoutResult> {
   if (!paymentsLive()) return fail('not_live', 'Online payment is not open yet. Please send PLANS on WhatsApp and we will sort it with you.');
   if (tier === 'lite' && !liteOnSale()) return fail('plan_unavailable', 'That plan is not on sale. Please pick one of the plans shown.');
   if (TIER_RANK(b.subscription_tier) > RANK[tier]) return fail('downgrade', `You are already on a higher plan than ${PAID_LABEL[tier]}.`);
@@ -72,10 +76,10 @@ export async function startCheckout(b: CheckoutBusiness, tier: PaidTier, interva
       body: JSON.stringify({
         email: `${b.owner_phone}@wa.unbarmore.com`,           // WhatsApp shops have no email: the same stable address the bot uses
         amount: amountNgn * 100, currency: 'NGN',
-        ...(isReal(code) ? { plan: code } : {}),
+        ...(isReal(code) && method === 'card' ? { plan: code } : {}),
         channels: ['card', 'bank_transfer', 'ussd', 'bank'],
         callback_url: `${appUrl}/plans?paid=1`,
-        metadata: { business_id: b.id, tier, interval, wallet_applied: 0, custom_fields: [{ display_name: 'Business', variable_name: 'business', value: b.name }] },
+        metadata: { business_id: b.id, tier, interval, wallet_applied: 0, ...(method === 'transfer' ? { pay_method: 'transfer' } : {}), custom_fields: [{ display_name: 'Business', variable_name: 'business', value: b.name }] },
       }),
     });
   } catch { return fail('failed', 'We could not reach the payment service. Please try again in a moment.'); }

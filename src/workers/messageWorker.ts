@@ -27,7 +27,7 @@ import { ngn, watDateKey } from '../lib/money.js';
 import { dailyCount, uncountOnce } from '../lib/rateLimit.js';
 import { generateStructured, readBankAlert, routeMessage, transcribeVoice, type BrainResult } from '../services/geminiBrain.js';
 import { connectSheet, extractSheetId, SHEETS_SERVICE_EMAIL } from '../services/googleSheets.js';
-import { createCheckoutLink, paymentsLive, PaymentsNotLiveError } from '../services/paystack.js';
+import { canChoosePayMethod, createCheckoutLink, paymentsLive, PaymentsNotLiveError, type PayMethod } from '../services/paystack.js';
 import { pendingPayout } from '../services/payouts.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
 import { looksLikePersonName, looksLikeShortName } from '../lib/personName.js';
@@ -885,12 +885,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   defineRoute({ id: 'starter', match: (c) => c.upper === 'STARTER', capability: 'view_subscription', run: async (c) => {
     const { actor } = c;
     if (!paymentsLive()) return paymentsSoonReply(actor.phone);
-    const link = await createCheckoutLink(actor.business, 'starter_5k', 'monthly').catch((e) => { if (e instanceof PaymentsNotLiveError) return null; throw e; });
-    if (!link) return paymentsSoonReply(actor.phone);
-    return reply(actor.phone).text(
-      `Tap to pay *${ngn(link.amountNgn)}*${link.walletApplied ? ` (${ngn(link.walletApplied)} wallet applied)` : ''} for Starter — card, transfer or USSD:`,
-      link.url, '', `Unlimited CFO chat + ${PLANS.starter_5k.videos_used_this_month} videos + voice notes + suspicious-screenshot checks. Activates the moment payment lands. ✅`,
-    );
+    return payReply(actor, 'starter_5k', 'monthly');
   } }),
   defineRoute({ id: 'support', match: (c) => c.upper === 'SUPPORT', capability: 'use_help', run: (c) => supportReply(c.actor.phone) }),
   defineRoute({ id: 'close', match: (c) => /^close( the)?( shop)?$|^closing$/i.test(c.t), capability: 'view_day_summary', run: (c) => closeShopReply(c.actor) }),
@@ -1137,6 +1132,33 @@ function welcomeReply(actor: Actor): Reply {
   return r.button('HELP:more', '🆘 Help');
 }
 
+/**
+ * Paying for a plan. A plan that renews itself can only be paid by CARD (Paystack hides banks, OPay, Moniepoint, transfer and USSD on it), and many shops have no
+ * Naira card. So after the plan is picked the shop is asked how it wants to pay: card (renews itself) or transfer/bank (a one-off payment, reminded before it ends).
+ * A shop whose wallet credit applies already pays by one-off charge, so it is not asked.
+ */
+async function payReply(actor: Actor, tier: 'lite' | 'starter_5k' | 'growth_15k', cycle: 'monthly' | 'annual', method?: PayMethod): Promise<Reply> {
+  const b = actor.business;
+  if (!method && paymentsLive() && canChoosePayMethod(b, tier, cycle)) {
+    const period = cycle === 'annual' ? 'year' : 'month';
+    return reply(actor.phone).text(
+      `*${PLAN_NAME[tier]} ${cycle === 'annual' ? 'yearly' : 'monthly'}*: how do you want to pay?`,
+      '',
+      `💳 *Card*: renews itself every ${period}. Only cards are shown.`,
+      `🏦 *Transfer or bank*: OPay, Moniepoint, any bank, or USSD. You pay again each ${period}, and I remind you before it ends.`,
+    ).button(`PAY:${tier}:${cycle}:card`, '💳 Card').button(`PAY:${tier}:${cycle}:transfer`, '🏦 Transfer / bank');
+  }
+  const link = await createCheckoutLink(b, tier, cycle, method ?? 'card').catch((e) => { if (e instanceof PaymentsNotLiveError) return null; throw e; });
+  if (!link) return paymentsSoonReply(actor.phone);
+  const how = method === 'transfer' ? 'bank, transfer or USSD' : 'card, transfer or USSD';
+  return reply(actor.phone).text(
+    `Tap to pay *${ngn(link.amountNgn)}*${link.walletApplied ? ` (${ngn(link.walletApplied)} wallet applied)` : ''} — ${link.walletApplied ? 'card, transfer or USSD' : how}:`,
+    link.url,
+    '',
+    method === 'transfer' || link.walletApplied ? `Your plan activates the moment payment lands, and runs for a ${cycle === 'annual' ? 'year' : 'month'}. I will remind you before it ends. ✅` : 'Your plan activates the moment payment lands. ✅',
+  );
+}
+
 function plansMenu(actor: Actor): Reply {
   const b = actor.business;
   const paid = isPaidTier(b.subscription_tier);
@@ -1284,15 +1306,9 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       const tier = a as 'lite' | 'starter_5k' | 'growth_15k';
       const cycle = b2 as 'monthly' | 'annual';
       if (!(tier in PRICES_NGN) || !['monthly', 'annual'].includes(cycle)) return null;
+      if (c2 !== undefined && c2 !== 'card' && c2 !== 'transfer') return null;
       if (tier === 'lite' && !liteOn()) return plansMenu(actor);   // an old button from before Lite was switched off: show the plans that are on offer
-      const link = await createCheckoutLink(actor.business, tier, cycle).catch((e) => { if (e instanceof PaymentsNotLiveError) return null; throw e; });
-      if (!link) return paymentsSoonReply(actor.phone);
-      return reply(actor.phone).text(
-        `Tap to pay *${ngn(link.amountNgn)}*${link.walletApplied ? ` (${ngn(link.walletApplied)} wallet applied)` : ''} — card, transfer or USSD:`,
-        link.url,
-        '',
-        'Your plan activates the moment payment lands. ✅',
-      );
+      return payReply(actor, tier, cycle, c2 as PayMethod | undefined);
     }
     case 'PAYOUT':
     case 'WITHDRAW': return withdrawStart(actor);

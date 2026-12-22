@@ -5,7 +5,8 @@ vi.hoisted(() => {
   Object.assign(process.env, {
     SUPABASE_URL: 'http://x.co', SUPABASE_SERVICE_ROLE_KEY: 'x', WHATSAPP_ACCESS_TOKEN: 'x', WHATSAPP_PHONE_NUMBER_ID: 'x',
     WHATSAPP_DISPLAY_NUMBER: '2348000000000', WHATSAPP_APP_SECRET: 's', WHATSAPP_VERIFY_TOKEN: 'verify-token-123', GEMINI_API_KEY: 'x',
-    REDIS_URL: 'redis://localhost:6379',
+    REDIS_URL: 'redis://localhost:6379', PAYSTACK_SECRET_KEY: 'sk_test_realkey_12345', PAYSTACK_PLAN_LITE_MONTHLY: 'PLN_lite_monthly_1', PAYSTACK_PLAN_LITE_ANNUAL: 'PLN_lite_annual_1',
+    PAYSTACK_PLAN_STARTER_MONTHLY: 'PLN_starter_monthly_1', PAYSTACK_PLAN_STARTER_ANNUAL: 'PLN_starter_annual_1', PAYSTACK_PLAN_GROWTH_MONTHLY: 'PLN_growth_monthly_1', PAYSTACK_PLAN_GROWTH_ANNUAL: 'PLN_growth_annual_1',
   });
 });
 
@@ -172,5 +173,34 @@ describe('Lite ON', () => {
   it('the website link for Lite goes to paying for Lite', async () => {
     process.env.LITE_ENABLED = 'true'; free(); const r = await say(OWNER, 'Hi #shop-lite');
     expect(r).toMatch(/You picked \*Lite\*: ₦5,000\/month or ₦50,000\/year/); expect(buttons(r)).toEqual(['PAY:lite:monthly', 'PAY:lite:annual', 'PLANS']);
+  });
+});
+
+describe('how to pay: card (renews itself) or transfer / bank', () => {
+  const bodies: Record<string, any>[] = [];
+  beforeEach(() => { bodies.length = 0; vi.stubGlobal('fetch', vi.fn(async (_u: string, init: { body: string }) => { bodies.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ status: true, message: 'ok', data: { authorization_url: 'https://checkout.paystack.com/abc' } }) }; })); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('picking a plan asks how to pay, with two buttons, and starts NO payment yet', async () => {
+    process.env.LITE_ENABLED = 'true'; free(); const r = await press(OWNER, 'PAY:growth_15k:monthly');
+    expect(r).toMatch(/how do you want to pay/); expect(r).toMatch(/OPay, Moniepoint/); expect(buttons(r)).toEqual(['PAY:growth_15k:monthly:card', 'PAY:growth_15k:monthly:transfer']); expect(bodies).toHaveLength(0);
+  });
+  it('Card starts a Paystack PLAN (renews itself); Transfer starts a one-off charge with no plan, at the same price', async () => {
+    process.env.LITE_ENABLED = 'true'; free();
+    const c = await press(OWNER, 'PAY:growth_15k:monthly:card'); expect(c).toMatch(/Tap to pay \*₦25,000\*/); expect(c).toContain('https://checkout.paystack.com/abc');
+    const t = await press(OWNER, 'PAY:growth_15k:monthly:transfer'); expect(t).toMatch(/Tap to pay \*₦25,000\*/); expect(t).toMatch(/bank, transfer or USSD/); expect(t).toMatch(/remind you before it ends/);
+    expect(bodies[0]!.plan).toBe('PLN_growth_monthly_1'); expect(bodies[1]!.plan).toBeUndefined(); expect(bodies[1]!.amount).toBe(2_500_000); expect(bodies[1]!.metadata).toMatchObject({ tier: 'growth_15k', interval: 'monthly', pay_method: 'transfer' });
+  });
+  it('yearly works the same way, and the question says "year"', async () => {
+    process.env.LITE_ENABLED = 'true'; free();
+    const q = await press(OWNER, 'PAY:starter_5k:annual'); expect(q).toMatch(/renews itself every year/); expect(buttons(q)).toEqual(['PAY:starter_5k:annual:card', 'PAY:starter_5k:annual:transfer']);
+    await press(OWNER, 'PAY:starter_5k:annual:transfer'); expect(bodies[0]!.amount).toBe(10_000_000); expect(bodies[0]!.plan).toBeUndefined();
+  });
+  it('a shop whose referral wallet applies is not asked (it is always a one-off charge) and still pays the reduced price', async () => {
+    process.env.LITE_ENABLED = 'true'; as('owner', { subscription_tier: 'free_limited', has_staff: 'solo', referral_apply_to_renewal: true, referral_wallet_ngn: 3000 }); session('IDLE', {}, OWNER);
+    const r = await press(OWNER, 'PAY:starter_5k:monthly'); expect(r).not.toMatch(/how do you want to pay/); expect(r).toMatch(/Tap to pay \*₦7,000\* \(₦3,000 wallet applied\)/); expect(bodies[0]!.plan).toBeUndefined();
+  });
+  it('a made-up method is ignored, and an old Lite button still cannot start Lite while it is off', async () => {
+    process.env.LITE_ENABLED = 'true'; free(); await press(OWNER, 'PAY:growth_15k:monthly:crypto'); expect(bodies).toHaveLength(0);
+    delete process.env.LITE_ENABLED; const r = await press(OWNER, 'PAY:lite:monthly:transfer'); expect(r).not.toMatch(/Tap to pay/); expect(bodies).toHaveLength(0);
   });
 });

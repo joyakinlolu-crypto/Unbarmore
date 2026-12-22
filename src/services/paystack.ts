@@ -65,7 +65,24 @@ const syntheticEmail = (b: Business) => `${b.owner_phone}@wa.unbarmore.com`;
  * - No wallet credit → Paystack plan subscription (auto-renews by card).
  * - Wallet credit → single charge for (price − wallet); renewals stay manual until wallet is used up.
  */
-export async function createCheckoutLink(b: Business, tier: PaidTier, interval: Interval): Promise<{ url: string; amountNgn: number; walletApplied: number }> {
+/**
+ * How the shop pays. 'card' = a Paystack plan: the card is saved and renews itself, but Paystack shows ONLY card on such a payment.
+ * 'transfer' = a one-off charge (no plan): Paystack then offers every bank, OPay, Moniepoint, bank transfer and USSD. The plan runs for its period and the shop is
+ * reminded to pay again before it ends (the same reminders as any shop that does not pay by card). Wallet credit has always been a one-off charge, so it never needs the question.
+ */
+export type PayMethod = 'card' | 'transfer';
+
+/** True when the shop has a real choice between card and transfer (a Paystack plan exists and no wallet credit forces a one-off charge). */
+export function canChoosePayMethod(b: Business, tier: PaidTier, interval: Interval): boolean {
+  const founding = tier === 'growth_15k' && interval === 'monthly' ? foundingPrice(b) : null;
+  const planCode = founding ? env.PAYSTACK_PLAN_GROWTH_FOUNDING : PLAN_CODES[tier][interval];
+  const price = founding ?? PRICES_NGN[tier][interval];
+  const wallet = Number(b.referral_wallet_ngn);
+  const walletApplied = b.referral_apply_to_renewal && wallet >= REFERRAL.DISCOUNT_MIN_NGN ? Math.min(wallet, price - 100) : 0;
+  return isReal(planCode) && walletApplied <= 0;
+}
+
+export async function createCheckoutLink(b: Business, tier: PaidTier, interval: Interval, method: PayMethod = 'card'): Promise<{ url: string; amountNgn: number; walletApplied: number }> {
   if (tier === 'lite' && !liteEnabled()) throw new PaymentsNotLiveError();      // Lite is not offered yet: no new Lite subscription can start (a payment already made is still honoured by the webhook)
   // A founding shop pays its locked Growth price. With its own Paystack plan it auto-renews; without one it pays by single charge.
   const founding = tier === 'growth_15k' && interval === 'monthly' ? foundingPrice(b) : null;
@@ -76,13 +93,13 @@ export async function createCheckoutLink(b: Business, tier: PaidTier, interval: 
   const wallet = Number(b.referral_wallet_ngn);
   const walletApplied = b.referral_apply_to_renewal && wallet >= REFERRAL.DISCOUNT_MIN_NGN ? Math.min(wallet, price - 100) : 0;
   const amountNgn = price - Math.max(0, walletApplied);
-  const metadata = { business_id: b.id, tier, interval, wallet_applied: Math.max(0, walletApplied) };
+  const metadata = { business_id: b.id, tier, interval, wallet_applied: Math.max(0, walletApplied), ...(method === 'transfer' ? { pay_method: 'transfer' } : {}) };
 
   const data = await paystack<{ authorization_url: string }>('/transaction/initialize', {
     email: syntheticEmail(b),
     amount: amountNgn * 100, // kobo
     currency: 'NGN',
-    ...(walletApplied > 0 || !isReal(planCode) ? {} : { plan: planCode }),
+    ...(walletApplied > 0 || method === 'transfer' || !isReal(planCode) ? {} : { plan: planCode }),   // no plan = Paystack offers every bank, transfer and USSD, not only card
     channels: ['card', 'bank_transfer', 'ussd', 'bank'],
     callback_url: `https://wa.me/${env.WHATSAPP_DISPLAY_NUMBER}?text=${encodeURIComponent('I have paid')}`,
     metadata: { ...metadata, custom_fields: [{ display_name: 'Business', variable_name: 'business', value: b.name }] },

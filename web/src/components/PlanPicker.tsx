@@ -12,12 +12,14 @@ const naira = (n: number) => '₦' + n.toLocaleString('en-NG');
 export default function PlanPicker({ plans, bot }: { plans: PlanView[]; bot: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A plan that renews itself can only be paid by card. Bank transfer, OPay, Moniepoint and USSD are a one-off payment each period.
+  const [method, setMethod] = useState<'card' | 'transfer'>('card');
 
   async function pay(tier: PlanView['tier'], interval: 'monthly' | 'annual') {
     const key = `${tier}:${interval}`;
     setBusy(key); setError(null);
     try {
-      const r = await fetch('/api/billing/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tier, interval }) });
+      const r = await fetch('/api/billing/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tier, interval, method }) });
       const j = (await r.json().catch(() => ({}))) as { url?: string; message?: string };
       if (r.ok && j.url) { window.location.href = j.url; return; }
       setError(j.message ?? 'We could not start the payment. Please try again.');
@@ -27,6 +29,14 @@ export default function PlanPicker({ plans, bot }: { plans: PlanView[]; bot: str
 
   return (
     <div className="space-y-4">
+      <fieldset className="rounded-2xl border border-slate-200 p-3">
+        <legend className="px-1 text-xs font-semibold text-slate-500">How will you pay?</legend>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" aria-pressed={method === 'card'} onClick={() => setMethod('card')} className={`rounded-xl px-2 py-2.5 text-sm font-bold ${method === 'card' ? 'bg-accent text-white' : 'border border-slate-200 text-slate-600'}`}>💳 Card</button>
+          <button type="button" aria-pressed={method === 'transfer'} onClick={() => setMethod('transfer')} className={`rounded-xl px-2 py-2.5 text-sm font-bold ${method === 'transfer' ? 'bg-accent text-white' : 'border border-slate-200 text-slate-600'}`}>🏦 Transfer / bank</button>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">{method === 'card' ? 'Renews itself every period. Only cards are shown.' : 'OPay, Moniepoint, any bank, or USSD. You pay again each period, and we remind you before it ends.'}</p>
+      </fieldset>
       {plans.map((p) => (
         <section key={p.tier} className={`rounded-3xl p-5 ${p.recommended ? 'border-2 border-accent' : 'border border-slate-200'}`} aria-label={`${p.name} plan`}>
           <div className="flex items-center justify-between gap-2">
@@ -58,7 +68,7 @@ export default function PlanPicker({ plans, bot }: { plans: PlanView[]; bot: str
         </section>
       ))}
       {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-alert" role="alert">{error}</p>}
-      <p className="text-center text-xs text-slate-400">You pay on Paystack&rsquo;s secure page: card, bank transfer or USSD. Your plan switches on within a minute of payment.</p>
+      <p className="text-center text-xs text-slate-400">You pay on Paystack&rsquo;s secure page. Your plan switches on within a minute of payment.</p>
     </div>
   );
 }

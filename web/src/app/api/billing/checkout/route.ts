@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { INTERVALS, startCheckout, tooManyTries, type Interval } from '@/lib/billing';
+import { INTERVALS, PAY_METHODS, startCheckout, tooManyTries, type Interval, type PayMethod } from '@/lib/billing';
 import { db } from '@/lib/supabase';
 import { isPaidTier } from '@/lib/tiers';
 
@@ -17,15 +17,17 @@ export async function POST(req: NextRequest) {
   if (origin && origin !== req.nextUrl.origin) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   if (!(req.headers.get('content-type') ?? '').includes('application/json')) return NextResponse.json({ error: 'bad_request' }, { status: 415 });
 
-  const body = (await req.json().catch(() => null)) as { tier?: unknown; interval?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { tier?: unknown; interval?: unknown; method?: unknown } | null;
   const tier = body?.tier, interval = body?.interval;
   if (typeof tier !== 'string' || !isPaidTier(tier) || typeof interval !== 'string' || !(INTERVALS as readonly string[]).includes(interval))
     return NextResponse.json({ error: 'bad_request', message: 'Pick a plan and monthly or yearly.' }, { status: 400 });
+  const method = body?.method === undefined ? 'card' : body.method;
+  if (typeof method !== 'string' || !(PAY_METHODS as readonly string[]).includes(method)) return NextResponse.json({ error: 'bad_request', message: 'Pick card or bank transfer.' }, { status: 400 });
   if (tooManyTries(session.business_id)) return NextResponse.json({ error: 'slow_down', message: 'Too many tries. Please wait a few minutes.' }, { status: 429 });
 
   const { data } = await db.from('businesses').select('*').eq('id', session.business_id).maybeSingle();
   if (!data) return NextResponse.json({ error: 'not_found' }, { status: 404 });
-  const result = await startCheckout(data as never, tier, interval as Interval, (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, ''));
+  const result = await startCheckout(data as never, tier, interval as Interval, (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, ''), method as PayMethod);
   return result.ok
     ? NextResponse.json({ url: result.url, amountNgn: result.amountNgn }, { headers: { 'cache-control': 'no-store' } })
     : NextResponse.json({ error: result.code, message: result.message }, { status: result.code === 'failed' ? 502 : 409 });
