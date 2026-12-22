@@ -1158,7 +1158,7 @@ function plansMenu(actor: Actor): Reply {
     { id: 'PAY:growth_15k:annual', title: 'Growth yearly', description: `${ngn(PRICES_NGN.growth_15k.annual)} / year — 2 months free` },
   ];
   const rows = [
-    ...(staffFirst ? [...growthRows, ...starterRows, ...liteRows] : [...starterRows, ...growthRows, ...liteRows]),
+    ...(staffFirst ? [...growthRows, ...liteRows, ...starterRows] : [...liteRows, ...starterRows, ...growthRows]),   // cheapest first (Growth first only for a shop with staff)
     ...(trying ? [
       { id: 'BUYV3', title: 'Test: 3 videos', description: `${VIDEO_CREDIT_PACKS.BUYV3.label}, no watermark, no plan` },
     ] : []),
@@ -1185,8 +1185,7 @@ function plansMenu(actor: Actor): Reply {
       '*Unbarmore plans*',
       '',
       ...(staffFirst ? ['👥 You told me you have staff: *Growth* reports every sale they record to you.', ''] : []),
-      ...(staffFirst ? [...growthBlock, '', ...starterBlock] : [...starterBlock, '', ...growthBlock]),
-      ...(liteOn() ? ['', ...liteBlock()] : []),
+      ...(staffFirst ? [...growthBlock, ...(liteOn() ? ['', ...liteBlock()] : []), '', ...starterBlock] : [...(liteOn() ? [...liteBlock(), ''] : []), ...starterBlock, '', ...growthBlock]),
       '',
       '💡 If one customer pays a ₦20,000 debt, that covers two months.',
       ...(trying ? [`🎟️ *Want to test it first?* Pick *Test: 3 videos* (${ngn(VIDEO_CREDIT_PACKS.BUYV3.ngn)}) in the list: no watermark, no plan.`] : []),
