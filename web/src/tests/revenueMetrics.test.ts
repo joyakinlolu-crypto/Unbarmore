@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { abandoned, attemptStats, funnel, isPayingNow, lapsedPlans, planIncome, readyToPay, type Attempt, type PlanPayment, type RevShop } from '@/lib/revenueMetrics';
+
+const NOW = Date.parse('2026-12-22T10:00:00Z');
+const ago = (ms: number) => new Date(NOW - ms).toISOString();
+const H = 3_600_000, D = 86_400_000;
+const shop = (o: Partial<RevShop> & { id: string }): RevShop => ({ name: `Shop ${o.id}`, tier: 'free_limited', cycle: 'monthly', status: 'trying', createdAt: ago(10 * D), trialEndsAt: ago(3 * D), expiresAt: ago(3 * D), hasEntries: true, activeDays7: 2, entries7: 6, revenue30: 100000, ...o });
+const att = (o: Partial<Attempt> & { business_id: string }): Attempt => ({ tier: 'starter_5k', cycle: 'monthly', method: 'card', source: 'whatsapp', amount_ngn: 10000, paystack_reference: null, created_at: ago(5 * H), ...o });
+const pay = (o: Partial<PlanPayment> & { business_id: string }): PlanPayment => ({ reference: 'r', amount_ngn: 10000, at: ago(2 * D), tier: 'starter_5k', ...o });
+
+describe('who is paying', () => {
+  it('on a paid plan that has not run out', () => {
+    expect(isPayingNow({ tier: 'lite', expiresAt: new Date(NOW + D).toISOString() }, NOW)).toBe(true);
+    expect(isPayingNow({ tier: 'lite', expiresAt: ago(H) }, NOW)).toBe(false); expect(isPayingNow({ tier: 'free_limited', expiresAt: new Date(NOW + D).toISOString() }, NOW)).toBe(false);
+  });
+});
+
+describe('where new shops get to', () => {
+  const shops = [
+    shop({ id: 'a', createdAt: ago(5 * D), status: 'habit' }), shop({ id: 'b', createdAt: ago(8 * D), hasEntries: false, status: 'never_started' }),
+    shop({ id: 'c', createdAt: ago(20 * D), tier: 'starter_5k', expiresAt: new Date(NOW + 10 * D).toISOString(), status: 'trying' }), shop({ id: 'old', createdAt: ago(80 * D), status: 'habit' }),
+  ];
+  it('counts only shops that signed up in the last 30 days, each step as a share of them', () => {
+    const s = funnel(shops, [att({ business_id: 'a' }), att({ business_id: 'c' }), att({ business_id: 'old' })], [], NOW);
+    expect(s.map((x) => [x.label.split(' (')[0], x.n, x.pctOfSignups])).toEqual([['Signed up', 3, 100], ['Recorded something', 2, 67], ['In the habit now', 1, 33], ['Opened a payment link', 2, 67], ['Paid for a plan', 1, 33]]);
+  });
+  it('a shop that paid and has since lapsed still counts as having paid', () => {
+    const s = funnel([shop({ id: 'z', createdAt: ago(9 * D) })], [], [pay({ business_id: 'z' })], NOW);
+    expect(s[4]!.n).toBe(1);
+  });
+  it('no signups: zeros, no divide-by-zero', () => { expect(funnel([], [], [], NOW).every((x) => x.n === 0 && x.pctOfSignups === 0)).toBe(true); });
+});
+
+describe('does an opened payment link get paid?', () => {
+  const attempts = [
+    att({ business_id: 'a', method: 'card', source: 'whatsapp', paystack_reference: 'p1' }), att({ business_id: 'b', method: 'card', source: 'web', paystack_reference: 'p2' }),
+    att({ business_id: 'c', method: 'transfer', source: 'whatsapp', paystack_reference: 'p3' }), att({ business_id: 'd', method: 'transfer', source: 'whatsapp', paystack_reference: 'p4' }),
+    att({ business_id: 'e', method: 'transfer', source: 'web', paystack_reference: 'p5', created_at: ago(20 * 60_000) }),   // opened 20 minutes ago: too soon to judge
+    att({ business_id: 'old', paystack_reference: 'p6', created_at: ago(40 * D) }),                                          // outside the 30 days
+  ];
+  const payments = [pay({ business_id: 'a', reference: 'p1' }), pay({ business_id: 'c', reference: 'p3' }), pay({ business_id: 'd', reference: 'p4' })];
+  it('by way of paying and by where the link was opened; the newest links are not held against the rate', () => {
+    const s = attemptStats(attempts, payments, NOW);
+    expect(s.all).toEqual({ opened: 5, paid: 3, ratePct: 75 });                      // 4 old enough links, 3 paid
+    expect(s.card).toEqual({ opened: 2, paid: 1, ratePct: 50 }); expect(s.transfer).toEqual({ opened: 3, paid: 2, ratePct: 100 });
+    expect(s.whatsapp).toEqual({ opened: 3, paid: 3, ratePct: 100 }); expect(s.web).toEqual({ opened: 2, paid: 0, ratePct: 0 });
+  });
+  it('no links yet: no rate, not zero percent', () => { expect(attemptStats([], [], NOW).all).toEqual({ opened: 0, paid: 0, ratePct: null }); });
+});
+
+describe('opened a link and did not pay', () => {
+  const shops = [shop({ id: 'a' }), shop({ id: 'b' }), shop({ id: 'c' }), shop({ id: 'd', tier: 'lite', expiresAt: new Date(NOW + 5 * D).toISOString() }), shop({ id: 'e' })];
+  it('one line per shop (its latest link), newest first; skips paid links, shops now paying, links under an hour old and ones over 14 days old', () => {
+    const attempts = [
+      att({ business_id: 'a', paystack_reference: 'a1', created_at: ago(30 * H) }), att({ business_id: 'a', paystack_reference: 'a2', created_at: ago(6 * H), method: 'transfer', tier: 'growth_15k', amount_ngn: 25000 }),
+      att({ business_id: 'b', paystack_reference: 'b1', created_at: ago(3 * D) }), att({ business_id: 'c', paystack_reference: 'c1', created_at: ago(2 * D) }),   // c paid below
+      att({ business_id: 'd', paystack_reference: 'd1', created_at: ago(2 * D) }),                                                                                       // d is paying now
+      att({ business_id: 'e', paystack_reference: 'e1', created_at: ago(20 * 60_000) }),                                                                                // too soon
+      att({ business_id: 'x', paystack_reference: 'x1', created_at: ago(20 * D) }),
+    ];
+    const out = abandoned(attempts, [pay({ business_id: 'c', reference: 'c1' })], shops, NOW);
+    expect(out.map((o) => o.id)).toEqual(['a', 'b']);
+    expect(out[0]).toMatchObject({ tier: 'growth_15k', method: 'transfer', amount: 25000, hoursAgo: 6 });
+  });
+  it('a shop that opened a link, then paid a later one, is not listed', () => {
+    const out = abandoned([att({ business_id: 'a', paystack_reference: 'old', created_at: ago(3 * D) }), att({ business_id: 'a', paystack_reference: 'new', created_at: ago(2 * D) })], [pay({ business_id: 'a', reference: 'new' })], shops, NOW);
+    expect(out).toEqual([]);
+  });
+});
+
+describe('ready to pay', () => {
+  it('shops in the daily habit that are not paying, biggest sales first; paying shops and shops not in the habit are left out', () => {
+    const shops = [shop({ id: 'a', status: 'habit', revenue30: 50000, tier: 'trial', trialEndsAt: new Date(NOW + 2 * D).toISOString() }), shop({ id: 'b', status: 'habit', revenue30: 900000 }), shop({ id: 'c', status: 'trying' }),
+      shop({ id: 'd', status: 'habit', tier: 'starter_5k', expiresAt: new Date(NOW + 9 * D).toISOString() })];
+    const out = readyToPay(shops, [att({ business_id: 'b', created_at: ago(7 * H) })], NOW);
+    expect(out.map((r) => r.id)).toEqual(['b', 'a']);
+    expect(out[0]).toMatchObject({ lastLinkHoursAgo: 7, trialDaysLeft: null }); expect(out[1]).toMatchObject({ trialDaysLeft: 2, lastLinkHoursAgo: null });
+  });
+});
+
+describe('what we lost', () => {
+  it('shops that paid before and are not paying now, valued by what they paid; annual spread over 12 months; an unnamed big payment treated as a year', () => {
+    const shops = [shop({ id: 'a' }), shop({ id: 'b' }), shop({ id: 'c' }), shop({ id: 'd', tier: 'lite', expiresAt: new Date(NOW + 3 * D).toISOString() }), shop({ id: 'never' })];
+    const payments = [
+      pay({ business_id: 'a', tier: 'growth_15k', amount_ngn: 25000 }), pay({ business_id: 'b', tier: 'starter_5k', amount_ngn: 100000, at: ago(40 * D) }), pay({ business_id: 'c', tier: null, amount_ngn: 120000 }),
+      pay({ business_id: 'c', tier: null, amount_ngn: 10000, at: ago(50 * D), reference: 'old' }), pay({ business_id: 'd', tier: 'lite', amount_ngn: 5000 }),
+    ];
+    const { rows, monthlyLost } = lapsedPlans(shops, payments, NOW);
+    expect(rows.map((r) => [r.id, r.monthly])).toEqual([['a', 25000], ['c', 10000], ['b', 8333]]);
+    expect(monthlyLost).toBe(43333); expect(rows[0]).toMatchObject({ lastTier: 'growth_15k', daysAgo: 3 });
+  });
+});
+
+describe('plan income', () => {
+  it('adds the plan payments of the last 30 days and counts the shops', () => {
+    expect(planIncome([pay({ business_id: 'a', amount_ngn: 25000 }), pay({ business_id: 'a', amount_ngn: 25000, at: ago(5 * D) }), pay({ business_id: 'b', amount_ngn: 5000 }), pay({ business_id: 'c', amount_ngn: 9999, at: ago(45 * D) })], NOW)).toEqual({ ngn: 55000, payments: 3, shops: 2 });
+  });
+});

@@ -43,7 +43,7 @@ export interface CheckoutBusiness {
   founding_price_ngn?: number | null; founding_until?: string | null;
 }
 export type CheckoutResult =
-  | { ok: true; url: string; amountNgn: number }
+  | { ok: true; url: string; amountNgn: number; reference: string | null }
   | { ok: false; code: 'not_live' | 'plan_unavailable' | 'downgrade' | 'wallet' | 'failed'; message: string };
 
 const fail = (code: Extract<CheckoutResult, { ok: false }>['code'], message: string): CheckoutResult => ({ ok: false, code, message });
@@ -83,13 +83,13 @@ export async function startCheckout(b: CheckoutBusiness, tier: PaidTier, interva
       }),
     });
   } catch { return fail('failed', 'We could not reach the payment service. Please try again in a moment.'); }
-  const json = (await res.json().catch(() => null)) as { status?: boolean; data?: { authorization_url?: string } } | null;
+  const json = (await res.json().catch(() => null)) as { status?: boolean; data?: { authorization_url?: string; reference?: string } } | null;
   const url = json?.data?.authorization_url;
   if (!res.ok || !json?.status || !url || !/^https:\/\/checkout\.paystack\.com\//.test(url)) {
     console.error('[billing] paystack initialize failed', res.status);
     return fail('failed', 'We could not start the payment. Please try again, or send PLANS on WhatsApp.');
   }
-  return { ok: true, url, amountNgn };
+  return { ok: true, url, amountNgn, reference: json?.data?.reference ?? null };
 }
 
 // A light brake on repeated taps, per server instance (Paystack would not charge anyone for an unpaid link, this just avoids a flood of them).

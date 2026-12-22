@@ -3,6 +3,7 @@ import 'server-only';
 import { db } from './supabase';
 import { watDate } from './format';
 import { profitFromRow, type ProfitView } from './profit';
+import { abandoned, attemptStats, funnel, lapsedPlans, planIncome, readyToPay, type Attempt, type PlanPayment, type RevShop } from './revenueMetrics';
 import { attention, mrrNgn, shopGaps, shopStatus, type Attention, type Gap, type ShopStatus } from './adminMetrics';
 
 const DAY = 86_400_000;
@@ -159,4 +160,43 @@ export async function loadAudit(limit = 100) {
 export async function loadPayouts() {
   const { data } = await db.from('payout_requests').select('ref, amount_ngn, bank_name, account_number, status, created_at, businesses(name, owner_phone)').order('created_at', { ascending: false }).limit(50);
   return (data ?? []) as unknown as { ref: string; amount_ngn: string; bank_name: string | null; account_number: string | null; status: string; created_at: string; businesses: { name: string; owner_phone: string } | null }[];
+}
+
+export interface RevenueView {
+  now: number; trackingOn: boolean; mrr: number; paying: number; byPlan: Record<string, number>;
+  income30: ReturnType<typeof planIncome>; steps: ReturnType<typeof funnel>; ways: ReturnType<typeof attemptStats>;
+  ready: ReturnType<typeof readyToPay>; dropped: ReturnType<typeof abandoned>; lapsed: ReturnType<typeof lapsedPlans>;
+}
+
+/** Everything on the admin Revenue page. Reads only; the page it feeds changes nothing. */
+export async function loadRevenue(): Promise<RevenueView> {
+  const now = Date.now();
+  const shops = await loadShops();
+  const rev: RevShop[] = shops.map((s) => ({ id: s.id, name: s.name, tier: s.tier, cycle: s.cycle, status: s.status, createdAt: s.createdAt, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, hasEntries: s.hasEntries, activeDays7: s.activeDays7, entries7: s.entries7, revenue30: s.revenue30 }));
+  const realIds = new Set(shops.map((s) => s.id));
+  const since = new Date(now - 90 * DAY).toISOString();
+  const [att, ev] = await Promise.all([
+    db.from('checkout_attempts').select('business_id, tier, cycle, method, source, amount_ngn, paystack_reference, created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(5000),
+    db.from('billing_events').select('business_id, paystack_reference, amount_ngn, created_at, raw_payload').eq('event_type', 'charge.success').eq('status', 'success').not('business_id', 'is', null).order('created_at', { ascending: false }).limit(5000),
+  ]);
+  const trackingOn = !att.error;     // false until migration 053 has been run
+  const attempts = ((att.data ?? []) as Attempt[]).filter((a) => realIds.has(a.business_id));
+  const payments: PlanPayment[] = [];
+  for (const e of (ev.data ?? []) as { business_id: string; paystack_reference: string; amount_ngn: string; created_at: string; raw_payload: { data?: { metadata?: unknown } } | null }[]) {
+    if (!realIds.has(e.business_id)) continue;
+    let meta = e.raw_payload?.data?.metadata as unknown;
+    if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch { meta = null; } }
+    const m = (meta && typeof meta === 'object' ? meta : {}) as { kind?: string; tier?: string };
+    if (m.kind) continue;                                          // video packs and boost passes are not plans
+    if (Number(e.amount_ngn) < 5_000) continue;                    // no plan costs less than the cheapest one
+    payments.push({ business_id: e.business_id, reference: e.paystack_reference, amount_ngn: Number(e.amount_ngn), at: e.created_at, tier: m.tier ?? null });
+  }
+  const live = rev.filter((s) => isPaidTier(s.tier) && new Date(s.expiresAt).getTime() > now);
+  const byPlan: Record<string, number> = {};
+  live.forEach((s) => { byPlan[s.tier] = (byPlan[s.tier] ?? 0) + 1; });
+  return {
+    now, trackingOn, paying: live.length, byPlan, mrr: mrrNgn(rev.map((s) => ({ tier: s.tier, cycle: s.cycle, expiresAt: s.expiresAt })), now),
+    income30: planIncome(payments, now), steps: funnel(rev, attempts, payments, now), ways: attemptStats(attempts, payments, now),
+    ready: readyToPay(rev, attempts, now), dropped: abandoned(attempts, payments, rev, now), lapsed: lapsedPlans(rev, payments, now),
+  };
 }

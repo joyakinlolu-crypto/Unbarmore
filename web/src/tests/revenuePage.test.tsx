@@ -1,0 +1,34 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+const view = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock('@/lib/adminData', () => ({ loadRevenue: async () => view.current }));
+vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
+
+import Revenue from '@/app/admin/(console)/revenue/page';
+
+const base = {
+  now: 0, trackingOn: true, mrr: 45000, paying: 3, byPlan: { lite: 1, starter_5k: 1, growth_15k: 1 }, income30: { ngn: 80000, payments: 4, shops: 3 },
+  steps: [{ label: 'Signed up', n: 10, pctOfSignups: 100 }, { label: 'Recorded something', n: 7, pctOfSignups: 70 }, { label: 'In the habit now (4+ days of the last 7)', n: 3, pctOfSignups: 30 }, { label: 'Opened a payment link', n: 2, pctOfSignups: 20 }, { label: 'Paid for a plan', n: 1, pctOfSignups: 10 }],
+  ways: { all: { opened: 5, paid: 3, ratePct: 75 }, card: { opened: 2, paid: 1, ratePct: 50 }, transfer: { opened: 3, paid: 2, ratePct: null }, whatsapp: { opened: 4, paid: 3, ratePct: 75 }, web: { opened: 1, paid: 0, ratePct: 0 } },
+  ready: [{ id: 's1', name: 'Ada Fabrics', tier: 'trial', activeDays7: 6, entries7: 40, revenue30: 640000, trialDaysLeft: 2, lastLinkHoursAgo: null }],
+  dropped: [{ id: 's2', name: 'Kemi Stores', tier: 'growth_15k', cycle: 'monthly', method: 'card', source: 'whatsapp', amount: 25000, at: '', hoursAgo: 30 }],
+  lapsed: { rows: [{ id: 's3', name: 'Bola Shop', lastTier: 'starter_5k', lastAmount: 10000, monthly: 10000, endedAt: '', daysAgo: 12, activeDays7: 3 }], monthlyLost: 10000 },
+};
+
+describe('the admin Revenue page', () => {
+  it('shows the money, the steps, the paid-or-not rates and the three lists with real names and amounts', async () => {
+    view.current = base; const h = renderToStaticMarkup(await Revenue());
+    for (const w of ['₦45,000', '3 paying', 'Lite 1', '₦80,000', '4 payments from 3 shops', '₦10,000', '1 shop paid before and stopped', 'Signed up', '70% of signups', 'Opened a payment link', '🏦 Transfer / bank', '75% paid', 'not enough yet', 'Ada Fabrics', 'trial 2d left', '6/7 days', '₦640,000 sales', 'Kemi Stores', 'Growth monthly · ₦25,000 · card · from whatsapp · 1d ago', 'Bola Shop', 'Starter · ₦10,000/month · ended 12d ago · still active 3/7 days']) expect(h, w).toContain(w);
+    expect(h).toContain('href="/admin/shops/s1"'); expect(h).not.toContain('migration 053');
+  });
+  it('before migration 053 is run it says so, instead of showing empty lists as if nobody had tried to pay', async () => {
+    view.current = { ...base, trackingOn: false, dropped: [] }; const h = renderToStaticMarkup(await Revenue());
+    expect(h).toContain('Run migration 053 in Supabase'); expect(h).toContain('Switches on once migration 053 is run.');
+  });
+  it('empty shop list: friendly empty lines, no crash', async () => {
+    view.current = { ...base, mrr: 0, paying: 0, byPlan: {}, income30: { ngn: 0, payments: 0, shops: 0 }, ready: [], dropped: [], lapsed: { rows: [], monthlyLost: 0 }, steps: base.steps.map((s) => ({ ...s, n: 0, pctOfSignups: 0 })) };
+    const h = renderToStaticMarkup(await Revenue()); expect(h).toContain('Nobody has lapsed.'); expect(h).toContain('no plans yet');
+  });
+});
