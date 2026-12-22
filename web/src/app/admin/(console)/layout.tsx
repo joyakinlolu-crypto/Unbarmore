@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requireAdmin();
-  const tabs = [['/admin', 'Overview'], ['/admin/shops', 'Shops'], ['/admin/payouts', 'Payouts'], ['/admin/audit', 'Activity log']] as const;
+  const tabs = [['/admin', 'Overview'], ['/admin/shops', 'Shops'], ['/admin/revenue', 'Revenue'], ['/admin/payouts', 'Payouts'], ['/admin/audit', 'Activity log']] as const;
   return (
     <div className="min-h-dvh bg-slate-50">
       <header className="sticky top-0 z-10 bg-slate-900 text-white">

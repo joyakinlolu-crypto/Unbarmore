@@ -1,0 +1,78 @@
+import Link from 'next/link';
+import { loadRevenue } from '@/lib/adminData';
+import { ngn } from '@/lib/format';
+
+export const metadata = { title: 'Revenue' };
+
+const PLAN: Record<string, string> = { lite: 'Lite', starter_5k: 'Starter', growth_15k: 'Growth', trial: 'Trial', free_limited: 'Free', boost: 'Boost' };
+const plan = (t: string | null) => (t ? PLAN[t] ?? t : 'a plan');
+const ago = (h: number) => (h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`);
+const rate = (r: number | null) => (r === null ? 'not enough yet' : `${r}% paid`);
+
+const Card = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
+  <div className="rounded-2xl bg-white p-4 shadow-sm"><p className="text-xs uppercase tracking-wide text-slate-400">{label}</p><p className="mt-1 text-2xl font-bold">{value}</p>{sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}</div>
+);
+function Box({ title, note, empty, rows }: { title: string; note?: string; empty: string; rows: { id: string; name: string; note: string }[] }) {
+  return (
+    <section className="rounded-2xl bg-white p-4 shadow-sm">
+      <h3 className="font-semibold">{title}</h3>
+      {note && <p className="mt-1 text-xs text-slate-500">{note}</p>}
+      {rows.length === 0 ? <p className="mt-2 text-sm text-slate-400">{empty}</p> : (
+        <ul className="mt-2 divide-y divide-slate-100 text-sm">{rows.map((r) => <li key={r.id} className="flex justify-between gap-3 py-2"><Link href={`/admin/shops/${r.id}`} className="font-medium text-royal">{r.name}</Link><span className="text-right text-slate-500">{r.note}</span></li>)}</ul>
+      )}
+    </section>
+  );
+}
+
+export default async function Revenue() {
+  const r = await loadRevenue();
+  const w = r.ways;
+  return (
+    <div className="space-y-5">
+      {!r.trackingOn && (
+        <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900" role="note">Payment links are not being recorded yet, so the sections about who opened a link and who paid it stay empty. Run migration 053 in Supabase to switch this on.</p>
+      )}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Card label="Monthly income (MRR)" value={ngn(r.mrr)} sub={`${r.paying} paying · ${Object.entries(r.byPlan).map(([t, n]) => `${PLAN[t] ?? t} ${n}`).join(' · ') || 'no plans yet'}`} />
+        <Card label="Plan payments, 30 days" value={ngn(r.income30.ngn)} sub={`${r.income30.payments} payment${r.income30.payments === 1 ? '' : 's'} from ${r.income30.shops} shop${r.income30.shops === 1 ? '' : 's'}`} />
+        <Card label="Lost each month" value={ngn(r.lapsed.monthlyLost)} sub={`${r.lapsed.rows.length} shop${r.lapsed.rows.length === 1 ? '' : 's'} paid before and stopped`} />
+        <Card label="Ready to pay" value={String(r.ready.length)} sub="in the daily habit, not paying" />
+      </div>
+
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <h3 className="font-semibold">Where new shops get to <span className="text-sm font-normal text-slate-400">(signed up in the last 30 days)</span></h3>
+        <ul className="mt-3 space-y-2 text-sm">
+          {r.steps.map((s) => (
+            <li key={s.label}>
+              <div className="flex justify-between"><span>{s.label}</span><span className="font-semibold">{s.n} <span className="font-normal text-slate-400">({s.pctOfSignups}% of signups)</span></span></div>
+              <div className="mt-1 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-accent" style={{ width: `${s.pctOfSignups}%` }} /></div>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs text-slate-500">Each line is a share of the same signups. A shop can pay without being in the habit.</p>
+      </section>
+
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <h3 className="font-semibold">When a shop opens a payment link, does it pay? <span className="text-sm font-normal text-slate-400">(last 30 days)</span></h3>
+        <div className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-5">
+          {([['All links', w.all], ['💳 Card', w.card], ['🏦 Transfer / bank', w.transfer], ['From WhatsApp', w.whatsapp], ['From the website', w.web]] as const).map(([l, x]) => (
+            <div key={l} className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">{l}</p><p className="text-lg font-bold">{x.opened}</p><p className="text-xs text-slate-500">opened · {x.paid} paid · {rate(x.ratePct)}</p></div>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-slate-500">Links opened in the last hour are not counted against the rate yet.</p>
+      </section>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Box title="🟢 Ready to pay" note="Using it most days and not paying. Message them yourself or wait for the invitation."
+          empty="Nobody yet. They appear when a shop on the free plan or the trial is in the daily habit."
+          rows={r.ready.map((s) => ({ id: s.id, name: s.name, note: `${PLAN[s.tier] ?? s.tier}${s.trialDaysLeft !== null ? ` · trial ${s.trialDaysLeft}d left` : ''} · ${s.activeDays7}/7 days · ${ngn(s.revenue30)} sales${s.lastLinkHoursAgo !== null ? ` · link ${ago(s.lastLinkHoursAgo)}` : ''}` }))} />
+        <Box title="🟠 Opened a payment link and did not pay" note="Last 14 days. A short message asking if they need help paying often closes these."
+          empty={r.trackingOn ? 'None. Everyone who opened a link paid, or it is too soon to tell.' : 'Switches on once migration 053 is run.'}
+          rows={r.dropped.map((d) => ({ id: d.id, name: d.name, note: `${plan(d.tier)} ${d.cycle} · ${ngn(d.amount)} · ${d.method === 'card' ? 'card' : 'transfer'} · from ${d.source} · ${ago(d.hoursAgo)}` }))} />
+        <Box title="🔴 Paid before, not paying now" note="What we lost. The amount is what each was worth a month."
+          empty="Nobody has lapsed."
+          rows={r.lapsed.rows.map((l) => ({ id: l.id, name: l.name, note: `${plan(l.lastTier)} · ${ngn(l.monthly)}/month · ended ${l.daysAgo}d ago${l.activeDays7 > 0 ? ` · still active ${l.activeDays7}/7 days` : ''}` }))} />
+      </div>
+    </div>
+  );
+}

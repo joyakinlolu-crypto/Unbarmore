@@ -178,7 +178,7 @@ describe('Lite ON', () => {
 
 describe('how to pay: card (renews itself) or transfer / bank', () => {
   const bodies: Record<string, any>[] = [];
-  beforeEach(() => { bodies.length = 0; vi.stubGlobal('fetch', vi.fn(async (_u: string, init: { body: string }) => { bodies.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ status: true, message: 'ok', data: { authorization_url: 'https://checkout.paystack.com/abc' } }) }; })); });
+  beforeEach(() => { bodies.length = 0; vi.stubGlobal('fetch', vi.fn(async (_u: string, init: { body: string }) => { bodies.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ status: true, message: 'ok', data: { authorization_url: 'https://checkout.paystack.com/abc', reference: `ref_${bodies.length}` } }) }; })); });
   afterEach(() => { vi.unstubAllGlobals(); });
   it('picking a plan asks how to pay, with two buttons, and starts NO payment yet', async () => {
     process.env.LITE_ENABLED = 'true'; free(); const r = await press(OWNER, 'PAY:growth_15k:monthly');
@@ -202,5 +202,15 @@ describe('how to pay: card (renews itself) or transfer / bank', () => {
   it('a made-up method is ignored, and an old Lite button still cannot start Lite while it is off', async () => {
     process.env.LITE_ENABLED = 'true'; free(); await press(OWNER, 'PAY:growth_15k:monthly:crypto'); expect(bodies).toHaveLength(0);
     delete process.env.LITE_ENABLED; const r = await press(OWNER, 'PAY:lite:monthly:transfer'); expect(r).not.toMatch(/Tap to pay/); expect(bodies).toHaveLength(0);
+  });
+  it('every payment link given is remembered for the admin (plan, period, way, amount, Paystack reference); asking the question alone remembers nothing', async () => {
+    process.env.LITE_ENABLED = 'true'; free(); h.state.log.length = 0;
+    await press(OWNER, 'PAY:growth_15k:monthly');   // only the question
+    expect(h.state.log.filter((e) => e.k === 'write' && e.name === 'checkout_attempts')).toHaveLength(0);
+    await press(OWNER, 'PAY:growth_15k:monthly:card'); await press(OWNER, 'PAY:lite:annual:transfer');
+    const rows = h.state.log.filter((e) => e.k === 'write' && e.name === 'checkout_attempts').map((e) => e.args as Record<string, unknown>);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ business_id: 'b1', tier: 'growth_15k', cycle: 'monthly', method: 'card', source: 'whatsapp', amount_ngn: 25_000, paystack_reference: 'ref_1' });
+    expect(rows[1]).toMatchObject({ tier: 'lite', cycle: 'annual', method: 'transfer', source: 'whatsapp', amount_ngn: 50_000, paystack_reference: 'ref_2' });
   });
 });

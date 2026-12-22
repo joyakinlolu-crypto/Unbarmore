@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => { process.env.JWT_SECRET = 'x'.repeat(40); process.env.SUPABASE_URL = 'http://x.co'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'; process.env.WHATSAPP_DISPLAY_NUMBER = '2348000000000'; });
 vi.mock('server-only', () => ({}));
-const st = vi.hoisted(() => ({ session: null as null | Record<string, unknown>, biz: null as null | Record<string, unknown> }));
+const st = vi.hoisted(() => ({ session: null as null | Record<string, unknown>, biz: null as null | Record<string, unknown>, inserts: [] as { table: string; row: Record<string, unknown> }[], insertMode: 'ok' as 'ok' | 'error' | 'throw' }));
 vi.mock('@/lib/auth', () => ({ getSession: async () => st.session, requireSession: async () => st.session, READ_ONLY_MESSAGE: 'ro' }));
-vi.mock('@/lib/supabase', () => ({ db: { from: () => { const c: any = { select: () => c, eq: () => c, maybeSingle: async () => ({ data: st.biz }) }; return c; } } }));
+vi.mock('@/lib/supabase', () => ({ db: { from: (table: string) => { const c: any = { select: () => c, eq: () => c, maybeSingle: async () => ({ data: st.biz }), insert: async (row: Record<string, unknown>) => { if (st.insertMode === 'throw') throw new Error('db down'); st.inserts.push({ table, row }); return { error: st.insertMode === 'error' ? { message: 'no table' } : null }; } }; return c; } } }));
 vi.mock('@/lib/whatsapp', () => ({ botNumber: () => '2348000000000' }));
 
 import { NextRequest } from 'next/server';
@@ -21,11 +21,28 @@ const session = (o: Record<string, unknown> = {}) => ({ sub: 'u1', business_id: 
 const req = (body: unknown, headers: Record<string, string> = {}) => new NextRequest('https://unbarmore.vercel.app/api/billing/checkout', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
 beforeEach(() => {
-  Object.assign(process.env, ENV); delete process.env.NEXT_PUBLIC_LITE_ENABLED; delete process.env.APP_URL; calls.length = 0; resetBrake();
+  st.inserts.length = 0; st.insertMode = 'ok'; Object.assign(process.env, ENV); delete process.env.NEXT_PUBLIC_LITE_ENABLED; delete process.env.APP_URL; calls.length = 0; resetBrake();
   st.session = session(); st.biz = biz();
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: any) => { calls.push({ url, body: JSON.parse(init.body), auth: init.headers.Authorization }); return { ok: true, status: 200, json: async () => ({ status: true, data: { authorization_url: 'https://checkout.paystack.com/abc123' } }) } as Response; }));
 });
 afterEach(() => { process.env = { ...OLD }; vi.unstubAllGlobals(); });
+
+describe('the payment link is remembered for the admin', () => {
+  it('a link given from the website is saved with plan, period, way of paying, amount, source and Paystack reference; the answer to the browser is unchanged', async () => {
+    const r = await POST(req({ tier: 'growth_15k', interval: 'annual', method: 'transfer' }));
+    expect(await r.json()).toEqual({ url: 'https://checkout.paystack.com/abc123', amountNgn: 250_000 });
+    expect(st.inserts).toHaveLength(1); expect(st.inserts[0]).toMatchObject({ table: 'checkout_attempts', row: { business_id: 'b1', tier: 'growth_15k', cycle: 'annual', method: 'transfer', source: 'web', amount_ngn: 250_000 } });
+    expect(st.inserts[0]!.row).toHaveProperty('paystack_reference');
+  });
+  it('card is saved as card by default', async () => { await POST(req({ tier: 'starter_5k', interval: 'monthly' })); expect(st.inserts[0]!.row).toMatchObject({ method: 'card', tier: 'starter_5k', cycle: 'monthly', amount_ngn: 10_000 }); });
+  it('if saving fails (no table yet, or the database is down) the payment still starts, exactly as before', async () => {
+    for (const mode of ['error', 'throw'] as const) { st.insertMode = mode; const r = await POST(req({ tier: 'starter_5k', interval: 'monthly' })); expect(r.status, mode).toBe(200); expect(await r.json()).toEqual({ url: 'https://checkout.paystack.com/abc123', amountNgn: 10_000 }); }
+  });
+  it('nothing is saved when no payment was started (refused, wrong method, or not logged in)', async () => {
+    await POST(req({ tier: 'starter_5k', interval: 'monthly', method: 'crypto' })); st.session = null; await POST(req({ tier: 'starter_5k', interval: 'monthly' }));
+    expect(st.inserts).toHaveLength(0);
+  });
+});
 
 describe('paying by card or by bank transfer', () => {
   it('card is the default (a plan that renews itself); transfer is a one-off payment at the same price with NO plan code, so every bank, OPay, Moniepoint and USSD are offered', async () => {

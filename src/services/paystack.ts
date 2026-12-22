@@ -82,7 +82,7 @@ export function canChoosePayMethod(b: Business, tier: PaidTier, interval: Interv
   return isReal(planCode) && walletApplied <= 0;
 }
 
-export async function createCheckoutLink(b: Business, tier: PaidTier, interval: Interval, method: PayMethod = 'card'): Promise<{ url: string; amountNgn: number; walletApplied: number }> {
+export async function createCheckoutLink(b: Business, tier: PaidTier, interval: Interval, method: PayMethod = 'card'): Promise<{ url: string; amountNgn: number; walletApplied: number; reference: string | null }> {
   if (tier === 'lite' && !liteEnabled()) throw new PaymentsNotLiveError();      // Lite is not offered yet: no new Lite subscription can start (a payment already made is still honoured by the webhook)
   // A founding shop pays its locked Growth price. With its own Paystack plan it auto-renews; without one it pays by single charge.
   const founding = tier === 'growth_15k' && interval === 'monthly' ? foundingPrice(b) : null;
@@ -95,7 +95,7 @@ export async function createCheckoutLink(b: Business, tier: PaidTier, interval: 
   const amountNgn = price - Math.max(0, walletApplied);
   const metadata = { business_id: b.id, tier, interval, wallet_applied: Math.max(0, walletApplied), ...(method === 'transfer' ? { pay_method: 'transfer' } : {}) };
 
-  const data = await paystack<{ authorization_url: string }>('/transaction/initialize', {
+  const data = await paystack<{ authorization_url: string; reference?: string }>('/transaction/initialize', {
     email: syntheticEmail(b),
     amount: amountNgn * 100, // kobo
     currency: 'NGN',
@@ -104,7 +104,7 @@ export async function createCheckoutLink(b: Business, tier: PaidTier, interval: 
     callback_url: `https://wa.me/${env.WHATSAPP_DISPLAY_NUMBER}?text=${encodeURIComponent('I have paid')}`,
     metadata: { ...metadata, custom_fields: [{ display_name: 'Business', variable_name: 'business', value: b.name }] },
   });
-  return { url: data.authorization_url, amountNgn, walletApplied: Math.max(0, walletApplied) };
+  return { url: data.authorization_url, amountNgn, walletApplied: Math.max(0, walletApplied), reference: data.reference ?? null };
 }
 
 /** One-off charge for pay-as-you-go video credits (no subscription plan involved). */

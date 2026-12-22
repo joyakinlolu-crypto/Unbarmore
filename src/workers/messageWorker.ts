@@ -19,7 +19,7 @@ import { foundingPrice } from '../lib/pricing.js';
 import { FREE_VOICE_PER_DAY, ADVICE_PER_DAY, BOOST_PACKS, PLANS, PRICES_NGN, rewardForTier, TRIAL_DAYS, VIDEO_CREDIT_PACKS } from '../config/plans.js';
 import {
   addStaff, getBusiness, claimMessage, findProductBySku, getBatchRows, getSession, latestUndoableBatch, recentProductNames,
-  resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, flagScopeForReview, refundUnlessLedgered, createBusiness, debtors,
+  recordCheckoutAttempt, resolveActor, setSession, undoBatch, updateBusiness, uploadFile, downloadFile, consumeQuota, refundQuota, flagScopeForReview, refundUnlessLedgered, createBusiness, debtors,
   type Actor, type Session,
 } from '../db/supabase.js';
 import { imageBatchQueue, QUEUE, redisConnection } from '../lib/queues.js';
@@ -1150,6 +1150,7 @@ async function payReply(actor: Actor, tier: 'lite' | 'starter_5k' | 'growth_15k'
   }
   const link = await createCheckoutLink(b, tier, cycle, method ?? 'card').catch((e) => { if (e instanceof PaymentsNotLiveError) return null; throw e; });
   if (!link) return paymentsSoonReply(actor.phone);
+  await recordCheckoutAttempt({ business_id: b.id, tier, cycle, method: link.walletApplied > 0 ? 'transfer' : (method ?? 'card'), source: 'whatsapp', amount_ngn: link.amountNgn, reference: link.reference });   // for the admin's Revenue page; never blocks the payment
   const how = method === 'transfer' ? 'bank, transfer or USSD' : 'card, transfer or USSD';
   return reply(actor.phone).text(
     `Tap to pay *${ngn(link.amountNgn)}*${link.walletApplied ? ` (${ngn(link.walletApplied)} wallet applied)` : ''} — ${link.walletApplied ? 'card, transfer or USSD' : how}:`,

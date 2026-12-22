@@ -717,3 +717,14 @@ export async function downloadFile(bucket: string, path: string): Promise<Buffer
   if (error || !data) throw new Error(`[storage:download] ${error?.message}`);
   return Buffer.from(await data.arrayBuffer());
 }
+
+/**
+ * Remember that a shop was given a plan payment link (migration 053), so the admin can see who tried to pay and did not. Best effort: it never throws and never
+ * delays or blocks a payment (if the table is not there yet, the line is simply not saved).
+ */
+export async function recordCheckoutAttempt(a: { business_id: string; tier: string; cycle: 'monthly' | 'annual'; method: 'card' | 'transfer'; source: 'whatsapp' | 'web'; amount_ngn: number; reference: string | null }): Promise<void> {
+  try {
+    const { error } = await db.from('checkout_attempts').insert({ business_id: a.business_id, tier: a.tier, cycle: a.cycle, method: a.method, source: a.source, amount_ngn: a.amount_ngn, paystack_reference: a.reference });
+    if (error) console.error('[checkout_attempts] not saved:', error.message);
+  } catch (e) { console.error('[checkout_attempts] not saved:', (e as Error).message); }
+}

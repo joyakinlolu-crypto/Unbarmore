@@ -28,6 +28,13 @@ export async function POST(req: NextRequest) {
   const { data } = await db.from('businesses').select('*').eq('id', session.business_id).maybeSingle();
   if (!data) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const result = await startCheckout(data as never, tier, interval as Interval, (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, ''), method as PayMethod);
+  // Remember that this shop was given a payment link, for the admin's Revenue page. Never blocks or delays the payment, and never changes what is sent back.
+  if (result.ok) {
+    try {
+      const { error } = await db.from('checkout_attempts').insert({ business_id: session.business_id, tier, cycle: interval, method, source: 'web', amount_ngn: result.amountNgn, paystack_reference: result.reference });
+      if (error) console.error('[checkout_attempts] not saved:', error.message);
+    } catch (e) { console.error('[checkout_attempts] not saved:', (e as Error).message); }
+  }
   return result.ok
     ? NextResponse.json({ url: result.url, amountNgn: result.amountNgn }, { headers: { 'cache-control': 'no-store' } })
     : NextResponse.json({ error: result.code, message: result.message }, { status: result.code === 'failed' ? 502 : 409 });
