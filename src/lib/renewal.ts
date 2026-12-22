@@ -9,11 +9,12 @@ import { isPaidTierId, PLAN_NAME } from '../config/plans.js';
 import { PLANS, PRICES_NGN } from '../config/plans.js';
 import { ngn } from './money.js';
 
-export type Stage = 'trial_3' | 'trial_1' | 'renew_3' | 'grace';
+export type Stage = 'trial_3' | 'trial_1' | 'renew_3' | 'renew_1' | 'grace';
 const DAY = 86_400_000;
 export const GRACE_DAYS = 3;   // matches downgrade_expired(): a paid plan is downgraded 3 days after expiry
 
-export interface Subject { tier: string; trial_ends_at: string | null; subscription_expires_at: string | null; hasPaid: boolean }
+/** `byCard`: true when a saved card renews the plan by itself. Only a shop known NOT to pay by card (false) gets the last-day reminder: a card shop is charged automatically, and told at once if that fails. */
+export interface Subject { tier: string; trial_ends_at: string | null; subscription_expires_at: string | null; hasPaid: boolean; byCard?: boolean }
 
 /** Whole days left, rounding up: 2.1 days left = 3. Negative once expired. */
 export const daysLeft = (endIso: string, now: number): number => Math.ceil((Date.parse(endIso) - now) / DAY) + 0;
@@ -22,7 +23,8 @@ export const daysLeft = (endIso: string, now: number): number => Math.ceil((Date
  * Which reminder is due now, if any. Each stage is wide enough to catch a shop that was quiet on the exact day, and the sender claims it once,
  * so a stage is never sent twice for the same expiry date.
  * - trial (and a granted plan nobody paid for): 3 days or less → trial_3; 1 day or less → trial_1.
- * - paid: 3 days or less before the end → renew_3; past the end and still on the paid tier (the grace days) → grace.
+ * - paid: 3 days or less before the end → renew_3; a shop that pays by transfer (nothing renews it by itself) gets a second, last-day reminder → renew_1;
+ *   past the end and still on the paid tier (the grace days) → grace.
  */
 export function stageFor(s: Subject, now: number): { stage: Stage; end: string; days: number } | null {
   const paid = isPaidTierId(s.tier);
@@ -38,7 +40,7 @@ export function stageFor(s: Subject, now: number): { stage: Stage; end: string; 
   if (paid && s.hasPaid && s.subscription_expires_at) {
     const end = s.subscription_expires_at, d = daysLeft(end, now);
     if (d > 3) return null;
-    if (d > 0) return { stage: 'renew_3', end, days: d };
+    if (d > 0) return { stage: d <= 1 && s.byCard === false ? 'renew_1' : 'renew_3', end, days: d };
     if (d > -GRACE_DAYS) return { stage: 'grace', end, days: d };
   }
   return null;
@@ -88,6 +90,11 @@ export function composeRenewal(stage: Stage, f: RenewalFacts): string[] {
     `🔄 *Your ${planName(f.tier)} plan ends ${day}* (${left}).`,
     'Tap below to renew in one step, so nothing stops.',
     `💡 *Yearly* gives 2 months free: ${planName(f.tier)} ${ngn(annualOf(f.tier))}.`,
+  ];
+  if (stage === 'renew_1') return [
+    `⏰ *Your ${planName(f.tier)} plan ends ${day}.* That is within the next 24 hours.`,
+    'Renew now so nothing stops: tap *Renew* and pay by transfer, bank or USSD. Your plan switches on the moment payment lands.',
+    ...(f.entries > 0 ? [`You have ${f.entries} ${f.entries === 1 ? 'entry' : 'entries'} recorded${f.owed > 0 ? ` and ${ngn(f.owed)} still owed to you` : ''}. They stay safe either way, but reminders and the paid features pause if the plan lapses.`] : []),
   ];
   return [   // grace
     `⚠️ *${f.name}, your ${planName(f.tier)} plan has run out and your renewal did not go through.*`,

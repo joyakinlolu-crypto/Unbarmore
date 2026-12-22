@@ -2,6 +2,7 @@ import { trialEndButtons } from '../lib/planOffer.js';
 import { isPaidTierId, PAID_TIERS } from '../config/plans.js';
 import { claimOutbound, db, debtors, isInServiceWindow, ledgerSummary, releaseOutbound, type Business } from '../db/supabase.js';
 import { composeRenewal, stageFor, type RenewalFacts, type Stage } from '../lib/renewal.js';
+import { PRICES_NGN } from '../config/plans.js';
 import { isTestNumber } from '../lib/weekly.js';
 import { remindersOff } from './reminders.js';
 import { pendingSummary } from './pendingReminder.js';
@@ -12,7 +13,7 @@ import { reply } from '../services/whatsapp.js';
  * rule as the 9 PM note) and at most once per stage per expiry date. It reads shops and sends a message; it does not touch the plan, the trial or any payment.
  */
 const DAY = 86_400_000;
-const BTN: Record<Stage, string> = { trial_3: '⭐ Pick a plan', trial_1: '⭐ Pick a plan', renew_3: '🔄 Renew / go yearly', grace: '🔄 Renew now' };
+const BTN: Record<Stage, string> = { trial_3: '⭐ Pick a plan', trial_1: '⭐ Pick a plan', renew_3: '🔄 Renew / go yearly', renew_1: '📋 See plans', grace: '🔄 Renew now' };
 
 async function hasPaid(businessId: string): Promise<boolean> {
   const { data } = await db.from('billing_events').select('id').eq('business_id', businessId).eq('event_type', 'charge.success').eq('status', 'success').not('processed_at', 'is', null).limit(1);
@@ -43,7 +44,7 @@ export async function runRenewalReminders(now = Date.now(), adminPhone?: string 
   for (const b of shops) {
     try {
       const paidTier = isPaidTierId(b.subscription_tier);
-      const due = stageFor({ tier: b.subscription_tier, trial_ends_at: b.trial_ends_at, subscription_expires_at: b.subscription_expires_at, hasPaid: paidTier ? await hasPaid(b.id) : false }, now);
+      const due = stageFor({ tier: b.subscription_tier, trial_ends_at: b.trial_ends_at, subscription_expires_at: b.subscription_expires_at, hasPaid: paidTier ? await hasPaid(b.id) : false, byCard: !!b.paystack_subscription_code }, now);
       if (!due) continue;
       if (await remindersOff(b.id)) continue;                                   // the owner said stop
       if (!(await isInServiceWindow(b.owner_phone))) { out.skippedWindow++; continue; }   // outside the free window: no paid message; tomorrow may still catch them
@@ -54,7 +55,9 @@ export async function runRenewalReminders(now = Date.now(), adminPhone?: string 
         const r = reply(b.owner_phone).text(...lines);
         // Three plans on sale and the trial is ending: one tap to pay for the recommended plan or the cheapest one, no menu to wade through.
         const pay = due.stage === 'trial_3' || due.stage === 'trial_1' ? trialEndButtons() : null;
-        if (pay) for (const x of pay) r.button(x.id, x.title); else r.button('PLANS', BTN[due.stage]);
+        if (pay) for (const x of pay) r.button(x.id, x.title);
+        else if ((due.stage === 'renew_1' || (due.stage === 'renew_3' && !b.paystack_subscription_code)) && isPaidTierId(b.subscription_tier) && b.billing_cycle in PRICES_NGN[b.subscription_tier]) r.button(`PAY:${b.subscription_tier}:${b.billing_cycle}:transfer`, '🔄 Renew now').button('PLANS', BTN[due.stage]);   // one tap to the same plan, paid by transfer
+        else r.button('PLANS', BTN[due.stage]);
         await r.send(); out.sent++;
       }
       catch (e) { await releaseOutbound(b.id, `renewal_${due.stage}`, key); throw e; }   // not sent: let tomorrow try again
