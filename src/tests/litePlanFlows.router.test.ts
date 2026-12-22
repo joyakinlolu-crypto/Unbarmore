@@ -158,11 +158,16 @@ describe('Lite OFF (the way every shop sees it today)', () => {
 });
 
 describe('Lite ON', () => {
-  it('plans menu shows three plans, Starter recommended, Lite rows last', async () => {
+  it('plans menu shows three plans cheapest first (Lite, Starter, Growth), Starter recommended', async () => {
     process.env.LITE_ENABLED = 'true'; free(); const r = await say(OWNER, 'PLANS');
     expect(r).toMatch(/Starter\*\s*\(Recommended\)/); expect(r).toMatch(/Lite\*: ₦5,000\/mo/);
-    const b = buttons(r); expect(b.slice(0, 6)).toEqual(['PAY:starter_5k:monthly', 'PAY:starter_5k:annual', 'PAY:growth_15k:monthly', 'PAY:growth_15k:annual', 'PAY:lite:monthly', 'PAY:lite:annual']);
+    const b = buttons(r); expect(b.slice(0, 6)).toEqual(['PAY:lite:monthly', 'PAY:lite:annual', 'PAY:starter_5k:monthly', 'PAY:starter_5k:annual', 'PAY:growth_15k:monthly', 'PAY:growth_15k:annual']);
+    const t = String(r); expect(t.indexOf('*Lite*')).toBeLessThan(t.indexOf('*Starter*')); expect(t.indexOf('*Starter*')).toBeLessThan(t.indexOf('*Growth*'));   // the written plans are in the same order as the list
     expect(b.length).toBeLessThanOrEqual(10);   // WhatsApp lists hold at most 10 rows
+  });
+  it('a shop that told us it has staff sees Growth first (it reports every staff sale), then Lite, then Starter', async () => {
+    process.env.LITE_ENABLED = 'true'; as('owner', { subscription_tier: 'free_limited', has_staff: 'yes' }); session('IDLE', {}, OWNER);
+    const r = await say(OWNER, 'PLANS'); expect(buttons(r).slice(0, 6)).toEqual(['PAY:growth_15k:monthly', 'PAY:growth_15k:annual', 'PAY:lite:monthly', 'PAY:lite:annual', 'PAY:starter_5k:monthly', 'PAY:starter_5k:annual']);
   });
   it('the website link for Lite goes to paying for Lite', async () => {
     process.env.LITE_ENABLED = 'true'; free(); const r = await say(OWNER, 'Hi #shop-lite');

@@ -23,9 +23,9 @@ export const liteKeepGoingLine = (): string =>
 /** The "Recommended" tag goes on Starter only when there are three plans to choose from. */
 export const starterTag = (): string => (liteOn() ? ' (Recommended)' : '');
 
-/** The one-tap buttons on the "trial ends soon" messages: the recommended plan, the cheapest plan, and the full list. Null while Lite is off (the old single button stays). */
+/** The one-tap buttons on the "trial ends soon" messages: the cheapest plan first, then the recommended one, then the full list. Null while Lite is off (the old single button stays). */
 export const trialEndButtons = (): { id: string; title: string }[] | null => liteOn() ? [
-  { id: 'PAY:starter_5k:monthly', title: `Starter ${ngn(PRICES_NGN.starter_5k.monthly)}`.slice(0, 20) },
   { id: 'PAY:lite:monthly', title: `Lite ${ngn(PRICES_NGN.lite.monthly)}`.slice(0, 20) },
+  { id: 'PAY:starter_5k:monthly', title: `Starter ${ngn(PRICES_NGN.starter_5k.monthly)}`.slice(0, 20) },
   { id: 'PLANS', title: 'See all plans' },
 ] : null;

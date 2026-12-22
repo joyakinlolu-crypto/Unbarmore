@@ -38,10 +38,10 @@ describe('Lite ON: three plans, honestly described', () => {
     expect(t).toMatch(/8 flyers/);
     expect(t).not.toMatch(/staff|Sheets/i);
   });
-  it('trial-end buttons: one tap for Starter, one for Lite, then the list; none while off', () => {
+  it('trial-end buttons: one tap for Lite (cheapest first), one for Starter, then the list; none while off', () => {
     expect(trialEndButtons()).toBeNull();
     process.env.LITE_ENABLED = 'true';
-    expect(trialEndButtons()!.map((b) => b.id)).toEqual(['PAY:starter_5k:monthly', 'PAY:lite:monthly', 'PLANS']);
+    expect(trialEndButtons()!.map((b) => b.id)).toEqual(['PAY:lite:monthly', 'PAY:starter_5k:monthly', 'PLANS']);
     expect(trialEndButtons()!.every((b) => b.title.length <= 20)).toBe(true);
   });
 });
