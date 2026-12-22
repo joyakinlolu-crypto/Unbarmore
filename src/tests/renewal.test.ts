@@ -7,7 +7,7 @@ vi.hoisted(() => {
   });
 });
 
-const S = vi.hoisted(() => ({ trials: [] as any[], paid: [] as any[], paidHistory: new Set<string>(), inWindow: new Set<string>(), claims: new Set<string>(), sent: [] as { to: string; text: string; btn: string }[], stopped: new Set<string>(), sendFails: false }));
+const S = vi.hoisted(() => ({ trials: [] as any[], paid: [] as any[], paidHistory: new Set<string>(), inWindow: new Set<string>(), claims: new Set<string>(), sent: [] as { to: string; text: string; btn: string; ids: string[] }[], stopped: new Set<string>(), sendFails: false }));
 
 vi.mock('../db/supabase.js', async (orig) => {
   const real = await orig<typeof import('../db/supabase.js')>();
@@ -36,7 +36,7 @@ vi.mock('../flows/reminders.js', () => ({ remindersOff: async (id: string) => S.
 vi.mock('../flows/pendingReminder.js', () => ({ pendingSummary: async () => ({ entries: 0 }) }));
 vi.mock('../services/whatsapp.js', async (orig) => {
   const real = await orig<typeof import('../services/whatsapp.js')>();
-  return { ...real, reply: (to: string) => { const lines: string[] = []; let btn = ''; const r: any = { text: (...l: string[]) => { lines.push(...l); return r; }, button: (_id: string, t: string) => { btn = t; return r; }, send: async () => { if (S.sendFails) throw new Error('send failed'); S.sent.push({ to, text: lines.join('\n'), btn }); } }; return r; } };
+  return { ...real, reply: (to: string) => { const lines: string[] = []; let btn = ''; const ids: string[] = []; const r: any = { text: (...l: string[]) => { lines.push(...l); return r; }, button: (id: string, t: string) => { btn = t; ids.push(id); return r; }, send: async () => { if (S.sendFails) throw new Error('send failed'); S.sent.push({ to, text: lines.join('\n'), btn, ids }); } }; return r; } };
 });
 
 import { composeRenewal, daysLeft, stageFor } from '../lib/renewal.js';
@@ -88,6 +88,22 @@ describe('messages', () => {
   });
 });
 
+describe('the last-day reminder for a shop that pays by transfer (nothing renews it by itself)', () => {
+  const p = (days: number, byCard?: boolean) => ({ tier: 'starter_5k', trial_ends_at: null, subscription_expires_at: inDays(days), hasPaid: true, ...(byCard === undefined ? {} : { byCard }) });
+  it('transfer shop: renew_3 from 3 days out, renew_1 once 24 hours or less are left, then grace; a card shop never gets renew_1', () => {
+    expect(stageFor(p(5, false), NOW)).toBeNull(); expect(stageFor(p(3, false), NOW)?.stage).toBe('renew_3'); expect(stageFor(p(2.2, false), NOW)?.stage).toBe('renew_3');
+    expect(stageFor(p(1, false), NOW)?.stage).toBe('renew_1'); expect(stageFor(p(0.3, false), NOW)?.stage).toBe('renew_1'); expect(stageFor(p(-0.5, false), NOW)?.stage).toBe('grace');
+    for (const d of [3, 1, 0.3]) expect(stageFor(p(d, true), NOW)?.stage, `card ${d}`).toBe('renew_3');
+    expect(stageFor(p(0.3), NOW)?.stage).toBe('renew_3');   // not known to be a transfer shop: the old behaviour
+  });
+  it('the message says it ends within 24 hours, how to renew, and does not scare: records stay safe', () => {
+    const f = { name: 'Ada', tier: 'starter_5k', end: inDays(0.4), days: 1, byCard: false, entries: 12, sales: 0, owed: 20000, owedCount: 2, waiting: 0 };
+    const t = composeRenewal('renew_1', f).join('\n');
+    expect(t).toMatch(/Starter plan ends .* within the next 24 hours/); expect(t).toMatch(/Renew.*transfer, bank or USSD/); expect(t).toMatch(/12 entries.*₦20,000 still owed.*stay safe/s);
+    expect(composeRenewal('renew_1', { ...f, entries: 0 }).join('\n')).not.toMatch(/entries/);
+  });
+});
+
 describe('runRenewalReminders', () => {
   const shop = (o: any = {}) => ({ id: 'b1', owner_phone: '2348011110001', name: 'Ada Fabrics', created_at: inDays(-11), subscription_tier: 'trial', trial_ends_at: inDays(2.5), subscription_expires_at: inDays(2.5), paystack_subscription_code: null, ...o });
   beforeEach(() => { S.trials = []; S.paid = []; S.paidHistory.clear(); S.inWindow.clear(); S.claims.clear(); S.sent.length = 0; S.stopped.clear(); S.sendFails = false; });
@@ -128,6 +144,29 @@ describe('runRenewalReminders', () => {
     await runRenewalReminders(NOW);
     const to = (p: string) => S.sent.find((m) => m.to === p)!.text;
     expect(to('2348011110002')).toMatch(/renews .* automatically/s); expect(to('2348011110003')).toMatch(/free trial ends/);
+  });
+  it('a transfer shop gets TWO reminders in its last days (3 days out, then the last day), each once, with a one-tap Renew button for its own plan and period', async () => {
+    const mk = (days: number) => shop({ id: 'p1', owner_phone: '2348011110002', subscription_tier: 'lite', billing_cycle: 'monthly', subscription_expires_at: inDays(days), paystack_subscription_code: null });
+    S.paidHistory.add('p1'); S.inWindow.add('2348011110002');
+    S.paid = [mk(2.6)]; await runRenewalReminders(NOW); await runRenewalReminders(NOW + 3_600_000);
+    expect(S.sent).toHaveLength(1); expect(S.sent[0]!.text).toMatch(/plan ends/); expect(S.sent[0]!.ids).toEqual(['PAY:lite:monthly:transfer', 'PLANS']);
+    S.paid = [mk(0.7)]; const NOW2 = NOW + 1.9 * 86_400_000; S.paid = [shop({ id: 'p1', owner_phone: '2348011110002', subscription_tier: 'lite', billing_cycle: 'monthly', subscription_expires_at: inDays(2.6), paystack_subscription_code: null })];
+    await runRenewalReminders(NOW2); await runRenewalReminders(NOW2 + 3_600_000);
+    expect(S.sent).toHaveLength(2); expect(S.sent[1]!.text).toMatch(/within the next 24 hours/); expect(S.sent[1]!.ids).toEqual(['PAY:lite:monthly:transfer', 'PLANS']);
+  });
+  it('a yearly transfer shop is sent to renew yearly; a card shop gets no last-day reminder and no transfer button', async () => {
+    S.paidHistory.add('p1').add('p2'); S.inWindow.add('2348011110002').add('2348011110003');
+    S.paid = [shop({ id: 'p1', owner_phone: '2348011110002', subscription_tier: 'growth_15k', billing_cycle: 'annual', subscription_expires_at: inDays(0.5), paystack_subscription_code: null }),
+      shop({ id: 'p2', owner_phone: '2348011110003', subscription_tier: 'starter_5k', billing_cycle: 'monthly', subscription_expires_at: inDays(0.5), paystack_subscription_code: 'SUB_x' })];
+    await runRenewalReminders(NOW);
+    const to = (ph: string) => S.sent.find((m) => m.to === ph)!;
+    expect(to('2348011110002').ids).toEqual(['PAY:growth_15k:annual:transfer', 'PLANS']); expect(to('2348011110002').text).toMatch(/within the next 24 hours/);
+    expect(to('2348011110003').ids).toEqual(['PLANS']); expect(to('2348011110003').text).toMatch(/renews .* automatically/s);
+  });
+  it('a transfer shop outside the free window is not messaged, and is not marked as reminded, so it still gets it the day it writes in', async () => {
+    S.paidHistory.add('p1'); S.paid = [shop({ id: 'p1', owner_phone: '2348011110002', subscription_tier: 'lite', billing_cycle: 'monthly', subscription_expires_at: inDays(0.7), paystack_subscription_code: null })];
+    expect((await runRenewalReminders(NOW)).skippedWindow).toBe(1); expect(S.claims.size).toBe(0);
+    S.inWindow.add('2348011110002'); expect((await runRenewalReminders(NOW + 3_600_000)).sent).toBe(1);
   });
   it('a paid shop past its end gets the failed-renewal message once', async () => {
     S.paid = [shop({ id: 'p1', owner_phone: '2348011110002', subscription_tier: 'starter_5k', subscription_expires_at: inDays(-1) })]; S.paidHistory.add('p1'); S.inWindow.add('2348011110002');
