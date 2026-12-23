@@ -178,7 +178,7 @@ describe('the staff allowlist', () => {
 // ═════════════════ 2. typed commands ═════════════════
 const OWNER_ONLY_COMMANDS = [
   'STATEMENT', 'statement', 'CHASE', 'CHASE PIDGIN', 'chase yoruba', 'WHO DEY OWE ME', 'who dey owe me?', 'MY CLIENTS', 'MY CUSTOMERS', 'CLIENTS', 'WIN BACK', 'WINBACK', 'THANK', 'VIP',
-  'INVOICES', 'QUOTES', 'INV-014 PAID', 'INV-014 PAID CASH', 'INV-014 EXTEND 3', 'INV-014 CANCEL', 'REFER', 'WALLET', 'REFERRAL', 'WITHDRAW', 'CASH OUT', 'USE CREDIT', 'KEEP CASH',
+  'INVOICES', 'QUOTES', 'INV-014 PAID', 'INV-014 PAID CASH', 'INV-014 EXTEND 3', 'INV-014 CANCEL', 'REFER', 'WALLET', 'REFERRAL', 'SHARE', 'SHARE PIDGIN', 'WITHDRAW', 'CASH OUT', 'USE CREDIT', 'KEEP CASH',
   'THEME', 'RC 123456', 'ADD STAFF 08031234567 Ngozi', 'SHEET', 'RENAME BUSINESS Ada Fabrics', 'LOGO', 'MAKE LOGO', 'MY NUMBER 08031234567', 'BUY VIDEOS', 'REMINDERS OFF', 'STOP',
   'PLANS', 'UPGRADE', 'STARTER', 'BOOST', 'I HAVE PAID', 'CLOSE', 'COUNT 85000', 'SET ASIDE 40 20 40', 'Femi will pay Friday', 'START', 'DELETE MY DATA',
   'STAFF EXPENSES ON', 'STAFF EXPENSES OFF', 'STAFF EXPENSES', 'STAFF CUSTOMERS ON', 'STAFF CUSTOMERS OFF', 'STAFF CUSTOMERS', 'MY ACCOUNT GTBank 0123456789 Ada Fabrics',
@@ -250,7 +250,7 @@ describe('what staff CAN still do by typing', () => {
 // ═════════════════ 3. buttons ═════════════════
 const OWNER_ONLY_BUTTONS = [
   'BTN_EXPORT_PDF', 'BTN_CHASE_DEBT', 'WINBACK', 'QPAID:q1', 'QPM:q1:cash:100', 'QEXT:q1', 'QCAN:q1', 'MSA:p1:99999', 'PAY:starter_5k:monthly', 'PLANS', 'BOOST1', 'BOOST2', 'BUYV1', 'BUYV3',
-  'WITHDRAW', 'PAYOUT', 'THEME:luxury_boutique', 'ACTOK:tk1', 'ACTNO:tk1', 'ACTUNDO:tk1', 'DASHLINK', 'LOGO:ask', 'LOGOC:1', 'PAIN_OWE', 'PAIN_PROFIT', 'ONB_SKIP', 'ONB_NSKIP', 'ONB_ASKIP', 'ONB_KIND:services', 'ONB_SRC:radio', 'REFY:b2', 'SOMETHING_NEW:1',
+  'WITHDRAW', 'PAYOUT', 'THEME:luxury_boutique', 'ACTOK:tk1', 'ACTNO:tk1', 'ACTUNDO:tk1', 'DASHLINK', 'LOGO:ask', 'LOGOC:1', 'PAIN_OWE', 'PAIN_PROFIT', 'ONB_SKIP', 'ONB_NSKIP', 'ONB_ASKIP', 'ONB_KIND:services', 'ONB_SRC:radio', 'REFY:b2', 'SHARE:pidgin', 'SOMETHING_NEW:1',
 ];
 describe('buttons: every callback is checked like its command', () => {
   it.each(OWNER_ONLY_BUTTONS)('%s is refused to staff and touches nothing', async (id) => {
@@ -648,7 +648,7 @@ const ROUTE_EXAMPLES: Record<string, string> = {
   'getting-started': 'START', 'reminders-off': 'REMINDERS OFF', 'reminders-on': 'REMINDERS ON', 'invoice-action': 'INV-014 PAID', 'invoices': 'INVOICES',
   'invoice-address': 'MY ADDRESS 12 Bode Street', 'invoice-bank-details': 'MY ACCOUNT GTBank 0123456789 Ada Fabrics', 'boost': 'BOOST', 'calendar': 'CALENDAR',
   'flyer-help': 'FLYER', 'make-logo': 'MAKE LOGO', 'cash-count': 'COUNT 85000', 'profit-split': 'SET ASIDE 40 20 40', 'chase': 'CHASE', 'promise-date': 'Femi will pay Friday',
-  'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'statement-month': 'STATEMENT MONTH', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID', 'my-plan': 'MY PLAN', 'web-plan': 'Hi Unbarmore #web-starter', 'staff-info': 'STAFF', 'lost-customers': 'LOST CUSTOMERS', 'tab': 'ROOM 4 CANCEL', 'sections': 'SECTIONS', 'feedback': 'FEEDBACK', 'inquiries': 'INQUIRIES', 'inquiry-won': 'WON Chinedu', 'inquiry-drop': 'DROP Chinedu',
+  'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'statement-month': 'STATEMENT MONTH', 'share': 'SHARE', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID', 'my-plan': 'MY PLAN', 'web-plan': 'Hi Unbarmore #web-starter', 'staff-info': 'STAFF', 'lost-customers': 'LOST CUSTOMERS', 'tab': 'ROOM 4 CANCEL', 'sections': 'SECTIONS', 'feedback': 'FEEDBACK', 'inquiries': 'INQUIRIES', 'inquiry-won': 'WON Chinedu', 'inquiry-drop': 'DROP Chinedu',
   'withdraw': 'WITHDRAW', 'use-credit': 'USE CREDIT', 'keep-cash': 'KEEP CASH', 'refer-wallet': 'REFER', 'theme': 'THEME', 'rc-number': 'RC 123456',
   'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'add-buyer': 'BUYER Segun Obanla', 'change-date': 'DATE Monday', 'export': 'EXPORT', 'import-photo': 'IMPORT PHOTO', 'remove-entry': 'REMOVE ENTRY', 'fix-record': 'Fix this record: 1 × item on 2026-12-07', 'my-bills': 'MY BILLS', 'add-bill': 'ADD BILL Shop rent 600k yearly 1 March', 'edit-bill': 'EDIT BILL rent 700k', 'pause-bill': 'PAUSE BILL rent', 'resume-bill': 'RESUME BILL rent', 'stop-bill': 'STOP BILL rent', 'bill-paid': 'BILL PAID rent 50k', 'bill-done': 'BILL DONE rent', 'bill-skip': 'BILL SKIP rent', 'my-balance': 'MY BALANCE', 'follow-up': 'CLIENTS TO FOLLOW', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
 };

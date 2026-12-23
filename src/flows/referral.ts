@@ -1,5 +1,6 @@
 import { db, findBusinessByReferralCode, updateBusiness, type Business } from '../db/supabase.js';
 import { normalisePhone } from './records.js';
+import { isPaidTierId } from '../config/plans.js';
 
 /**
  * Referral by BUSINESS NAME, not a code. A new owner is asked "who told you about Unbarmore?" and answers "Joy" or
@@ -71,4 +72,34 @@ export async function linkReferrer(me: Pick<Business, 'id' | 'owner_phone' | 're
   if (!referrer || referrer.owner_phone === me.owner_phone) return null;
   await updateBusiness(me.id, { referred_by_business_id: referrer.id });
   return referrer;
+}
+
+export type ReferredStatus = 'paid' | 'using' | 'joined';
+/** Where a shop you brought has got to, in words that show no money and no sales: paid for a plan, recording things, or just joined. Pure. */
+export function referredStatus(r: { rewardPaid: boolean; paidNow: boolean; hasEntries: boolean }): ReferredStatus {
+  return r.rewardPaid || r.paidNow ? 'paid' : r.hasEntries ? 'using' : 'joined';
+}
+export const REFERRED_ICON: Record<ReferredStatus, string> = { paid: '✅', using: '🟢', joined: '⏳' };
+export const REFERRED_WORD: Record<ReferredStatus, string> = { paid: 'paid', using: 'using it', joined: 'joined' };
+
+export interface ReferredShop { name: string; status: ReferredStatus }
+/** The shops a business has brought, newest first, with only a name and a status. */
+export async function referredShops(businessId: string): Promise<ReferredShop[]> {
+  const { data } = await db.from('businesses').select('id, name, created_at, referral_reward_paid, subscription_tier, subscription_expires_at').eq('referred_by_business_id', businessId).order('created_at', { ascending: false }).limit(200);
+  const rows = (data ?? []) as { id: string; name: string; referral_reward_paid: boolean | null; subscription_tier: string; subscription_expires_at: string | null }[];
+  if (!rows.length) return [];
+  const { data: tx } = await db.from('transactions').select('business_id').in('business_id', rows.map((r) => r.id)).eq('status', 'confirmed').limit(5000);
+  const active = new Set(((tx ?? []) as { business_id: string }[]).map((t) => t.business_id));
+  return rows.map((r) => ({
+    name: r.name,
+    status: referredStatus({ rewardPaid: !!r.referral_reward_paid, paidNow: isPaidTierId(r.subscription_tier) && !!r.subscription_expires_at && new Date(r.subscription_expires_at).getTime() > Date.now(), hasEntries: active.has(r.id) }),
+  }));
+}
+
+/** "You have brought 3 shops: 1 paid." and up to 5 names with a status, for the REFER reply. Empty list: tells them how to start. */
+export function referredLines(list: ReferredShop[]): string[] {
+  if (!list.length) return ['👥 You have not brought a shop yet. Send *SHARE* for a message ready to post on your status.'];
+  const paid = list.filter((x) => x.status === 'paid').length;
+  const shown = list.slice(0, 5).map((x) => `${REFERRED_ICON[x.status]} ${x.name}: ${REFERRED_WORD[x.status]}`);
+  return [`👥 You have brought *${list.length} ${list.length === 1 ? 'shop' : 'shops'}*: *${paid}* paid.`, ...shown, ...(list.length > 5 ? [`…and ${list.length - 5} more`] : [])];
 }

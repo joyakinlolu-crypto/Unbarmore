@@ -3,18 +3,19 @@ import { TRIAL_DAYS } from '../config/plans.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 
 /** The things that make Unbarmore stick. Each is detected from real activity, so the list can never lie or go stale. */
-export interface Step { id: 'first_entry' | 'costs' | 'debts' | 'receipt' | 'app' | 'video'; done: boolean; title: string; how: string }
+export interface Step { id: 'first_entry' | 'costs' | 'debts' | 'receipt' | 'app' | 'video' | 'refer'; done: boolean; title: string; how: string }
 
 const head = { count: 'exact', head: true } as const;
 
 export async function onboardingSteps(b: Pick<Business, 'id' | 'videos_used_this_month'>): Promise<Step[]> {
-  const [tx, costed, debtor, repaid, receipts, push] = await Promise.all([
+  const [tx, costed, debtor, repaid, receipts, push, brought] = await Promise.all([
     db.from('transactions').select('id', head).eq('business_id', b.id).eq('status', 'confirmed'),
     db.from('products').select('id', head).eq('business_id', b.id).gt('cost_price_ngn', 0),
     db.from('customers').select('id', head).eq('business_id', b.id).gt('outstanding_debt_ngn', 0),
     db.from('transactions').select('id', head).eq('business_id', b.id).eq('tx_type', 'debt_repayment').eq('status', 'confirmed'),
     db.from('transactions').select('id', head).eq('business_id', b.id).not('receipt_pdf_url', 'is', null),
     db.from('push_subscriptions').select('id', head).eq('business_id', b.id), // table missing (migration 004 not run) → count null → not done
+    db.from('businesses').select('id', head).eq('referred_by_business_id', b.id),
   ]);
   const n = (r: { count: number | null }) => r.count ?? 0;
   return [
@@ -24,6 +25,7 @@ export async function onboardingSteps(b: Pick<Business, 'id' | 'videos_used_this
     { id: 'receipt', done: n(receipts) > 0, title: 'Make a customer receipt', how: 'After a sale, tap 🧾 Customer Receipt (or say RECEIPT)' },
     { id: 'app', done: n(push) > 0, title: 'Get your evening money alert', how: 'Type DASHBOARD, add it to your Home Screen, tap "Turn on my evening alert"' },
     { id: 'video', done: (b.videos_used_this_month ?? 0) > 0, title: 'Make a sales video', how: 'Send 2–3 photos of a product' },
+    { id: 'refer', done: n(brought) > 0, title: 'Tell one shop owner about Unbarmore', how: 'Type SHARE, then post the message on your status. You earn cash when they subscribe' },
   ];
 }
 

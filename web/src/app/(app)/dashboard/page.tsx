@@ -7,6 +7,9 @@ import { todayLabel } from '@/lib/format';
 import { ngn, waLink, waNumber, watDate, watDayStart, watMonthStart } from '@/lib/format';
 import { db } from '@/lib/supabase';
 import { onboardingSteps } from '@/lib/progress';
+import ReferCard from '@/components/ReferCard';
+import { loadReferralCard } from '@/lib/referredShops';
+import { referralLink, shareText } from '@/lib/shareText';
 import { MISSING_COSTS_SENTENCE, profitFromRow, profitCardTexts, profitLabel, profitPhrase, profitStatus } from '@/lib/profit';
 import { botNumber } from '@/lib/whatsapp';
 
@@ -48,6 +51,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const young = Date.now() - new Date(b.created_at).getTime() < 30 * 86_400_000;
   const steps = young ? await onboardingSteps(b.id, Number(b.videos_used_this_month ?? 0), bot) : [];
   const stepsDone = steps.filter((x) => x.done).length;
+  const refer = await loadReferralCard(b.id, Number(b.referral_wallet_ngn ?? 0)).catch(() => null);   // a problem here must never take the Overview down
   const catRows = ((cats.data ?? []) as { category: string; amount_ngn: string }[]).slice(0, 5);
   const catMax = Math.max(1, ...catRows.map((c) => Number(c.amount_ngn)));
   const points: Point[] = ((series.data ?? []) as { bucket: string; revenue_ngn: string; spend_ngn: string }[]).map((r) => ({
@@ -68,13 +72,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <span aria-hidden>{x.done ? '✅' : '⬜'}</span>
                 <span className={x.done ? 'text-slate-400 line-through' : ''}>
                   <b>{x.title}.</b> {!x.done && x.text}
-                  {!x.done && <> <a href={x.href === 'settings' ? '/settings' : x.href} target={x.href === 'settings' ? undefined : '_blank'} rel="noopener" className="font-semibold text-royal underline">Do it</a></>}
+                  {!x.done && <> <a href={x.href === 'settings' ? '/settings' : x.href} target={x.href === 'settings' || x.href.startsWith('/') ? undefined : '_blank'} rel="noopener" className="font-semibold text-royal underline">Do it</a></>}
                 </span>
               </li>
             ))}
           </ol>
         </section>
       )}
+
+      {refer && <ReferCard brought={refer.brought} paid={refer.paid} earned={refer.earned} shareUrl={`https://wa.me/?text=${encodeURIComponent(shareText('english', referralLink(bot, b.referral_code)))}`} />}
 
       <section className="rounded-3xl border border-slate-100 p-4 shadow-sm" aria-label="Today">
         <h2 className="mb-3 font-semibold">Today <span className="font-normal text-slate-500">· {todayLabel()}</span></h2>

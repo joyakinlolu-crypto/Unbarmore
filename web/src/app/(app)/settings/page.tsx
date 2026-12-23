@@ -11,6 +11,8 @@ import { ngn, waLink } from '@/lib/format';
 import { db } from '@/lib/supabase';
 import { HOLD_DAYS, REFERRAL, rewardFor, toRewardSummary, walletState } from '@/lib/referral';
 import { botNumber } from '@/lib/whatsapp';
+import { shareText } from '@/lib/shareText';
+import Link from 'next/link';
 import ProfileForm from './ProfileForm';
 
 export const metadata = { title: 'Settings' };
@@ -31,7 +33,7 @@ export default async function Settings() {
   const ws = walletState(wallet, !!pend);
   const paid = isPaidTier(b.subscription_tier);
   const share = waLink(bot, `Hi Unbarmore ${b.referral_code}`);
-  const shareMsg = `I use Unbarmore to make sales videos, track my profit and flag suspicious transfer screenshots — all on WhatsApp. When you join, say you were referred by ${b.name} (or use my code ${b.referral_code}): ${share}`;
+  const shareMsg = shareText('english', share);
   const expires = new Date(paid ? b.subscription_expires_at : b.trial_ends_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const upgrade = (t: string) => waLink(bot, t);
   const card = 'rounded-3xl border border-slate-100 p-5 shadow-sm';
@@ -49,7 +51,7 @@ export default async function Settings() {
 
       <section className={card}><h2 className="mb-2 font-semibold">Evening money alert</h2><PushPrompt compact /></section>
 
-      <section className="rounded-3xl bg-gradient-to-br from-royal to-accent p-5 text-white">
+      <section id="referral" className="rounded-3xl bg-gradient-to-br from-royal to-accent p-5 text-white">
         <h2 className="flex items-center gap-2 font-semibold"><Gift size={18} /> Get paid for every shop you bring</h2>
         <p className="mt-1 text-sm text-blue-100">When a shop you bring subscribes, you earn cash on their first payment: 30% if they pay monthly (Starter {ngn(rewardFor(10000, 'monthly'))}, Growth {ngn(rewardFor(25000, 'monthly'))}) or 20% if they pay yearly (Starter {ngn(rewardFor(100000, 'annual'))}, Growth {ngn(rewardFor(250000, 'annual'))}). They just say they were referred by {b.name}.</p>
         <div className="mt-3 flex items-end justify-between">
@@ -67,6 +69,7 @@ export default async function Settings() {
         )}
         <p className="mt-2 text-xs text-blue-100">A new reward stays pending for {HOLD_DAYS.monthly} days ({HOLD_DAYS.annual} days if they pay yearly) in case the payment is refunded, then becomes available.</p>
         <a href={`https://wa.me/?text=${encodeURIComponent(shareMsg)}`} target="_blank" rel="noopener" className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-white py-3 font-semibold text-royal"><Share2 size={16} /> Share on WhatsApp</a>
+        <Link href="/referrals" className="mt-2 block text-center text-sm font-semibold text-white underline">More messages, copy, and who joined →</Link>
         {ws.kind === 'unlocked' && (
           <a href={upgrade('WITHDRAW')} className="mt-3 flex items-center justify-center gap-2 rounded-xl bg-emerald-400 py-3 font-semibold text-emerald-950">💸 Request Cash Payout</a>
         )}
