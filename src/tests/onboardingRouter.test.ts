@@ -166,7 +166,7 @@ describe('first contact: explain, then ask ONE thing', () => {
     expect(r).toContain('3 quick questions');
     expect(r).toContain('1. What do you sell or do?');
     expect(r).not.toContain('What is your business name?');   // the NAME is asked after the first win
-    expect(r).toContain('I will ask your business name after your first result');
+    expect(r).not.toContain('I will ask your business name');   // no confusing promise about the name: it is simply asked after the first win
     expect(r).not.toMatch(/Send ONE product photo|flyer Ankara|Femi owes/);
     expect(lastState()).toBe('ONBOARDING_ABOUT');
     expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'generic', skipHeard: false });

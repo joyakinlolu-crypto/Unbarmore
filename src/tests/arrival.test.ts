@@ -60,7 +60,7 @@ describe('the first message explains Unbarmore, then asks ONE thing', () => {
     expect(intro).toContain('Welcome to *Unbarmore*, Ada');
     expect(intro).toMatch(/record your sales and expenses/);
     expect(intro).toMatch(/who owes you/);
-    expect(intro).toMatch(/flyers and sales videos/);
+    expect(intro).toMatch(/English, Pidgin or Yoruba/);
     expect(intro).toMatch(/14 days free/);
   });
   it('asks only what they sell (the name comes after the first win), and does not push a flyer, video or debt task yet', () => {
@@ -106,4 +106,29 @@ describe('the free test and the upgrade moment', () => {
 import { posterShopName } from '../services/flyerStudio.js';
 describe('a flyer made before the shop has a name', () => {
   it('does not print the placeholder', () => { expect(posterShopName('My Business')).toBe(''); expect(posterShopName('Ada Fabrics')).toBe('Ada Fabrics'); });
+});
+
+describe('the first message is short enough that the question is in view', () => {
+  const lines = (name: string | null = 'Ada', saved = false, n: 2 | 3 | 4 = 3, source: string | null = null) => introLines(name, saved, n, source);
+  it('about 450 characters (it was 740), and the question comes before WhatsApp\'s "Read more" fold: within the first 10 lines and the first 600 characters', () => {
+    const t = lines().join('\n');
+    expect(t.length).toBeLessThanOrEqual(520); expect(t.length).toBeGreaterThan(300);
+    expect(t.indexOf('*1. What do you sell or do?*')).toBeLessThan(600); expect(t.split('\n').findIndex((l) => l.includes('*1. What do you sell or do?*'))).toBeLessThan(10);
+  });
+  it('even with a saved referral and the LCCI line, the question is still in view', () => {
+    const t = lines('Ada', true, 2, 'lcci').join('\n');
+    expect(t).toContain('Your friend\'s referral is saved'); expect(t).toContain('LCCI'); expect(t.length).toBeLessThanOrEqual(600); expect(t.indexOf('*1. What do you sell or do?*')).toBeLessThan(650);
+  });
+  it('leads with the welcome and the free days, then the one sentence of what it does, in English, Pidgin or Yoruba, then the question', () => {
+    const t = lines().join('\n');
+    expect(t.startsWith('👋 Welcome to *Unbarmore*, Ada! *14 days free*, no card.')).toBe(true);
+    expect(t.indexOf('14 days free')).toBeLessThan(t.indexOf('keep more of the money your business makes')); expect(t.indexOf('English, Pidgin or Yoruba')).toBeLessThan(t.indexOf('First, 3 quick questions'));
+    expect(t.indexOf('First, 3 quick questions')).toBeLessThan(t.indexOf('*1. What do you sell or do?*'));
+  });
+  it('promises only what the product does, and says the reminders are for the owner to review and send (nothing is sent to customers on its own)', () => {
+    const t = lines().join('\n');
+    expect(t).toContain('write the reminders for you to review and send'); expect(t).not.toMatch(/₦|\d+%|guarantee|automatic|we will chase|flyer|video|invoice/i);
+    expect(t).not.toContain('I will ask your business name');
+  });
+  it('a stranger with no first name is not greeted by a blank', () => { expect(lines(null).join('\n').startsWith('👋 Welcome to *Unbarmore*! *14 days free*')).toBe(true); });
 });
