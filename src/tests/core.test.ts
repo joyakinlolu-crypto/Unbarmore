@@ -168,3 +168,19 @@ describe('BullMQ custom job ids', () => {
     }
   });
 });
+
+describe('a malformed signature header is refused, never a crash', () => {
+  const body = Buffer.from('{"a":1}');
+  it('hexEqual: equal hex is equal (any case); different, non-hex, empty, odd or different-length input is just "not equal" and never throws', async () => {
+    const { hexEqual } = await import('../lib/hexEqual.js');
+    expect(hexEqual('abcdef0123', 'ABCDEF0123')).toBe(true); expect(hexEqual('abcdef0123', 'abcdef0124')).toBe(false);
+    for (const bad of ['zz', 'zzzzzzzzzz', '', 'abc', 'abcdef01234', 'ab cd', '0x12345678', '🙂🙂']) expect(() => hexEqual(bad, 'abcdef0123'), bad).not.toThrow();
+    expect(hexEqual('zzzzzzzzzz', 'abcdef0123')).toBe(false); expect(hexEqual('', '')).toBe(false);
+  });
+  it('Meta and Paystack: a header of the right length but not hex, or with a wrong prefix, is false, not an exception', () => {
+    const r128 = 'z'.repeat(128), r64 = 'z'.repeat(64);
+    expect(() => verifyPaystackSignature(body, r128)).not.toThrow(); expect(verifyPaystackSignature(body, r128)).toBe(false);
+    expect(() => verifyMetaSignature(body, `sha256=${r64}`)).not.toThrow(); expect(verifyMetaSignature(body, `sha256=${r64}`)).toBe(false);
+    expect(verifyMetaSignature(body, 'sha1=' + 'a'.repeat(40))).toBe(false); expect(verifyMetaSignature(body, '')).toBe(false); expect(verifyPaystackSignature(body, '')).toBe(false);
+  });
+});

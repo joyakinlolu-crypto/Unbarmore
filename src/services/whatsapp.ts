@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
+import { hexEqual } from '../lib/hexEqual.js';
 
 const GRAPH = env.WHATSAPP_GRAPH_BASE ?? `https://graph.facebook.com/${env.WHATSAPP_GRAPH_VERSION}`;
 
@@ -8,9 +9,7 @@ const GRAPH = env.WHATSAPP_GRAPH_BASE ?? `https://graph.facebook.com/${env.WHATS
 export function verifyMetaSignature(rawBody: Buffer, header: string | undefined): boolean {
   if (!header?.startsWith('sha256=')) return false;
   const expected = crypto.createHmac('sha256', env.WHATSAPP_APP_SECRET).update(rawBody).digest('hex');
-  const given = header.slice(7);
-  if (given.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(given, 'hex'), Buffer.from(expected, 'hex'));
+  return hexEqual(header.slice(7), expected);
 }
 
 // ───────────── Inbound payload types (subset we use) ─────────────
