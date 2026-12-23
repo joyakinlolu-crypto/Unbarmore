@@ -16,12 +16,13 @@ vi.hoisted(() => {
 const m = vi.hoisted(() => ({
   claimOutbound: vi.fn(), consumeQuota: vi.fn(), refundQuota: vi.fn(), confirmBatch: vi.fn(), undoBatch: vi.fn(), getBatchRows: vi.fn(), getProduct: vi.fn(),
   createPendingBatch: vi.fn(), setReceiptUrl: vi.fn(), uploadFile: vi.fn(), signedUrl: vi.fn(), isInServiceWindow: vi.fn(),
-  findBankSessionReuse: vi.fn(), updateBusiness: vi.fn(), ledgerSummary: vi.fn(), customerRow: { current: null as unknown },
+  findBankSessionReuse: vi.fn(), updateBusiness: vi.fn(), ledgerSummary: vi.fn(), customerRow: { current: null as unknown }, remindersOff: { current: false },
 }));
 vi.mock('../db/supabase.js', () => ({
   ...m,
   db: { from: () => new Proxy({}, { get: (_t, p: string) => (p === 'maybeSingle' ? () => Promise.resolve({ data: m.customerRow.current }) : () => new Proxy({}, { get: (_t2, p2: string) => (p2 === 'maybeSingle' ? () => Promise.resolve({ data: m.customerRow.current }) : () => new Proxy({}, { get: () => () => Promise.resolve({ data: m.customerRow.current }) })) })) }) },
 }));
+vi.mock('../flows/reminders.js', () => ({ remindersOff: async () => m.remindersOff.current }));
 vi.mock('../flows/insights.js', () => ({ todayLine: async () => '📊 Today: …' }));
 vi.mock('../services/googleSheets.js', () => ({ appendLedgerRows: async () => undefined }));
 
@@ -40,7 +41,7 @@ const actor = (extra: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   Object.values(m).forEach((f) => typeof f === 'function' && 'mockReset' in f && (f as ReturnType<typeof vi.fn>).mockReset());
   m.consumeQuota.mockResolvedValue(true); m.confirmBatch.mockResolvedValue(2); m.uploadFile.mockResolvedValue('b1/r.pdf');
-  m.signedUrl.mockResolvedValue('https://signed/r.pdf'); m.isInServiceWindow.mockResolvedValue(false); m.customerRow.current = null;
+  m.signedUrl.mockResolvedValue('https://signed/r.pdf'); m.isInServiceWindow.mockResolvedValue(false); m.customerRow.current = null; m.remindersOff.current = false;
 });
 
 // ───────────────────────── 2. CLOSE ─────────────────────────
@@ -152,6 +153,41 @@ describe('confirmation message: receipt button + low-stock', () => {
     m.claimOutbound.mockClear();
     expect(((await confirmAndRespond(actor({ subscription_tier: 'starter_5k' }), 'batch1')).toPayload() as any).interactive.body.text).not.toContain('keeps reminders going');
     expect(m.claimOutbound).not.toHaveBeenCalled();                    // a paid shop is not even checked
+  });
+  describe('the once-a-month invitation to bring another shop, inside the debt-payment reply', () => {
+    const OLD = { created_at: new Date(Date.now() - 30 * 86_400_000).toISOString() };
+    const debt = () => { const d = row({ tx_type: 'debt_repayment', product_id: null, description: 'Debt repayment', amount_paid_ngn: 20000, total_amount_ngn: 20000 }); m.ledgerSummary.mockResolvedValue({ revenue_ngn: 0, cash_in_ngn: 0, expenses_ngn: 0, restock_ngn: 0, debt_collected_ngn: 20000, net_profit_ngn: 0, tx_count: 1 }); m.getBatchRows.mockResolvedValueOnce([d]).mockResolvedValueOnce([{ ...d, status: 'confirmed' }]); };
+    const text = async (a: unknown) => { const p = (await confirmAndRespond(a as never, 'batch1')).toPayload() as any; return (p.interactive?.body?.text ?? JSON.stringify(p)) as string; };
+    const NUDGE = 'Know another shop owner who struggles to collect what customers owe? Send *SHARE*';
+    it('an owner of a shop older than a week, paid a debt, is invited once: the line sits in the same reply, after the debt line, and the month is claimed', async () => {
+      debt(); m.claimOutbound.mockResolvedValue(true);
+      const t = await text(actor({ subscription_tier: 'starter_5k', ...OLD }));
+      expect(t).toContain('🎉 ₦20,000 debt payment recorded.'); expect(t).toContain(NUDGE); expect(t).toContain('When they subscribe, you earn cash.');
+      expect(t.indexOf('debt payment recorded')).toBeLessThan(t.indexOf(NUDGE));
+      expect(m.claimOutbound).toHaveBeenCalledWith('b1', 'share_nudge', expect.stringMatching(/^\d{4}-\d{2}$/));
+    });
+    it('only once a month: when this month is already claimed, no invitation', async () => {
+      debt(); m.claimOutbound.mockResolvedValue(false); expect(await text(actor({ ...OLD }))).not.toContain(NUDGE);
+    });
+    it('never in a shop\'s first week, and the month is not used up by a reply that did not carry it', async () => {
+      debt(); m.claimOutbound.mockResolvedValue(true);
+      expect(await text(actor({ created_at: new Date(Date.now() - 3 * 86_400_000).toISOString() }))).not.toContain(NUDGE);
+      expect(m.claimOutbound.mock.calls.some((c) => c[1] === 'share_nudge')).toBe(false);
+    });
+    it('never beside the plan upgrade line: that reply shows the upgrade line only, and the month is kept for next time', async () => {
+      debt(); m.claimOutbound.mockResolvedValue(true);
+      const t = await text(actor({ subscription_tier: 'trial', ...OLD }));
+      expect(t).toContain('keeps reminders going'); expect(t).not.toContain(NUDGE); expect(m.claimOutbound.mock.calls.some((c) => c[1] === 'share_nudge')).toBe(false);
+    });
+    it('a shop that said REMINDERS OFF is not invited, and nothing is claimed', async () => {
+      debt(); m.claimOutbound.mockResolvedValue(true); m.remindersOff.current = true;
+      expect(await text(actor({ ...OLD }))).not.toContain(NUDGE); expect(m.claimOutbound.mock.calls.some((c) => c[1] === 'share_nudge')).toBe(false);
+    });
+    it('a sale (no money collected) never carries it, and staff never see it', async () => {
+      m.getBatchRows.mockResolvedValueOnce([row()]).mockResolvedValueOnce([row({ status: 'confirmed' })]); m.getProduct.mockResolvedValue({ id: 'p1', name: 'Swiss Lace', stock_qty: 10, cost_price_ngn: 15000, selling_price_ngn: 25000 }); m.claimOutbound.mockResolvedValue(true);
+      expect(await text(actor({ ...OLD }))).not.toContain(NUDGE);
+      debt(); const staff = { ...(actor({ ...OLD }) as object), isStaff: true }; expect(await text(staff)).not.toContain(NUDGE);
+    });
   });
   it('a plain sale shows no money-back line, and a failing lookup never breaks the reply', async () => {
     m.getBatchRows.mockResolvedValueOnce([row()]).mockResolvedValueOnce([row({ status: 'confirmed' })]);
