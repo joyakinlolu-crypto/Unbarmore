@@ -173,7 +173,7 @@ export interface RevenueView {
 export async function loadRevenue(): Promise<RevenueView> {
   const now = Date.now();
   const shops = await loadShops();
-  const rev: RevShop[] = shops.map((s) => ({ id: s.id, name: s.name, tier: s.tier, cycle: s.cycle, status: s.status, createdAt: s.createdAt, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, hasEntries: s.hasEntries, activeDays7: s.activeDays7, entries7: s.entries7, revenue30: s.revenue30 }));
+  const rev: RevShop[] = shops.map((s) => ({ id: s.id, name: s.name, phone: s.phone, tier: s.tier, cycle: s.cycle, status: s.status, createdAt: s.createdAt, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, hasEntries: s.hasEntries, activeDays7: s.activeDays7, entries7: s.entries7, revenue30: s.revenue30 }));
   const realIds = new Set(shops.map((s) => s.id));
   const since = new Date(now - 90 * DAY).toISOString();
   const [att, ev] = await Promise.all([
@@ -218,7 +218,7 @@ export async function loadReferrals(): Promise<ReferralView> {
   const extra = new Map(((cols.data ?? []) as { id: string; referred_by_business_id: string | null; referral_reward_paid: boolean | null; referral_wallet_ngn: string | number | null }[]).map((r) => [r.id, r]));
   const rs: RefShop[] = shops.map((s) => {
     const e = extra.get(s.id);
-    return { id: s.id, name: s.name, tier: s.tier, cycle: s.cycle, status: s.status, createdAt: s.createdAt, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, hasEntries: s.hasEntries, activeDays7: s.activeDays7, entries7: s.entries7, revenue30: s.revenue30,
+    return { id: s.id, name: s.name, phone: s.phone, tier: s.tier, cycle: s.cycle, status: s.status, createdAt: s.createdAt, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, hasEntries: s.hasEntries, activeDays7: s.activeDays7, entries7: s.entries7, revenue30: s.revenue30,
       referredBy: e?.referred_by_business_id ?? null, rewardPaid: !!e?.referral_reward_paid, wallet: Number(e?.referral_wallet_ngn ?? 0) };
   });
   const real = new Set(ids);

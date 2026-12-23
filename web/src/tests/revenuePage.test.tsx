@@ -13,8 +13,8 @@ const base = {
   steps: [{ label: 'Signed up', n: 10, pctOfSignups: 100 }, { label: 'Recorded something', n: 7, pctOfSignups: 70 }, { label: 'In the habit now (4+ days of the last 7)', n: 3, pctOfSignups: 30 }, { label: 'Opened a payment link', n: 2, pctOfSignups: 20 }, { label: 'Paid for a plan', n: 1, pctOfSignups: 10 }],
   ways: { all: { opened: 5, paid: 3, ratePct: 75 }, card: { opened: 2, paid: 1, ratePct: 50 }, transfer: { opened: 3, paid: 2, ratePct: null }, whatsapp: { opened: 4, paid: 3, ratePct: 75 }, web: { opened: 1, paid: 0, ratePct: 0 } },
   ready: [{ id: 's1', name: 'Ada Fabrics', tier: 'trial', activeDays7: 6, entries7: 40, revenue30: 640000, trialDaysLeft: 2, lastLinkHoursAgo: null }],
-  dropped: [{ id: 's2', name: 'Kemi Stores', tier: 'growth_15k', cycle: 'monthly', method: 'card', source: 'whatsapp', amount: 25000, at: '', hoursAgo: 30 }],
-  lapsed: { rows: [{ id: 's3', name: 'Bola Shop', lastTier: 'starter_5k', lastAmount: 10000, monthly: 10000, endedAt: '', daysAgo: 12, activeDays7: 3 }], monthlyLost: 10000 },
+  dropped: [{ id: 's2', name: 'Kemi Stores', phone: '2348031112222', tier: 'growth_15k', cycle: 'monthly', method: 'card', source: 'whatsapp', amount: 25000, at: '', hoursAgo: 30 }],
+  lapsed: { rows: [{ id: 's3', name: 'Bola Shop', phone: '2348033334444', lastTier: 'starter_5k', lastAmount: 10000, monthly: 10000, endedAt: '', daysAgo: 12, activeDays7: 3 }], monthlyLost: 10000 },
 };
 
 describe('the admin Revenue page', () => {
@@ -22,6 +22,13 @@ describe('the admin Revenue page', () => {
     view.current = base; const h = renderToStaticMarkup(await Revenue());
     for (const w of ['₦45,000', '3 paying', 'Lite 1', '₦80,000', '4 payments from 3 shops', '₦10,000', '1 shop paid before and stopped', 'Signed up', '70% of signups', 'Opened a payment link', '🏦 Transfer / bank', '75% paid', 'not enough yet', 'Ada Fabrics', 'trial 2d left', '6/7 days', '₦640,000 sales', 'Kemi Stores', 'Growth monthly · ₦25,000 · card · from whatsapp · 1d ago', 'Bola Shop', 'Starter · ₦10,000/month · ended 12d ago · still active 3/7 days']) expect(h, w).toContain(w);
     expect(h).toContain('href="/admin/shops/s1"'); expect(h).not.toContain('migration 053');
+  });
+  it('each shop that opened a link or lapsed has a Message button: WhatsApp opens to that shop with the right note already typed, and nothing is sent automatically', async () => {
+    view.current = { ...base, dropped: [...base.dropped], lapsed: { ...base.lapsed, rows: [{ ...base.lapsed.rows[0]!, endedAt: '2026-12-10T10:00:00Z' }] } }; const h = renderToStaticMarkup(await Revenue());
+    expect(h).toContain('href="https://wa.me/2348031112222?text='); expect(h).toContain('href="https://wa.me/2348033334444?text=');
+    expect(decodeURIComponent(h.match(/https:\/\/wa\.me\/2348031112222\?text=([^"]+)"/)![1]!.replace(/&amp;/g, '&'))).toContain('Hi Kemi Stores, this is Unbarmore. I saw you were about to subscribe to the Growth plan.');
+    expect(decodeURIComponent(h.match(/https:\/\/wa\.me\/2348033334444\?text=([^"]+)"/)![1]!.replace(/&amp;/g, '&'))).toContain('Hi Bola Shop, your Unbarmore Starter plan ended on 10 Dec.');
+    expect(h).toContain('a few at a time, not all at once');
   });
   it('before migration 053 is run it says so, instead of showing empty lists as if nobody had tried to pay', async () => {
     view.current = { ...base, trackingOn: false, dropped: [] }; const h = renderToStaticMarkup(await Revenue());

@@ -3,7 +3,7 @@ import { liability, referredNotPaying, referrers, results, WITHDRAW_MIN, type Le
 
 const NOW = Date.parse('2026-12-22T10:00:00Z'), D = 86_400_000;
 const ago = (ms: number) => new Date(NOW - ms).toISOString(), ahead = (ms: number) => new Date(NOW + ms).toISOString();
-const shop = (o: Partial<RefShop> & { id: string }): RefShop => ({ name: `Shop ${o.id}`, tier: 'free_limited', cycle: 'monthly', status: 'trying', createdAt: ago(10 * D), trialEndsAt: ago(3 * D), expiresAt: ago(3 * D), hasEntries: true, activeDays7: 2, entries7: 5, revenue30: 1000, referredBy: null, rewardPaid: false, wallet: 0, ...o });
+const shop = (o: Partial<RefShop> & { id: string }): RefShop => ({ name: `Shop ${o.id}`, phone: '2348030000000', tier: 'free_limited', cycle: 'monthly', status: 'trying', createdAt: ago(10 * D), trialEndsAt: ago(3 * D), expiresAt: ago(3 * D), hasEntries: true, activeDays7: 2, entries7: 5, revenue30: 1000, referredBy: null, rewardPaid: false, wallet: 0, ...o });
 const bonus = (o: Partial<LedgerRow> & { business_id: string }): LedgerRow => ({ related_business_id: null, entry_type: 'referrer_bonus', amount_ngn: 3000, hold_state: 'released', status: null, available_at: null, created_at: ago(5 * D), ...o });
 const payout = (o: Partial<LedgerRow> & { business_id: string }): LedgerRow => ({ related_business_id: null, entry_type: 'cash_payout', amount_ngn: -2000, hold_state: null, status: 'completed', available_at: null, created_at: ago(2 * D), ...o });
 
