@@ -49,20 +49,20 @@ export function parseArrival(text: string): Arrival {
 }
 
 /**
- * FIRST message from a brand-new person: what Unbarmore does in one sentence, the 14 free days, then ONE question (what you sell). About 450 characters, so the question is
- * in view without "Read more". Flyers, videos and invoices are found later (the first-win message and the menu). Pure.
+ * FIRST message from a brand-new person: what Unbarmore does in one sentence, the 14 free days, then ONE TAP (products, services or both; the buttons are added by the router).
+ * About 500 characters, so the question is in view without "Read more". Nothing is typed before the first result. Pure.
  */
-export function introLines(firstName: string | null, referralSaved: boolean, questions: 2 | 3 | 4, source: string | null = null): string[] {
-  // Short on purpose: WhatsApp folds a long first message behind "Read more", and the one question we need answered must be in view without tapping it.
+export function introLines(firstName: string | null, referralSaved: boolean, _questions: 2 | 3 | 4 = 3, source: string | null = null): string[] {
+  // Short on purpose, and it ends with ONE TAP: WhatsApp folds a long first message behind "Read more", and nobody should have to type before they have seen a result.
+  // What the shop sells (in words) and the business name are asked later, a few replies after the first win.
   return [
     `👋 Welcome to *Unbarmore*${firstName ? `, ${firstName}` : ''}! *${TRIAL_DAYS} days free*, no card.${referralSaved ? ' 🎁 Your friend\'s referral is saved.' : ''}`,
     ...(source === 'lcci' ? ['🏛️ Great to meet you at the *LCCI* event!'] : []),
     '',
     'I help you *keep more of the money your business makes*. Talk to me or send a voice note (English, Pidgin or Yoruba) and I record your sales and expenses, track who owes you, and write the reminders for you to review and send.',
     '',
-    `First, ${questions} quick questions so I set this up for *your* business.`,
-    '',
-    ...aboutQuestion(null),
+    '*One tap to start:* do you sell *products*, offer *services*, or *both*?',
+    '_Products_ = things you stock (lace, honey, phones). _Services_ = your work or time (braiding, repairs).',
   ];
 }
 
@@ -76,13 +76,13 @@ export function shortWelcomeLines(firstName: string | null, referralSaved: boole
 
 /** Question 3: one tap, so nobody has to type. Tells us whether this business has stock (products), not (services), or both. */
 export const kindQuestion = (): string[] => [
-  '*2. Do you sell products, offer services, or both?*',
+  '*Do you sell products, offer services, or both?*',
   'Tap one. _Products_ = things you stock (lace, honey, phones). _Services_ = your work or time (braiding, radio slots, repairs).',
 ];
 
 /** Question 2. Free text, in their own words: nobody is forced into a category list. */
 export const aboutQuestion = (name: string | null): string[] => [
-  `${name ? `Nice, *${name}*! 🙌 ` : ''}*1. What do you sell or do?*`,
+  `${name ? `Nice, *${name}*! 🙌 ` : ''}*What do you sell or do?*`,
   'Say it your own way, e.g. _Ankara and lace_, _braiding and makeup_, _cakes and small chops_.',
 ];
 
