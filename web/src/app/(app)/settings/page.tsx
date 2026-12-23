@@ -69,7 +69,7 @@ export default async function Settings() {
         )}
         <p className="mt-2 text-xs text-blue-100">A new reward stays pending for {HOLD_DAYS.monthly} days ({HOLD_DAYS.annual} days if they pay yearly) in case the payment is refunded, then becomes available.</p>
         <a href={`https://wa.me/?text=${encodeURIComponent(shareMsg)}`} target="_blank" rel="noopener" className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-white py-3 font-semibold text-royal"><Share2 size={16} /> Share on WhatsApp</a>
-        <Link href="/referrals" className="mt-2 block text-center text-sm font-semibold text-white underline">Pidgin, Yoruba, copy, and who joined →</Link>
+        <Link href="/referrals" className="mt-2 block text-center text-sm font-semibold text-white underline">More messages, copy, and who joined →</Link>
         {ws.kind === 'unlocked' && (
           <a href={upgrade('WITHDRAW')} className="mt-3 flex items-center justify-center gap-2 rounded-xl bg-emerald-400 py-3 font-semibold text-emerald-950">💸 Request Cash Payout</a>
         )}

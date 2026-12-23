@@ -221,17 +221,18 @@ describe('bringing another shop: SHARE and REFER', () => {
   const body = (r: string) => (JSON.parse(r) as { text?: { body?: string }; interactive?: { body?: { text?: string } } }).text?.body ?? (JSON.parse(r) as { interactive?: { body?: { text?: string } } }).interactive?.body?.text ?? r;
   it('SHARE gives the English message and nothing else, ready to post or forward, with the shop\'s own link; the buttons switch language', async () => {
     free(); const r = await say(OWNER, 'SHARE');
-    expect(body(r)).toBe(shareText('english', link())); expect(buttons(r)).toEqual(['SHARE:pidgin', 'SHARE:yoruba', 'SHARE:friend']);
+    expect(body(r)).toBe(shareText('english', link())); expect(buttons(r)).toEqual(['SHARE:pidgin', 'SHARE:friend']);
     expect(link()).toBe('https://wa.me/2348000000000?text=Hi%20Unbarmore%20UNBAR-TEST');
   });
-  it('SHARE PIDGIN, SHARE YORUBA and SHARE FRIEND give those; the buttons offer the other three', async () => {
+  it('SHARE PIDGIN and SHARE FRIEND give those; the buttons offer the other two', async () => {
     free();
-    for (const [word, kind] of [['PIDGIN', 'pidgin'], ['YORUBA', 'yoruba'], ['FRIEND', 'friend'], ['ENGLISH', 'english']] as const) {
-      const r = await say(OWNER, `share ${word.toLowerCase()}`); expect(body(r), word).toBe(shareText(kind, link())); expect(buttons(r), word).not.toContain(`SHARE:${kind}`); expect(buttons(r)).toHaveLength(3);
+    for (const [word, kind] of [['PIDGIN', 'pidgin'], ['FRIEND', 'friend'], ['ENGLISH', 'english']] as const) {
+      const r = await say(OWNER, `share ${word.toLowerCase()}`); expect(body(r), word).toBe(shareText(kind, link())); expect(buttons(r), word).not.toContain(`SHARE:${kind}`); expect(buttons(r)).toHaveLength(2);
     }
   });
-  it('tapping a language button gives that message; a made-up one gives nothing', async () => {
-    free(); expect(body(await press(OWNER, 'SHARE:yoruba'))).toBe(shareText('yoruba', link()));
+  it('tapping a button gives that message; a made-up one, or Yoruba (not offered yet), gives nothing', async () => {
+    free(); expect(body(await press(OWNER, 'SHARE:pidgin'))).toBe(shareText('pidgin', link()));
+    const yo = await press(OWNER, 'SHARE:yoruba'); expect(yo).not.toContain('14 days'); expect(yo).not.toContain('Unbarmore on WhatsApp');
     const bad = await press(OWNER, 'SHARE:klingon'); expect(bad).not.toContain('14 days'); expect(bad).not.toContain('Unbarmore on WhatsApp');
   });
   it('REFER shows how many shops were brought and how many paid, with names and a status only, and points to SHARE (no bare link any more)', async () => {

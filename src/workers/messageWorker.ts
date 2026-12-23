@@ -1031,8 +1031,8 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   // reply from a staff member goes to the AI instead of being refused as a wallet command.
   defineRoute({ id: 'use-credit', match: (c) => (c.actor.isStaff ? ['USE CREDIT', 'USE MY CREDIT'] : ['USE CREDIT', 'USE MY CREDIT', 'CREDIT']).includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, true) }),
   defineRoute({ id: 'keep-cash', match: (c) => (c.actor.isStaff ? ['KEEP CASH', 'KEEP MY CASH'] : ['KEEP CASH', 'CASH', 'KEEP MY CASH']).includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, false) }),
-  // SHARE: the message to post on a WhatsApp status or forward to a friend, ready to send. SHARE PIDGIN / SHARE YORUBA / SHARE FRIEND for the others.
-  defineRoute({ id: 'share', match: (c) => c.upper.match(/^SHARE(?:\s+(ENGLISH|PIDGIN|YORUBA|FRIEND))?$/), capability: 'view_wallet', run: (c, m) => shareReply(c.actor, parseShareKind(m?.[1]) ?? 'english') }),
+  // SHARE: the message to post on a WhatsApp status or forward to a friend, ready to send. SHARE PIDGIN / SHARE FRIEND for the others.
+  defineRoute({ id: 'share', match: (c) => c.upper.match(/^SHARE(?:\s+(ENGLISH|PIDGIN|FRIEND))?$/), capability: 'view_wallet', run: (c, m) => shareReply(c.actor, parseShareKind(m?.[1]) ?? 'english') }),
   defineRoute({ id: 'refer-wallet', match: (c) => ['REFER', 'WALLET', 'REFERRAL'].includes(c.upper), capability: 'view_wallet', run: async (c) => {
     const { actor } = c; const b = actor.business;
     const sum = await referralSummary(b.id);              // releases anything whose hold has ended, then reads the live numbers
@@ -1139,7 +1139,7 @@ function welcomeReply(actor: Actor): Reply {
 function shareReply(actor: Actor, kind: ShareKind): Reply {
   const b = actor.business;
   const r = reply(actor.phone).text(shareText(kind, referralLink(env.WHATSAPP_DISPLAY_NUMBER, b.referral_code)));
-  SHARE_KINDS.filter((k) => k !== kind).slice(0, 3).forEach((k) => r.button(`SHARE:${k}`, SHARE_LABEL[k]));
+  SHARE_KINDS.filter((k) => k !== kind).forEach((k) => r.button(`SHARE:${k}`, SHARE_LABEL[k]));
   return r;
 }
 
