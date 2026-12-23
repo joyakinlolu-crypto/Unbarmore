@@ -169,7 +169,7 @@ export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'englis
   const total = list.reduce((a, d) => a + d.outstanding_debt_ngn, 0);
   const more = list.length - sent.length;
   return reply(actor.phone).text(
-    `💬 *${ngn(total)} is waiting for you.* Tap a name's link, WhatsApp opens with the message ready, then press send:`,
+    `💬 *${ngn(total)} is waiting for you.* Tap a name's link: WhatsApp opens with the message ready. Change any word you like, then press send. It is firmer for older debts, and offers part-payment on big ones.`,
     ...lines,
     '',
     more > 0 ? `…and ${more} more. Send these first, then say *ASK FOR MONEY* again.` : '',

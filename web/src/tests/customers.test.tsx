@@ -75,7 +75,8 @@ describe('Customers tab', () => {
     const html = renderToStaticMarkup(await Ledger({ searchParams: Promise.resolve({ tab: 'customers', filter: 'owing' }) }));
     expect(html).toContain('Femi');
     expect(html).not.toContain('Mama Tunde');
-    expect(decodeURIComponent(html)).toContain('balance of ₦14,000');
+    expect(html).toContain('aria-label="Write a reminder to Femi"');      // the debt reminder is now written in an editor the owner opens (tone from the age and size of the debt)
+    expect(html).not.toContain('Message Femi on WhatsApp');
     expect(html).toContain('Get payment reminders for all 1');
   });
   it('Quiet view lists only quiet customers with the win-back button', async () => {

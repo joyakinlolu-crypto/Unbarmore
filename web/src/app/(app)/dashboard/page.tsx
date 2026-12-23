@@ -8,6 +8,7 @@ import { ngn, waLink, waNumber, watDate, watDayStart, watMonthStart } from '@/li
 import { db } from '@/lib/supabase';
 import { onboardingSteps } from '@/lib/progress';
 import ReferCard from '@/components/ReferCard';
+import ReminderButton from '@/components/ReminderButton';
 import { loadReferralCard } from '@/lib/referredShops';
 import { referralLink, shareText } from '@/lib/shareText';
 import { MISSING_COSTS_SENTENCE, profitFromRow, profitCardTexts, profitLabel, profitPhrase, profitStatus } from '@/lib/profit';
@@ -28,7 +29,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db.rpc('ledger_summary', { p_business_id: b.id, p_from: monthFrom, p_to: to }),
     db.rpc('expenses_by_category', { p_business_id: b.id, p_from: monthFrom, p_to: to }),
     db.rpc('ledger_series', { p_business_id: b.id, p_from: seriesFrom, p_to: to, p_bucket: weekly ? 'week' : 'day' }),
-    db.from('customers').select('name, phone_number, outstanding_debt_ngn').eq('business_id', b.id).gt('outstanding_debt_ngn', 0).order('outstanding_debt_ngn', { ascending: false }).limit(2000),
+    db.from('customers').select('name, phone_number, outstanding_debt_ngn, debt_since').eq('business_id', b.id).gt('outstanding_debt_ngn', 0).order('outstanding_debt_ngn', { ascending: false }).limit(2000),
     db.rpc('ledger_summary', { p_business_id: b.id, p_from: watDayStart(now).toISOString(), p_to: to }),
     db.rpc('ledger_summary', { p_business_id: b.id, p_from: '2000-01-01T00:00:00Z', p_to: to }),
   ]);
@@ -46,7 +47,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const collectedEver = Number(((allTime.data as Record<string, string>[] | null)?.[0] ?? {}).debt_collected_ngn ?? 0);
   const protectedMargin = Number(b.total_value_recovered_ngn);
   // Two separate things, never added: debt payments the owner RECORDED, and an ESTIMATE of margin protected by price updates (not cash).
-  const topDebtors = ((debt.data ?? []) as { name: string; phone_number: string | null; outstanding_debt_ngn: string }[]).slice(0, 5);
+  const topDebtors = ((debt.data ?? []) as { name: string; phone_number: string | null; outstanding_debt_ngn: string; debt_since: string | null }[]).slice(0, 5);
   const bot = botNumber();
   const young = Date.now() - new Date(b.created_at).getTime() < 30 * 86_400_000;
   const steps = young ? await onboardingSteps(b.id, Number(b.videos_used_this_month ?? 0), bot) : [];
@@ -109,12 +110,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             {topDebtors.map((d) => {
               const amt = Number(d.outstanding_debt_ngn);
               const link = waNumber(d.phone_number);
-              const msg = `Hello ${d.name.split(/\s+/)[0]}, this is ${b.name}. A small reminder about your balance of ${ngn(amt)}. Please send it when you can, or tell me the day you will. Thank you 🙏`;
+              const days = d.debt_since ? Math.max(0, Math.floor((Date.now() - new Date(d.debt_since).getTime()) / 86_400_000)) : 0;
               return (
                 <li key={d.name} className="flex items-center justify-between gap-3 py-2 text-sm">
                   <span className="min-w-0 truncate">{d.name}<b className="ml-2">{ngn(amt)}</b></span>
                   {link
-                    ? <a href={waLink(link, msg)} target="_blank" rel="noopener" aria-label={`Remind ${d.name} on WhatsApp`} className="inline-flex min-h-10 shrink-0 items-center rounded-full bg-[#25D366] px-4 text-xs font-semibold text-white">Remind</a>
+                    ? <ReminderButton name={d.name} amountNgn={amt} days={days} business={b.name} phone={link} label="Remind" />
                     : <a href={waLink(bot, `${d.name}'s number is `)} target="_blank" rel="noopener" className="inline-flex min-h-10 shrink-0 items-center text-xs font-semibold text-royal underline">Add number</a>}
                 </li>
               );
