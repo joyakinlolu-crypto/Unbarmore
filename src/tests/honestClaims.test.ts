@@ -99,7 +99,7 @@ describe('welcome message: the outcome comes before the features', () => {
     const t = introLines('Ada', false, 4).join('\n');
     expect(t.indexOf('keep more of the money your business makes')).toBeGreaterThan(-1);
     expect(t.indexOf('keep more of the money')).toBeLessThan(t.indexOf('record your sales'));
-    expect(t.indexOf('record your sales')).toBeLessThan(t.indexOf('invoices, flyers and sales videos'));
+    expect(t.indexOf('record your sales')).toBeLessThan(t.indexOf('write the reminders'));
     expect(t).toMatch(/write the reminders for you to review and send/);
     expect(t).not.toMatch(/chase|really\* make|fake/i);
     expect(t).toContain(`${TRIAL_DAYS} days free`);

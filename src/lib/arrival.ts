@@ -49,22 +49,18 @@ export function parseArrival(text: string): Arrival {
 }
 
 /**
- * FIRST message from a brand-new person: say what Unbarmore IS in three lines, then ask ONE thing (the business name).
- * Nothing here asks them to do work yet: the three quick questions (name, what you sell, how you heard) come first, so every shop is known
- * before it is sent to a flyer or a video. Pure.
+ * FIRST message from a brand-new person: what Unbarmore does in one sentence, the 14 free days, then ONE question (what you sell). About 450 characters, so the question is
+ * in view without "Read more". Flyers, videos and invoices are found later (the first-win message and the menu). Pure.
  */
 export function introLines(firstName: string | null, referralSaved: boolean, questions: 2 | 3 | 4, source: string | null = null): string[] {
+  // Short on purpose: WhatsApp folds a long first message behind "Read more", and the one question we need answered must be in view without tapping it.
   return [
-    `👋 Welcome to *Unbarmore*${firstName ? `, ${firstName}` : ''}!`,
+    `👋 Welcome to *Unbarmore*${firstName ? `, ${firstName}` : ''}! *${TRIAL_DAYS} days free*, no card.${referralSaved ? ' 🎁 Your friend\'s referral is saved.' : ''}`,
     ...(source === 'lcci' ? ['🏛️ Great to meet you at the *LCCI* event!'] : []),
-    'I help you *keep more of the money your business makes*. Just talk to me or send a voice note, and I will:',
-    '💰 record your sales and expenses, so you know what came in and what you really made',
-    '💸 keep track of who owes you, and write the reminders for you to review and send',
-    '🎯 remember customers who asked, so you can follow up before they go quiet',
-    '🧾🖼️ and make invoices, flyers and sales videos when you need them',
     '',
-    `You get *${TRIAL_DAYS} days free*, no card.${referralSaved ? ' 🎁 Your friend\'s referral is saved.' : ''}`,
-    `First, ${questions} quick questions (under a minute) so I set this up for *your* business. I will ask your business name after your first result.`,
+    'I help you *keep more of the money your business makes*. Talk to me or send a voice note (English, Pidgin or Yoruba) and I record your sales and expenses, track who owes you, and write the reminders for you to review and send.',
+    '',
+    `First, ${questions} quick questions so I set this up for *your* business.`,
     '',
     ...aboutQuestion(null),
   ];
