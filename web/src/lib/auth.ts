@@ -1,3 +1,4 @@
+import { withExpiry } from './effectiveTier';
 import 'server-only';
 import crypto from 'node:crypto';
 import { cache } from 'react';
@@ -93,14 +94,15 @@ const loadSession = cache(async (): Promise<Session | null> => {
   const row = u.data as unknown as { is_active: boolean; role: 'owner' | 'staff'; sessions_valid_after?: string | null; businesses: Business } | null;
   if (!row || !row.is_active || (row.role !== 'owner' && row.role !== 'staff')) return null;
   // A staff member of a shop that is no longer on a plan with staff gets nothing (the same rule as WhatsApp).
-  if (row.role === 'staff' && !['growth_15k'].includes(row.businesses.subscription_tier)) return null;
+  const biz = withExpiry(row.businesses);          // a plan that has run out counts as the free plan even if the hourly job is late
+  if (row.role === 'staff' && !['growth_15k'].includes(biz.subscription_tier)) return null;
   const sess = (ss?.error ? null : (ss?.data as (SessionRow & { last_seen_at: string }) | null)) ?? null;
   if (evaluateSession(claims, sess, row.sessions_valid_after ?? null) !== 'ok') return null;
   // "Last used" for the device list, at most about once an hour per device.
   if (claims.sid && sess && Date.now() - Date.parse(sess.last_seen_at) > 3600_000) {
     try { after(async () => { await db.rpc('touch_web_session', { p_session_id: claims.sid }); }); } catch { /* outside a request: skip */ }
   }
-  return { ...claims, role: row.role, business: row.businesses };   // the role comes from the DATABASE, never from the cookie
+  return { ...claims, role: row.role, business: biz };   // the role comes from the DATABASE, never from the cookie
 });
 
 /**

@@ -91,6 +91,24 @@ run('staff logins: a staff member can never use an owner page (real session code
     await pg.sql(`UPDATE businesses SET subscription_tier = 'growth_15k' WHERE id = '${B1}'`); asCookie(c);
     expect((await auth.getAnySession())?.role).toBe('staff');
   });
+  it('a plan that has run out counts as the free plan on the website even if the hourly downgrade job is late (a safety net, nothing in the database changes)', async () => {
+    const c = await login(U1, B1, 'owner');
+    const tier = async () => { asCookie(c); return (await auth.getSession())?.business.subscription_tier; };
+    await pg.sql(`UPDATE businesses SET subscription_tier = 'trial', trial_ends_at = NOW() - INTERVAL '2 days' WHERE id = '${B1}'`);
+    expect(await tier()).toBe('free_limited');
+    await pg.sql(`UPDATE businesses SET trial_ends_at = NOW() + INTERVAL '3 days' WHERE id = '${B1}'`); expect(await tier()).toBe('trial');
+    await pg.sql(`UPDATE businesses SET subscription_tier = 'starter_5k', subscription_expires_at = NOW() - INTERVAL '2 days' WHERE id = '${B1}'`); expect(await tier()).toBe('starter_5k');          // inside the 3 grace days
+    await pg.sql(`UPDATE businesses SET subscription_expires_at = NOW() - INTERVAL '4 days' WHERE id = '${B1}'`); expect(await tier()).toBe('free_limited');
+    expect((await pg.sql(`SELECT subscription_tier FROM businesses WHERE id = '${B1}'`)).trim()).toBe('starter_5k');                                                                         // the database is untouched: the job still does the real downgrade
+    await pg.sql(`UPDATE businesses SET subscription_tier = 'growth_15k', subscription_expires_at = NOW() + INTERVAL '20 days', trial_ends_at = NOW() + INTERVAL '3 days' WHERE id = '${B1}'`); expect(await tier()).toBe('growth_15k');
+  });
+  it('a staff member of a shop whose Growth plan has run out is logged out even if the downgrade job is late', async () => {
+    await login(S1, B1, 'staff'); const c = jar.m.get(jwt.SESSION_COOKIE);
+    await pg.sql(`UPDATE businesses SET subscription_tier = 'growth_15k', subscription_expires_at = NOW() - INTERVAL '5 days' WHERE id = '${B1}'`); asCookie(c);
+    expect(await auth.getAnySession()).toBeNull();
+    await pg.sql(`UPDATE businesses SET subscription_expires_at = NOW() + INTERVAL '20 days' WHERE id = '${B1}'`); asCookie(c);
+    expect((await auth.getAnySession())?.role).toBe('staff');
+  });
   it('the one-time link: a staff link signs in as STAFF, an owner link as OWNER, each once only', async () => {
     const issue = async (u: string, b: string) => { const raw = auth.newRawToken(); await pgRpc(pg, 'issue_magic_token', { p_token_hash: auth.hashToken(raw), p_business_id: b, p_user_id: u }); return raw; };
     const staffRaw = await issue(S1, B1), ownerRaw = await issue(U1, B1);

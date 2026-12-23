@@ -187,6 +187,15 @@ async function resolveBusinessId(e: PaystackEvent): Promise<string | null> {
   return null;
 }
 
+/**
+ * The least a plan payment may be. The list price; for Growth monthly, the lowest of the list price and the shop's founding (locked) price, which it may have kept even after
+ * the founding window closed. A payment below this is not a plan payment.
+ */
+export function subscriptionFloorNgn(tier: PaidTier, interval: Interval, foundingPriceNgn?: number | null): number {
+  const list = PRICES_NGN[tier][interval];
+  return tier === 'growth_15k' && interval === 'monthly' && foundingPriceNgn && foundingPriceNgn > 0 ? Math.min(list, Number(foundingPriceNgn)) : list;
+}
+
 /** Idempotent. Returns an outcome only the first time a successful charge is applied. */
 export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutcome | CreditOutcome | BoostOutcome | ReversalOutcome | null> {
   const reference = e.data.reference ?? e.data.subscription_code ?? crypto.createHash('sha1').update(JSON.stringify(e)).digest('hex');
@@ -263,6 +272,17 @@ export async function handlePaystackEvent(e: PaystackEvent): Promise<PaymentOutc
 
   if (e.data.customer?.customer_code) {
     await db.from('businesses').update({ paystack_customer_code: e.data.customer.customer_code }).eq('id', businessId);
+  }
+
+  // The amount must cover the plan. A Paystack plan made with a wrong amount (₦500 instead of ₦5,000), or a payment for something else, must not switch a plan on.
+  // The payment is kept in billing_events and the owner is told, so a person can decide (for example GRANT PLAN after checking the money really arrived).
+  const shop = await getBusiness(businessId).catch(() => null);
+  const floor = subscriptionFloorNgn(plan.tier, plan.interval, shop?.founding_price_ngn);
+  const wallet = Number(meta.wallet_applied ?? 0);
+  if (amountNgn + wallet < floor - 1) {
+    console.error('[paystack] plan payment is less than the plan price: not applied', { reference, tier: plan.tier, interval: plan.interval, paid: amountNgn, wallet, price: floor });
+    try { const { alertAdmin } = await import('../lib/alerts.js'); await alertAdmin('webhook', `Payment too small for the plan: NOT applied (${shop?.name ?? businessId})`, `Paid ₦${amountNgn.toLocaleString('en-NG')} for ${plan.tier} ${plan.interval}, which costs ₦${floor.toLocaleString('en-NG')}. Reference ${reference}. Check the Paystack plan's amount. If the money really arrived and you accept it, GRANT PLAN gives them the plan.`, { key: `underpay:${reference}`, cooldownS: 3600 }); } catch { /* an alert that fails never blocks the webhook */ }
+    return null;
   }
 
   const { data, error } = await db.rpc('apply_subscription_payment', {
