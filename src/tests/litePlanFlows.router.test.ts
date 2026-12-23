@@ -85,6 +85,7 @@ vi.mock('../services/geminiBrain.js', async (orig) => {
 });
 
 import { handle } from '../workers/messageWorker.js';
+import { referralLink, shareText } from '../lib/shareText.js';
 
 
 // ───────────── helpers ─────────────
@@ -212,5 +213,43 @@ describe('how to pay: card (renews itself) or transfer / bank', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ business_id: 'b1', tier: 'growth_15k', cycle: 'monthly', method: 'card', source: 'whatsapp', amount_ngn: 25_000, paystack_reference: 'ref_1' });
     expect(rows[1]).toMatchObject({ tier: 'lite', cycle: 'annual', method: 'transfer', source: 'whatsapp', amount_ngn: 50_000, paystack_reference: 'ref_2' });
+  });
+});
+
+describe('bringing another shop: SHARE and REFER', () => {
+  const link = () => referralLink('2348000000000', 'UNBAR-TEST');
+  const body = (r: string) => (JSON.parse(r) as { text?: { body?: string }; interactive?: { body?: { text?: string } } }).text?.body ?? (JSON.parse(r) as { interactive?: { body?: { text?: string } } }).interactive?.body?.text ?? r;
+  it('SHARE gives the English message and nothing else, ready to post or forward, with the shop\'s own link; the buttons switch language', async () => {
+    free(); const r = await say(OWNER, 'SHARE');
+    expect(body(r)).toBe(shareText('english', link())); expect(buttons(r)).toEqual(['SHARE:pidgin', 'SHARE:yoruba', 'SHARE:friend']);
+    expect(link()).toBe('https://wa.me/2348000000000?text=Hi%20Unbarmore%20UNBAR-TEST');
+  });
+  it('SHARE PIDGIN, SHARE YORUBA and SHARE FRIEND give those; the buttons offer the other three', async () => {
+    free();
+    for (const [word, kind] of [['PIDGIN', 'pidgin'], ['YORUBA', 'yoruba'], ['FRIEND', 'friend'], ['ENGLISH', 'english']] as const) {
+      const r = await say(OWNER, `share ${word.toLowerCase()}`); expect(body(r), word).toBe(shareText(kind, link())); expect(buttons(r), word).not.toContain(`SHARE:${kind}`); expect(buttons(r)).toHaveLength(3);
+    }
+  });
+  it('tapping a language button gives that message; a made-up one gives nothing', async () => {
+    free(); expect(body(await press(OWNER, 'SHARE:yoruba'))).toBe(shareText('yoruba', link()));
+    const bad = await press(OWNER, 'SHARE:klingon'); expect(bad).not.toContain('14 days'); expect(bad).not.toContain('Unbarmore on WhatsApp');
+  });
+  it('REFER shows how many shops were brought and how many paid, with names and a status only, and points to SHARE (no bare link any more)', async () => {
+    free();
+    h.state.tables.businesses = [
+      { id: 'x1', name: 'Kemi Stores', created_at: '2026-12-20T10:00:00Z', referred_by_business_id: 'b1', referral_reward_paid: true, subscription_tier: 'starter_5k', subscription_expires_at: new Date(Date.now() + 86_400_000).toISOString() },
+      { id: 'x2', name: 'Bola Shop', created_at: '2026-12-19T10:00:00Z', referred_by_business_id: 'b1', referral_reward_paid: false, subscription_tier: 'trial', subscription_expires_at: null },
+      { id: 'x4', name: 'Ada Lapsed', created_at: '2026-12-01T10:00:00Z', referred_by_business_id: 'b1', referral_reward_paid: true, subscription_tier: 'free_limited', subscription_expires_at: '2026-12-10T10:00:00Z' },
+      { id: 'x3', name: 'Tunde Fabrics', created_at: '2026-12-18T10:00:00Z', referred_by_business_id: 'b1', referral_reward_paid: false, subscription_tier: 'trial', subscription_expires_at: null },
+    ];
+    h.state.tables.transactions = [{ business_id: 'x2', status: 'confirmed' }];
+    const t = body(await say(OWNER, 'REFER'));
+    expect(t).toContain('You have brought *4 shops*: *2* paid.'); expect(t).toContain('✅ Kemi Stores: paid'); expect(t).toContain('✅ Ada Lapsed: paid');   // a shop that paid once and has since lapsed still counts: the reward was earned
+    expect(t).toContain('✅ Kemi Stores: paid'); expect(t).toContain('🟢 Bola Shop: using it'); expect(t).toContain('⏳ Tunde Fabrics: joined');
+    expect(t).toContain('send *SHARE*'); expect(t).not.toMatch(/wa\.me/); expect(t).not.toMatch(/₦[\d,]+ (in sales|revenue)/);
+  });
+  it('REFER with nobody brought yet tells them how to start', async () => {
+    free(); h.state.tables.businesses = []; const t = body(await say(OWNER, 'REFER'));
+    expect(t).toContain('You have not brought a shop yet. Send *SHARE*');
   });
 });

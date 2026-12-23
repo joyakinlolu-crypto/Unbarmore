@@ -117,7 +117,7 @@ const BUTTON_CAPABILITY: Record<string, Capability> = {
   QPAID: 'invoice_mark_paid', QPM: 'invoice_mark_paid', QEXT: 'invoice_extend', QCAN: 'invoice_cancel',
   MSA: 'accept_margin_shield',
   BOOST1: 'view_subscription', BOOST2: 'view_subscription', PLANS: 'view_subscription', PAY: 'view_subscription',
-  BUYV1: 'buy_credits', BUYV3: 'buy_credits', PAYOUT: 'view_wallet', WITHDRAW: 'view_wallet',
+  BUYV1: 'buy_credits', BUYV3: 'buy_credits', PAYOUT: 'view_wallet', WITHDRAW: 'view_wallet', SHARE: 'view_wallet',
   BTN_CHASE_DEBT: 'chase_debtors', WINBACK: 'customer_outreach', BTN_EXPORT_PDF: 'view_statement', DASHLINK: 'open_dashboard',
 };
 export const buttonCapability = (id: string): Capability | 'unknown_button' => BUTTON_CAPABILITY[id.split(':')[0] ?? ''] ?? 'unknown_button';

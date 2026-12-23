@@ -48,7 +48,8 @@ import {
 import { balanceReply } from '../flows/balance.js';
 import { parseBalanceCommand, parseMonthStatement } from '../lib/balanceStatement.js';
 import { chaseDebtsReply, deadStockPromoReply, statementReply } from '../flows/reports.js';
-import { linkReferrer, lookupReferrer, REF_CODE_RE } from '../flows/referral.js';
+import { linkReferrer, lookupReferrer, referredLines, referredShops, REF_CODE_RE } from '../flows/referral.js';
+import { parseShareKind, referralLink, SHARE_KINDS, SHARE_LABEL, shareText, type ShareKind } from '../lib/shareText.js';
 import { parseChaseCommand, parsePromise } from '../lib/debtReminders.js';
 import { recordPromise } from '../flows/promises.js';
 import { occurredAt } from '../lib/sentAt.js';
@@ -1030,9 +1031,10 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   // reply from a staff member goes to the AI instead of being refused as a wallet command.
   defineRoute({ id: 'use-credit', match: (c) => (c.actor.isStaff ? ['USE CREDIT', 'USE MY CREDIT'] : ['USE CREDIT', 'USE MY CREDIT', 'CREDIT']).includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, true) }),
   defineRoute({ id: 'keep-cash', match: (c) => (c.actor.isStaff ? ['KEEP CASH', 'KEEP MY CASH'] : ['KEEP CASH', 'CASH', 'KEEP MY CASH']).includes(c.upper), capability: 'view_wallet', run: (c) => setRenewalCredit(c.actor, false) }),
+  // SHARE: the message to post on a WhatsApp status or forward to a friend, ready to send. SHARE PIDGIN / SHARE YORUBA / SHARE FRIEND for the others.
+  defineRoute({ id: 'share', match: (c) => c.upper.match(/^SHARE(?:\s+(ENGLISH|PIDGIN|YORUBA|FRIEND))?$/), capability: 'view_wallet', run: (c, m) => shareReply(c.actor, parseShareKind(m?.[1]) ?? 'english') }),
   defineRoute({ id: 'refer-wallet', match: (c) => ['REFER', 'WALLET', 'REFERRAL'].includes(c.upper), capability: 'view_wallet', run: async (c) => {
     const { actor } = c; const b = actor.business;
-    const link = `https://wa.me/${env.WHATSAPP_DISPLAY_NUMBER}?text=${encodeURIComponent(`Hi Unbarmore, I was referred by ${b.name} (${b.referral_code})`)}`;
     const sum = await referralSummary(b.id);              // releases anything whose hold has ended, then reads the live numbers
     const wallet = sum ? sum.available : Number(b.referral_wallet_ngn);
     const pend = await pendingPayout(b.id);
@@ -1043,7 +1045,8 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
       `• They only need to say they were referred by *${b.name}* when they join (or use your code *${b.referral_code}*).`,
       `• A new reward stays *pending* for ${REFERRAL.HOLD_DAYS.monthly} days (${REFERRAL.HOLD_DAYS.annual} days if they pay yearly) in case the payment is refunded, then becomes available. Cash out from ${ngn(REFERRAL.WITHDRAW_MIN_NGN)}: type *WITHDRAW*. Or send *USE CREDIT* to take it off your own renewal instead.`,
       pend ? `\n⏳ Payout pending: ${ngn(pend.amountNgn)} → ${pend.bankName ?? 'bank'} ${maskAccount(pend.accountNumber)}${pend.ref ? ` (${pend.ref})` : ''}` : '',
-      '', 'Forward this to other shop owners 👇', link,
+      '', ...referredLines(await referredShops(b.id)),
+      '', 'To bring a shop: send *SHARE* for a message ready to post on your status or forward to a friend.',
     );
     if (wallet >= REFERRAL.WITHDRAW_MIN_NGN && !pend) r.button('WITHDRAW', '💸 Withdraw cash');
     return r;
@@ -1130,6 +1133,14 @@ function welcomeReply(actor: Actor): Reply {
   const r = reply(actor.phone).text(...welcomeLines(actor.business.name)).button('LOGHOW', '📝 Log a sale');
   if (can(actor, 'chase_debtors')) r.button('BTN_CHASE_DEBT', '💬 Ask for my money');       // staff are not offered a button they cannot use
   return r.button('HELP:more', '🆘 Help');
+}
+
+/** The share message, and nothing else, so the owner can post or forward it as it is. The buttons switch language. */
+function shareReply(actor: Actor, kind: ShareKind): Reply {
+  const b = actor.business;
+  const r = reply(actor.phone).text(shareText(kind, referralLink(env.WHATSAPP_DISPLAY_NUMBER, b.referral_code)));
+  SHARE_KINDS.filter((k) => k !== kind).slice(0, 3).forEach((k) => r.button(`SHARE:${k}`, SHARE_LABEL[k]));
+  return r;
 }
 
 /**
@@ -1303,6 +1314,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'BUYV1': case 'BUYV3': return actor.isStaff ? reply(actor.phone).text('Only the owner can buy video credits.') : startCreditPurchase(actor, 'BUYV3');
     case 'QRY': return clarifyAnswer(actor, a);
     case 'PLANS': return plansMenu(actor);
+    case 'SHARE': { const k = parseShareKind(a); return k ? shareReply(actor, k) : null; }
     case 'PAY': {
       const tier = a as 'lite' | 'starter_5k' | 'growth_15k';
       const cycle = b2 as 'monthly' | 'annual';
