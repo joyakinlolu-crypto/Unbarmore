@@ -7,7 +7,7 @@ import { PRICE, type ShopStatus } from './adminMetrics';
 
 const DAY = 86_400_000, HOUR = 3_600_000;
 
-export interface RevShop { id: string; name: string; tier: string; cycle: string; status: ShopStatus; createdAt: string; trialEndsAt: string; expiresAt: string; hasEntries: boolean; activeDays7: number; entries7: number; revenue30: number }
+export interface RevShop { id: string; name: string; phone: string; tier: string; cycle: string; status: ShopStatus; createdAt: string; trialEndsAt: string; expiresAt: string; hasEntries: boolean; activeDays7: number; entries7: number; revenue30: number }
 export interface Attempt { business_id: string; tier: string; cycle: string; method: 'card' | 'transfer'; source: 'whatsapp' | 'web'; amount_ngn: number; paystack_reference: string | null; created_at: string }
 /** A successful plan charge: from the webhook's record of it. `tier` is null for a renewal Paystack took by itself (the charge does not say which plan). */
 export interface PlanPayment { business_id: string; reference: string; amount_ngn: number; at: string; tier: string | null }
@@ -48,7 +48,7 @@ export function attemptStats(attempts: Attempt[], payments: PlanPayment[], now: 
     whatsapp: stat(rows.filter((a) => a.source === 'whatsapp'), refs, now), web: stat(rows.filter((a) => a.source === 'web'), refs, now) };
 }
 
-export interface Abandoned { id: string; name: string; tier: string; cycle: string; method: string; source: string; amount: number; at: string; hoursAgo: number }
+export interface Abandoned { id: string; name: string; phone: string; tier: string; cycle: string; method: string; source: string; amount: number; at: string; hoursAgo: number }
 /** Shops that were given a payment link, did not pay it, and are still not paying: one line each (their latest link), newest first. Links under an hour old are left alone. */
 export function abandoned(attempts: Attempt[], payments: PlanPayment[], shops: RevShop[], now: number, days = 14): Abandoned[] {
   const refs = new Set(payments.map((p) => p.reference));
@@ -66,7 +66,7 @@ export function abandoned(attempts: Attempt[], payments: PlanPayment[], shops: R
     if (!shop || isPayingNow(shop, now)) continue;
     // Any later paid link from the same shop, or this one paid, means it did pay.
     if (attempts.some((x) => x.business_id === a.business_id && x.created_at >= a.created_at && x.paystack_reference && refs.has(x.paystack_reference))) continue;
-    out.push({ id: shop.id, name: shop.name, tier: a.tier, cycle: a.cycle, method: a.method, source: a.source, amount: Number(a.amount_ngn), at: a.created_at, hoursAgo: Math.round((now - new Date(a.created_at).getTime()) / HOUR) });
+    out.push({ id: shop.id, name: shop.name, phone: shop.phone, tier: a.tier, cycle: a.cycle, method: a.method, source: a.source, amount: Number(a.amount_ngn), at: a.created_at, hoursAgo: Math.round((now - new Date(a.created_at).getTime()) / HOUR) });
   }
   return out.sort((x, y) => y.at.localeCompare(x.at));
 }
@@ -85,7 +85,7 @@ export function readyToPay(shops: RevShop[], attempts: Attempt[], now: number): 
     .sort((a, b) => b.revenue30 - a.revenue30);
 }
 
-export interface Lapsed { id: string; name: string; lastTier: string | null; lastAmount: number; monthly: number; endedAt: string; daysAgo: number; activeDays7: number }
+export interface Lapsed { id: string; name: string; phone: string; lastTier: string | null; lastAmount: number; monthly: number; endedAt: string; daysAgo: number; activeDays7: number }
 /** Shops that paid for a plan before and are not paying now, with what that was worth a month. Biggest first. */
 export function lapsedPlans(shops: RevShop[], payments: PlanPayment[], now: number): { rows: Lapsed[]; monthlyLost: number } {
   const last = new Map<string, PlanPayment>();
@@ -97,7 +97,7 @@ export function lapsedPlans(shops: RevShop[], payments: PlanPayment[], now: numb
     const price = p.tier ? (PRICE as Record<string, { monthly: number; annual: number }>)[p.tier] : undefined;
     // A charge that does not say its plan (a renewal Paystack took by itself): a payment of ₦60,000 or more can only have been a year, so spread it over 12 months.
     const monthly = Math.round(price ? (p.amount_ngn >= price.annual * 12 * 0.9 ? price.annual : price.monthly) : p.amount_ngn >= 60_000 ? p.amount_ngn / 12 : p.amount_ngn);
-    rows.push({ id: s.id, name: s.name, lastTier: p.tier, lastAmount: Number(p.amount_ngn), monthly, endedAt: s.expiresAt, daysAgo: Math.max(0, Math.floor((now - new Date(s.expiresAt).getTime()) / DAY)), activeDays7: s.activeDays7 });
+    rows.push({ id: s.id, name: s.name, phone: s.phone, lastTier: p.tier, lastAmount: Number(p.amount_ngn), monthly, endedAt: s.expiresAt, daysAgo: Math.max(0, Math.floor((now - new Date(s.expiresAt).getTime()) / DAY)), activeDays7: s.activeDays7 });
   }
   rows.sort((a, b) => b.monthly - a.monthly);
   return { rows, monthlyLost: rows.reduce((a, r) => a + r.monthly, 0) };

@@ -4,7 +4,7 @@ import { abandoned, attemptStats, funnel, isPayingNow, lapsedPlans, planIncome, 
 const NOW = Date.parse('2026-12-22T10:00:00Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 const H = 3_600_000, D = 86_400_000;
-const shop = (o: Partial<RevShop> & { id: string }): RevShop => ({ name: `Shop ${o.id}`, tier: 'free_limited', cycle: 'monthly', status: 'trying', createdAt: ago(10 * D), trialEndsAt: ago(3 * D), expiresAt: ago(3 * D), hasEntries: true, activeDays7: 2, entries7: 6, revenue30: 100000, ...o });
+const shop = (o: Partial<RevShop> & { id: string }): RevShop => ({ name: `Shop ${o.id}`, phone: `2348030000${o.id.length}${o.id.charCodeAt(0) % 10}`, tier: 'free_limited', cycle: 'monthly', status: 'trying', createdAt: ago(10 * D), trialEndsAt: ago(3 * D), expiresAt: ago(3 * D), hasEntries: true, activeDays7: 2, entries7: 6, revenue30: 100000, ...o });
 const att = (o: Partial<Attempt> & { business_id: string }): Attempt => ({ tier: 'starter_5k', cycle: 'monthly', method: 'card', source: 'whatsapp', amount_ngn: 10000, paystack_reference: null, created_at: ago(5 * H), ...o });
 const pay = (o: Partial<PlanPayment> & { business_id: string }): PlanPayment => ({ reference: 'r', amount_ngn: 10000, at: ago(2 * D), tier: 'starter_5k', ...o });
 
