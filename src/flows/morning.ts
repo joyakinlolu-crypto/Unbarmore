@@ -120,14 +120,15 @@ function quoteFocus(q: QuoteDue): string {
 export function composeMorning(f: MorningFacts): MorningMessage {
   const inq = (f.inquiries ?? []).slice(0, 3), inst = (f.instalments ?? []).slice(0, 2), quotes = (f.quotes ?? []).slice(0, 2), debts = f.debts.slice(0, 3), quiet = f.quiet.slice(0, 1), ro = f.runningOut?.[0], low = ro ? [] : f.lowStock.slice(0, 1);
   const lines: string[] = [`☀️ *Good morning, ${f.businessName}!*`];
+  const y: string[] = [];       // what happened yesterday (and what is waiting): it comes AFTER "Follow up today" when there is something to follow up
   const unconfirmed = Math.max(0, f.unconfirmed ?? 0), prods = Math.max(0, f.productsUpdated ?? 0), custs = Math.max(0, f.customersAdded ?? 0), touched = prods + custs;
-  if (f.yesterday && f.yesterday.count > 0) { lines.push(`Yesterday: ${f.yesterday.line}`); if (f.praise) lines.push(...praiseLines(f.praise)); }
-  else if (unconfirmed > 0) lines.push('Nothing was *confirmed* yesterday.');
-  else if (touched > 0) lines.push(`${doneLine(prods, custs)} yesterday. That is not a sale, so no sales were recorded.`);
-  else lines.push('Nothing was recorded yesterday.');
-  if (unconfirmed > 0) lines.push(`⚠️ *${unconfirmed} ${unconfirmed === 1 ? 'entry' : 'entries'}* you logged ${unconfirmed === 1 ? 'is' : 'are'} waiting for your ✅ *Confirm*. Until you tap it, ${unconfirmed === 1 ? 'it is' : 'they are'} not counted in your sales or profit. Scroll up to that message and tap ✅ Confirm (or ✖ to cancel).`);
+  if (f.yesterday && f.yesterday.count > 0) { y.push(`Yesterday: ${f.yesterday.line}`); if (f.praise) y.push(...praiseLines(f.praise)); }
+  else if (unconfirmed > 0) y.push('Nothing was *confirmed* yesterday.');
+  else if (touched > 0) y.push(`${doneLine(prods, custs)} yesterday. That is not a sale, so no sales were recorded.`);
+  else y.push('Nothing was recorded yesterday.');
+  if (unconfirmed > 0) y.push(`⚠️ *${unconfirmed} ${unconfirmed === 1 ? 'entry' : 'entries'}* you logged ${unconfirmed === 1 ? 'is' : 'are'} waiting for your ✅ *Confirm*. Until you tap it, ${unconfirmed === 1 ? 'it is' : 'they are'} not counted in your sales or profit. Scroll up to that message and tap ✅ Confirm (or ✖ to cancel).`);
 
-  if (f.firstDays) { const fd = firstDaysLines(f.firstDays); if (fd.length) lines.push('', ...fd); }
+  if (f.firstDays) { const fd = firstDaysLines(f.firstDays); if (fd.length) y.push('', ...fd); }
 
   const items = [
     ...debts.map(debtLine),
@@ -138,7 +139,6 @@ export function composeMorning(f: MorningFacts): MorningMessage {
     ...(ro ? [`• ${runOutLine(ro)}`] : []),
     ...low.map((p) => `• ${p.name}: only ${p.left} left`),
   ];
-  if (items.length) lines.push('', '*Follow up today:*', ...items);
 
   const urgent = debts.find((d) => d.late !== null && d.late >= 0);
   const upcoming = debts.find((d) => d.late !== null && d.late < 0);
@@ -156,11 +156,14 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   else if ((!f.yesterday || f.yesterday.count === 0) && touched > 0) focus = '👉 Now tell me what you *sold*, like _Sold 2 lace 40k_ or _Did braids for Ada 15k_, and I will show what you received and what is still owed.';
   else if (!f.yesterday || f.yesterday.count === 0) focus = '👉 Send me yesterday\'s sales and spending in one voice note and I\'ll show you what you received and what is still owed.';
   else focus = '👉 Have a great day! Send a voice note when the first sale or expense happens.';
-  lines.push('', focus);
+  const closing: string[] = [focus];     // the "start with" line and the tap-to-send link go right under the follow-up list
   const target = urgent ?? (debts[0] && debts[0].late === null ? debts[0] : undefined);
   const link = target ? waLink(target.phone, reminderText({ customer: target.name, amountNgn: target.amount, business: f.businessName, days: target.age })) : null;
-  if (target && link) lines.push(`👉 Tap to send ${firstName(target.name)}'s reminder: ${link}`);
-  else if (!target && inq[0]) lines.push(inq[0].link ? `👉 Tap to send ${firstName(labelOf(inq[0]))}'s message: ${inq[0].link}` : `💬 _${inq[0].customer_name ? `You have no number for ${firstName(inq[0].customer_name)}` : 'No name or number for this one'}. Open that chat and send:_ "${inq[0].text}"`);
+  if (target && link) closing.push(`👉 Tap to send ${firstName(target.name)}'s reminder: ${link}`);
+  else if (!target && inq[0]) closing.push(inq[0].link ? `👉 Tap to send ${firstName(labelOf(inq[0]))}'s message: ${inq[0].link}` : `💬 _${inq[0].customer_name ? `You have no number for ${firstName(inq[0].customer_name)}` : 'No name or number for this one'}. Open that chat and send:_ "${inq[0].text}"`);
+  // Follow up today comes first, because it is the part that earns money and WhatsApp hides everything after the first screen behind "Read more".
+  if (items.length) lines.push('', '*Follow up today:*', ...items, '', ...closing, '', ...y);
+  else lines.push(...y, '', ...closing);
   if (f.isMonday && f.inquiryWeek && f.inquiryWeek.opened > 0) {
     const w = f.inquiryWeek;
     lines.push('', `🙋 *Asked your price last week:* ${w.opened}. ${w.won} bought${w.wonNgn ? ` (${ngn(w.wonNgn)})` : ''}${w.lost ? `, ${w.lost} got no answer${w.lostQuotedNgn ? ` (about ${ngn(w.lostQuotedNgn)})` : ''}` : ''}.`);

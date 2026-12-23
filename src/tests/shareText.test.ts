@@ -7,7 +7,7 @@ describe('the messages a shop posts to bring another shop', () => {
   it('every kind carries the link and the real 14 days free; Yoruba says it in Yoruba', () => {
     for (const k of SHARE_KINDS) expect(shareText(k, LINK), k).toContain(LINK);
     for (const k of ['english', 'pidgin', 'friend'] as const) expect(shareText(k, LINK), k).toMatch(/14 days/);
-    expect(shareText('yoruba', LINK)).toContain('Ọjọ́ mẹ́rìnlá gbako láti lò ó lọ́fẹ̀ẹ́!');
+    expect(shareText('yoruba', LINK)).toContain('Ọjọ́ mẹ́rìnlá gbako loni láti lò ó lọ́fẹ̀ẹ́!');
   });
   it('they say what the product really does (voice note, books, who owes me, branded receipt, reminders), in every language', () => {
     for (const k of ['english', 'pidgin', 'friend'] as const) { const t = shareText(k, LINK); expect(t, k).toMatch(/voice note|talk my sales/); expect(t, k).toMatch(/receipt/); expect(t, k).toMatch(/owe/); expect(t, k).toMatch(/reminder/); }
@@ -20,10 +20,10 @@ describe('the messages a shop posts to bring another shop', () => {
     expect(referralLink('2348000000000', 'UNBAR-AB23')).toBe(LINK);
     expect(SHARE_KINDS).toEqual(['english', 'pidgin', 'yoruba', 'friend']); expect(SHARE_KINDS.every((k) => SHARE_LABEL[k])).toBe(true);
   });
-  it('the Yoruba is exactly the owner\'s wording, in her paragraphs, with the link last (only the pasted "(14 days)loni" was dropped)', () => {
+  it('the Yoruba is exactly the owner\'s wording, in the same paragraphs, with the link last (only the pasted "(14 days)" was dropped; "loni" is back where the owner put it)', () => {
     const y = shareText('yoruba', LINK);
     expect(y.startsWith('Mo fi òpin sí kiko àwọn ọjà mi sínú orí mi. 📒\n\nMo kan fi ohun ránṣẹ́ sí *Unbarmore* lórí WhatsApp')).toBe(true);
-    expect(y.split('\n\n')).toHaveLength(5); expect(y.endsWith(`Ọjọ́ mẹ́rìnlá gbako láti lò ó lọ́fẹ̀ẹ́! ${LINK}`)).toBe(true); expect(y).not.toMatch(/\(14 days\)|loni/);
+    expect(y.split('\n\n')).toHaveLength(5); expect(y.endsWith(`Ọjọ́ mẹ́rìnlá gbako loni láti lò ó lọ́fẹ̀ẹ́! ${LINK}`)).toBe(true); expect(y).not.toMatch(/\(14 days\)/); expect(y).toContain('gbako loni láti');
   });
   it('the word a shop types or taps maps to a kind; anything else is nothing', () => {
     expect(parseShareKind('PIDGIN')).toBe('pidgin'); expect(parseShareKind(' Yoruba ')).toBe('yoruba'); expect(parseShareKind('friend')).toBe('friend');
