@@ -1,5 +1,6 @@
 import { isPaidTier } from './tiers';
 import 'server-only';
+import { requireAdmin } from './admin';
 import { db } from './supabase';
 import { watDate } from './format';
 import { profitFromRow, type ProfitView } from './profit';
@@ -21,6 +22,7 @@ type B = { id: string; name: string; owner_phone: string; subscription_tier: str
 
 /** One row per real shop, with the numbers the list and overview need. A handful of queries: fine at pilot scale (hundreds of shops). */
 export async function loadShops(): Promise<ShopRow[]> {
+  await requireAdmin();     // every admin number is read behind its own admin check, not only behind the page layout and the proxy
   const since7 = new Date(Date.now() - 7 * DAY).toISOString(), since30 = new Date(Date.now() - 30 * DAY).toISOString();
   const bs = await db.from('businesses').select('*').order('created_at', { ascending: false }).limit(500);
   if (bs.error) throw new Error(`businesses: ${bs.error.message}`);

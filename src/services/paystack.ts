@@ -3,6 +3,7 @@ import { env } from '../config/env.js';
 import { BOOST_PACKS, PRICES_NGN, REFERRAL, packFor, type BoostPackId, type PaidTierId } from '../config/plans.js';
 import { liteEnabled } from '../config/lite.js';
 import { foundingPrice } from '../lib/pricing.js';
+import { hexEqual } from '../lib/hexEqual.js';
 import { addBoostDays, addVideoCredits, db, getBusiness, type Business } from '../db/supabase.js';
 import { parseReversalEvent, isReversalEvent } from '../lib/referralHold.js';
 import { applyReversal } from './referralHold.js';
@@ -24,8 +25,7 @@ export class PaymentsNotLiveError extends Error {
 export function verifyPaystackSignature(rawBody: Buffer, header: string | undefined): boolean {
   if (!header || !paymentsLive()) return false;
   const expected = crypto.createHmac('sha512', env.PAYSTACK_SECRET_KEY!).update(rawBody).digest('hex');
-  if (header.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(header, 'hex'), Buffer.from(expected, 'hex'));
+  return hexEqual(header, expected);
 }
 
 const PLAN_CODES: Record<PaidTier, Record<Interval, string>> = {

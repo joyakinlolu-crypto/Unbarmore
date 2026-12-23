@@ -1,5 +1,6 @@
 import type { NextConfig } from 'next';
 import withSerwistInit from '@serwist/next';
+import { SECURITY_HEADERS } from './src/lib/securityHeaders';
 
 const withSerwist = withSerwistInit({
   swSrc: 'src/sw.ts',
@@ -18,11 +19,7 @@ const config: NextConfig = {
     return [
       {
         source: '/(.*)',
-        headers: [
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-        ],
+        headers: SECURITY_HEADERS,
       },
       // Signed-in pages and the API are for one person: no browser, proxy or CDN may keep a copy.
       ...['/dashboard/:path*', '/advisor/:path*', '/charts/:path*', '/ledger/:path*', '/settings/:path*', '/api/:path*', '/auth/:path*', '/login', '/admin/:path*']
