@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { abandoned, attemptStats, funnel, isPayingNow, lapsedPlans, planIncome, readyToPay, type Attempt, type PlanPayment, type RevShop } from '@/lib/revenueMetrics';
+import { abandoned, attemptStats, funnel, isPayingNow, lapsedPlans, nameKey, planIncome, readyToPay, repeatGroups, type Attempt, type PlanPayment, type RevShop } from '@/lib/revenueMetrics';
 
 const NOW = Date.parse('2026-12-22T10:00:00Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -94,5 +94,28 @@ describe('what we lost', () => {
 describe('plan income', () => {
   it('adds the plan payments of the last 30 days and counts the shops', () => {
     expect(planIncome([pay({ business_id: 'a', amount_ngn: 25000 }), pay({ business_id: 'a', amount_ngn: 25000, at: ago(5 * D) }), pay({ business_id: 'b', amount_ngn: 5000 }), pay({ business_id: 'c', amount_ngn: 9999, at: ago(45 * D) })], NOW)).toEqual({ ngn: 55000, payments: 3, shops: 2 });
+  });
+});
+
+describe('the same business name on different numbers', () => {
+  it('nameKey keeps what makes a name that business: ignores case, accents, punctuation, filler words and plurals, and the word order; gives nothing for a name with nothing distinctive', () => {
+    expect(nameKey("Ada's Fabrics Ltd")).toBe(nameKey('ADA FABRIC STORES')); expect(nameKey('Bọla Hair & Beauty')).toBe(nameKey('beauty hair bola'.replace('bola', 'Bọla')));
+    expect(nameKey('Kemi  Stores')).toBe('kemi'); expect(nameKey('Ada Fabrics')).not.toBe(nameKey('Ada Foods'));
+    for (const n of ['My Business', 'The Shop', '', 'A', 'Ltd Nigeria']) expect(nameKey(n), n).toBe('');
+  });
+  it('groups shops with the same name under 2 or more different phone numbers, newest group first, and says whether one of them is paying', () => {
+    const shops = [
+      shop({ id: 'a1', name: 'Ada Fabrics', phone: '2348030000001', createdAt: ago(40 * D) }), shop({ id: 'a2', name: 'ADA FABRIC STORE', phone: '2348030000002', createdAt: ago(5 * D) }),
+      shop({ id: 'k1', name: 'Kemi Hair', phone: '2348030000003', createdAt: ago(30 * D), tier: 'starter_5k', expiresAt: new Date(NOW + 9 * D).toISOString() }), shop({ id: 'k2', name: "Kemi's Hair", phone: '2348030000004', createdAt: ago(12 * D) }),
+      shop({ id: 'z1', name: 'Zainab Bakes', phone: '2348030000005' }),
+    ];
+    const g = repeatGroups(shops, NOW);
+    expect(g.map((x) => x.shops.map((s) => s.id))).toEqual([['a1', 'a2'], ['k1', 'k2']]);          // the group with the newest sign-up first; oldest first inside a group
+    expect(g.map((x) => x.paid)).toEqual([false, true]); expect(g[0]).toMatchObject({ firstAt: ago(40 * D), lastAt: ago(5 * D) });
+  });
+  it('one shop that appears twice on the SAME number, nameless shops and one-off names are not flagged', () => {
+    expect(repeatGroups([shop({ id: 'x1', name: 'Ada Fabrics', phone: '2348031111111' }), shop({ id: 'x2', name: 'Ada Fabrics', phone: '2348031111111' })], NOW)).toEqual([]);
+    expect(repeatGroups([shop({ id: 'n1', name: 'My Business', phone: '2348032222221' }), shop({ id: 'n2', name: 'My Business', phone: '2348032222222' })], NOW)).toEqual([]);
+    expect(repeatGroups([], NOW)).toEqual([]);
   });
 });

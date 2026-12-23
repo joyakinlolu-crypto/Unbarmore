@@ -8,6 +8,7 @@ export const metadata = { title: 'Revenue' };
 const PLAN: Record<string, string> = { lite: 'Lite', starter_5k: 'Starter', growth_15k: 'Growth', trial: 'Trial', free_limited: 'Free', boost: 'Boost' };
 const plan = (t: string | null) => (t ? PLAN[t] ?? t : 'a plan');
 const ago = (h: number) => (h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`);
+const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Lagos' });
 const rate = (r: number | null) => (r === null ? 'not enough yet' : `${r}% paid`);
 
 const Card = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
@@ -74,6 +75,23 @@ export default async function Revenue() {
           empty="Nobody has lapsed."
           rows={r.lapsed.rows.map((l) => ({ id: l.id, name: l.name, message: followUpLink(l.phone, lapsedMessage({ shop: l.name, tier: l.lastTier, endedAt: l.endedAt })), note: `${plan(l.lastTier)} · ${ngn(l.monthly)}/month · ended ${l.daysAgo}d ago${l.activeDays7 > 0 ? ` · still active ${l.activeDays7}/7 days` : ''}` }))} />
       </div>
+
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <h3 className="font-semibold">👯 Same business name on different numbers</h3>
+        <p className="mt-1 text-xs text-slate-500">Often one person starting a new free trial on a new number. Only a hint: two real shops can share a name, so look at the dates and plans before you decide anything.</p>
+        {r.repeats.length === 0 ? <p className="mt-2 text-sm text-slate-400">None. Every business name is on one number.</p> : (
+          <ul className="mt-2 space-y-3 text-sm">
+            {r.repeats.map((g) => (
+              <li key={g.key} className="rounded-xl bg-slate-50 p-3">
+                <p className="text-xs font-semibold text-slate-500">{g.shops.length} sign-ups{g.paid ? ' · one is paying' : ' · none paying'}</p>
+                <ul className="mt-1 divide-y divide-slate-100">
+                  {g.shops.map((s) => <li key={s.id} className="flex justify-between gap-3 py-1.5"><Link href={`/admin/shops/${s.id}`} className="font-medium text-royal">{s.name}</Link><span className="text-right text-slate-500">…{s.phone.slice(-4)} · {PLAN[s.tier] ?? s.tier}{s.paying ? ' ✅' : ''} · joined {dayLabel(s.createdAt)}</span></li>)}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
