@@ -21,6 +21,16 @@ export function parseAbout(raw: string): string | null {
   return t.length > 120 ? `${t.slice(0, 117).trimEnd()}…` : t;
 }
 
+/**
+ * At the products/services tap, someone may type what they sell instead ("Ankara and lace"). That is only taken as the answer when it really describes a business: two or more
+ * words, or one word of five letters or more. "hmm", "ok", "lace?" are not, so they get the tap prompt instead of being saved as a business description. Pure.
+ */
+export function describedBusiness(raw: string): string | null {
+  const about = parseAbout(raw);
+  if (!about) return null;
+  return raw.trim().split(/\s+/).length >= 2 || about.replace(/[^\p{L}]/gu, '').length >= 5 ? about : null;
+}
+
 export type Kind = 'products' | 'services' | 'both';
 
 /** "Do you sell products, offer services, or both?" in any form: a tap id ("products"), or typed ("I sell goods", "service", "both o", "na services"). null = not clear. */

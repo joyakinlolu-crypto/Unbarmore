@@ -82,7 +82,7 @@ import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
-import { nameAskDue } from '../lib/nameGate.js';
+import { aboutAskDue, nameAskDue } from '../lib/nameGate.js';
 import { forgetPhoto, markPhotoUsed, recallPhoto, rememberPhoto, shouldKeepPhoto } from '../lib/lastPhoto.js';
 import { askNameAndPriceForPhoto, flyerFromRememberedPhoto, photoNextStepReply } from '../flows/flyerFromPhoto.js';
 import { parseBrandCommand } from '../lib/brandColour.js';
@@ -91,7 +91,7 @@ import { recordLimitHit } from '../lib/limitHits.js';
 import { shopKind, isServiceShop } from '../lib/shopKind.js';
 import { paidByDefault } from '../lib/paidByDefault.js';
 import { aboutQuestion, firstWinLines, introLines, kindQuestion, parseArrival, shortWelcomeLines, type Hook } from '../lib/arrival.js';
-import { isSkip, parseAbout, parseHeard, parseKind, type Heard, type Kind } from '../lib/onboardingAnswers.js';
+import { describedBusiness, isSkip, parseAbout, parseHeard, parseKind, type Heard, type Kind } from '../lib/onboardingAnswers.js';
 import { looksLikeRooms } from '../lib/roomsGuess.js';
 import { adminAlertCommand, deleteDataRequest, missedAlertsReply } from '../flows/adminAlerts.js';
 import { deliverHeldVideos } from '../flows/videoDelivery.js';
@@ -232,10 +232,21 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
       if (r && !r.isEmpty) {
         // Still no business name? Ask softly on the 3rd and 6th reply AFTER the first win (the first reply is the win itself), inside the same message (one message per action).
         const asked = await redis.get(UNNAMED_KEY(phone));
+        let nameAskedNow = false;
         if (asked !== null) {
           await redis.sadd(UNNAMED_COUNT_KEY(phone), msg.id);            // a set of message ids: a retry of the same message does not count twice
           const n = await redis.scard(UNNAMED_COUNT_KEY(phone));
-          if (nameAskDue(n)) r.text('', '📝 One more thing: what is your business name? Reply like: _my business is Ada Fabrics_. It shows on your receipts, invoices and flyers.');
+          if (nameAskDue(n)) { nameAskedNow = true; r.text('', '📝 One more thing: what is your business name? Reply like: _my business is Ada Fabrics_. It shows on your receipts, invoices and flyers.'); }
+        }
+        // Sign-up is one tap now, so "what do you sell or do?" is asked here, in words, a few replies after the first win. Once, and only when nothing else is waiting for an answer.
+        if ((await redis.get(ABOUT_ASK_KEY(phone))) !== null) {
+          await redis.sadd(ABOUT_COUNT_KEY(phone), msg.id);
+          const idle = (await getSession(phone).catch(() => null))?.current_state === 'IDLE';
+          if (aboutAskDue(await redis.scard(ABOUT_COUNT_KEY(phone)), nameAskedNow, idle)) {
+            r.text('', ...aboutQuestion(null));
+            await setSession(phone, 'ONBOARDING_ABOUT', { late: true, hook: 'generic' });      // anything else they type (a sale, a command) simply carries on as normal
+            await redis.del(ABOUT_ASK_KEY(phone), ABOUT_COUNT_KEY(phone));
+          }
         }
         await sendReplySafely(r, phone, `reply:${msg.id}`);             // at most once, even if this job runs again after a crash
       }
@@ -484,6 +495,8 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
 const REF_RE = REF_CODE_RE;
 const PHOTO_USED_KEY = (mediaId: string) => `photo_used:${mediaId}`;   // a photo already answered by a typed "make flyer": its own "what should I do with it?" is skipped
 const UNNAMED_KEY = (phone: string) => `unnamed:${phone}`;
+const ABOUT_ASK_KEY = (phone: string) => `about_ask:${phone}`;          // set when sign-up ended without "what do you sell?": it is asked a few replies later
+const ABOUT_COUNT_KEY = (phone: string) => `about_ids:${phone}`;
 const UNNAMED_COUNT_KEY = (phone: string) => `unnamed_ids:${phone}`;   // a SET of message ids (the old key held a plain counter: a new name avoids a WRONGTYPE clash)
 
 async function onboarding(msg: WaInboundMessage, session: Session, profileName: string | null): Promise<Reply> {
@@ -511,14 +524,15 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
     // asked first; the business name is still asked softly after their first result. A voice note cannot be used before setup, so it keeps the full questions below.
     if (arrival.source === 'outreach' && msg.type !== 'audio') {
       await setSession(phone, 'IDLE', {}, biz.id);
-      await redis.del(UNNAMED_COUNT_KEY(phone)); await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400);
+      await redis.del(UNNAMED_COUNT_KEY(phone)); await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400); await armAboutAsk(phone, null);
       return welcomeDone(phone, biz.name, referrer, arrival.hook, null, null, shortWelcomeLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code));
     }
     // The business NAME is asked after the first result, not before it (the shop stays "My Business" until then; see askNameAfterFirstWin).
-    await setSession(phone, 'ONBOARDING_ABOUT', { hook: arrival.hook, skipHeard: heardKnown }, biz.id);
+    await setSession(phone, 'ONBOARDING_KIND', { hook: arrival.hook, skipHeard: heardKnown }, biz.id);
     const intro = introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 2 : 3, arrival.source);
-    // They opened with a voice note: it cannot be used before the shop is set up, so say so kindly. They can answer the questions by voice too.
-    return reply(phone).text(...(msg.type === 'audio' ? ['🎙️ I got your voice note! Answer these quick questions first (you can answer by voice too), then send it again and I will record it.', '', ...intro] : intro));
+    // They opened with a voice note: it cannot be used before the shop is set up, so say so kindly. One tap first, then send it again and it is recorded.
+    return reply(phone).text(...(msg.type === 'audio' ? ['🎙️ I got your voice note! Tap one below first, then send it again and I will record it.', '', ...intro] : intro))
+      .button('ONB_KIND:products', '🛍️ Products').button('ONB_KIND:services', '🛠️ Services').button('ONB_KIND:both', '🔀 Both');
   }
 
   if (session.current_state === 'ONBOARDING_NAME') {
@@ -545,7 +559,7 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
   return reply(phone).text('Type your business name to start.');
 }
 
-// ───────── The first questions: what you sell → products or services → how you heard (name comes AFTER the first win). Every one can be skipped; none can trap a person. ─────────
+// ───────── The first questions: products, services or both (ONE TAP) → how you heard (only if we do not know yet) → the first win. What you sell, in words, and the business name come AFTER the first win. Every one can be skipped; none can trap a person. ─────────
 const ONBOARDING_MAX_AGE_MS = 48 * 3_600_000;
 const hookOf = (p: Record<string, unknown>): Hook => (p.hook === 'flyer' || p.hook === 'debt' || p.hook === 'quiet' || p.hook === 'clarity' || p.hook === 'receipt' || p.hook === 'alert' || p.hook === 'prices' || p.hook === 'asked' ? p.hook : 'generic');
 const kindOf = (p: Record<string, unknown>): Kind | null => (p.kind === 'products' || p.kind === 'services' || p.kind === 'both' ? p.kind : null);
@@ -591,6 +605,8 @@ async function onboardingAbout(actor: Actor, text: string, session: Session): Pr
 }
 async function afterAbout(actor: Actor, about: string | null, p: Record<string, unknown>): Promise<Reply> {
   if (about) await updateBusiness(actor.business.id, { about_business: about }).catch(() => undefined);   // migration 030 not run yet: skip quietly
+  // Asked a few replies after the first win: there is nothing more to ask, so save it, say thanks and let them carry on.
+  if (p.late) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text(about ? `Thanks! 🙌 I will remember that you sell *${about}*.` : 'No problem 👍 Carry on whenever you are ready.'); }
   await setSession(actor.phone, 'ONBOARDING_KIND', { hook: hookOf(p), skipHeard: !!p.skipHeard, about });
   return askKind(actor.phone);
 }
@@ -600,6 +616,9 @@ const askKind = (phone: string): Reply => reply(phone).text(...kindQuestion()).b
 async function onboardingKind(actor: Actor, text: string, session: Session): Promise<Reply> {
   const p = session.pending_payload;
   const kind = parseKind(text);
+  // They typed what they sell instead of tapping ("Ankara and lace"): that is a fine answer. Keep it, and carry on without making them tap.
+  const typedAbout = !kind && !isSkip(text) ? describedBusiness(text) : null;
+  if (typedAbout) { await updateBusiness(actor.business.id, { about_business: typedAbout }).catch(() => undefined); return afterKind(actor, null, { ...p, about: typedAbout }); }
   if (!kind && !isSkip(text) && !p.tries) {
     await setSession(actor.phone, 'ONBOARDING_KIND', { ...p, tries: 1 });
     return reply(actor.phone).text('Just tap one: do you sell *products*, offer *services*, or *both*?').button('ONB_KIND:products', '🛍️ Products').button('ONB_KIND:services', '🛠️ Services').button('ONB_KIND:both', '🔀 Both');
@@ -612,7 +631,7 @@ async function afterKind(actor: Actor, kind: Kind | null, p: Record<string, unkn
   if (p.skipHeard) return finishOnboarding(actor, null, next);
   await setSession(actor.phone, 'ONBOARDING_REFERRAL', { hook: hookOf(p), about: aboutOf(p), kind });
   return reply(actor.phone)
-    .text('*3. How did you hear about Unbarmore?*', 'Tap one, or just type it: _Instagram_, _a friend_, or the *business name or phone number* of the person who told you, so they get thanked.')
+    .text('*How did you hear about Unbarmore?*', 'Tap one, or just type it: _Instagram_, _a friend_, or the *business name or phone number* of the person who told you, so they get thanked.')
     .button('ONB_SRC:facebook', '📘 Facebook').button('ONB_SRC:radio', '📻 Radio').button('ONB_SKIP', 'Skip');
 }
 
@@ -651,6 +670,13 @@ async function referralAnswer(actor: Actor, text: string, session: Session): Pro
 
 const dashLine = (link: string | null) => link ? `📲 *Your dashboard:* ${link}` : '📲 Type *DASHBOARD* any time for your charts.';
 
+/** Sign-up did not ask what the shop sells in words: ask it a few replies after the first win (see the reply loop). */
+async function armAboutAsk(phone: string, about: string | null): Promise<void> {
+  if (about) return;
+  await redis.del(ABOUT_COUNT_KEY(phone));
+  await redis.set(ABOUT_ASK_KEY(phone), '0', 'EX', 14 * 86_400);
+}
+
 /** The shop is still "My Business": start counting replies so the name is asked softly AFTER the first win (see the reply loop). */
 async function startNameAsk(actor: Actor): Promise<void> {
   if (!isUnnamed(actor.business.name)) return;
@@ -661,6 +687,7 @@ async function startNameAsk(actor: Actor): Promise<void> {
 async function finishOnboarding(actor: Actor, referredBy: string | null, p: Record<string, unknown>): Promise<Reply> {
   await setSession(actor.phone, 'IDLE', {});
   await startNameAsk(actor);
+  await armAboutAsk(actor.phone, aboutOf(p));
   const done = welcomeDone(actor.phone, actor.business.name, referredBy, hookOf(p), aboutOf(p), kindOf(p));
   // A guest house, hotel, restaurant or bar keeps a running bill per room or table: ask once, after the welcome. Nothing is switched on unless they say yes.
   if (looksLikeRooms(actor.business.name, aboutOf(p)) && actor.business.tabs_enabled !== true) done.followUp(roomsQuestion(actor.phone));

@@ -15,3 +15,10 @@ export function nameFirstReply(actor: { phone: string; isStaff: boolean }, what:
     ? reply(actor.phone).text(`The owner needs to set the business name first, so it shows on the ${what}. Please ask them.`)
     : reply(actor.phone).text(`🧾 What name should be on your ${what}? Reply like: _my business is Ada Fabrics_. Then ask for the ${what} again. Nothing has been used up.`);
 }
+
+/**
+ * "What do you sell or do?" is asked in words a few replies AFTER the first win (sign-up is one tap), on the first reply from the 5th on that is free to carry it:
+ * not the reply that already carries the business-name question, and only when nothing else is waiting for an answer. Asked once.
+ */
+export const ABOUT_ASK_FROM_REPLY = 5;
+export const aboutAskDue = (repliesSinceOnboarding: number, nameAskedNow: boolean, sessionIsIdle: boolean): boolean => repliesSinceOnboarding >= ABOUT_ASK_FROM_REPLY && !nameAskedNow && sessionIsIdle;

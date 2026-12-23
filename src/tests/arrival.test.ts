@@ -54,7 +54,7 @@ describe('the ready-made links', () => {
   });
 });
 
-describe('the first message explains Unbarmore, then asks ONE thing', () => {
+describe('the first message explains Unbarmore, then asks for ONE TAP', () => {
   const intro = introLines('Ada', false, 3).join('\n');
   it('says what it is and what the person gets, with no outside explanation needed', () => {
     expect(intro).toContain('Welcome to *Unbarmore*, Ada');
@@ -63,20 +63,19 @@ describe('the first message explains Unbarmore, then asks ONE thing', () => {
     expect(intro).toMatch(/English, Pidgin or Yoruba/);
     expect(intro).toMatch(/14 days free/);
   });
-  it('asks only what they sell (the name comes after the first win), and does not push a flyer, video or debt task yet', () => {
-    expect(intro).toContain('*1. What do you sell or do?*');
-    expect(intro).not.toContain('What is your business name?');
+  it('asks ONE tap (products, services or both): nothing is typed before the first result, no name, no "what do you sell" in words, and no flyer, video or debt task yet', () => {
+    expect(intro).toContain('*One tap to start:* do you sell *products*, offer *services*, or *both*?');
+    expect(intro).not.toMatch(/What do you sell or do|What is your business name|quick questions/);
     expect(intro).not.toMatch(/Send ONE product photo|flyer Ankara|owes me 14k/);
-    expect(intro.match(/\*\d\. /g)).toHaveLength(1);
+    expect(intro.match(/\*\d\. /g)).toBeNull();
   });
-  it('tells the truth about how many questions there are, and mentions a saved referral', () => {
-    expect(introLines(null, false, 3).join('\n')).toContain('3 quick questions');
-    expect(introLines(null, true, 2).join('\n')).toContain('2 quick questions');
+  it('explains products and services in one line, and mentions a saved referral only when there is one', () => {
+    expect(intro).toMatch(/_Products_ = things you stock/); expect(intro).toMatch(/_Services_ = your work or time/);
     expect(introLines(null, true, 2).join('\n')).toContain('referral is saved');
     expect(introLines(null, false, 3).join('\n')).not.toContain('referral is saved');
   });
-  it('question 2 invites any wording, with examples', () => {
-    expect(aboutQuestion('Ada Fabrics').join('\n')).toMatch(/Ada Fabrics.*\n?.*1\. What do you sell or do/s);
+  it('the question about what they sell is still there for later: it invites any wording, with examples', () => {
+    expect(aboutQuestion('Ada Fabrics').join('\n')).toMatch(/Ada Fabrics.*\n?.*What do you sell or do/s);
     expect(aboutQuestion(null).join('\n')).toContain('your own way');
   });
 });
@@ -110,20 +109,19 @@ describe('a flyer made before the shop has a name', () => {
 
 describe('the first message is short enough that the question is in view', () => {
   const lines = (name: string | null = 'Ada', saved = false, n: 2 | 3 | 4 = 3, source: string | null = null) => introLines(name, saved, n, source);
-  it('about 450 characters (it was 740), and the question comes before WhatsApp\'s "Read more" fold: within the first 10 lines and the first 600 characters', () => {
+  it('about 480 characters (it was 740), and the tap question comes before WhatsApp\'s "Read more" fold: within the first 10 lines', () => {
     const t = lines().join('\n');
-    expect(t.length).toBeLessThanOrEqual(520); expect(t.length).toBeGreaterThan(300);
-    expect(t.indexOf('*1. What do you sell or do?*')).toBeLessThan(600); expect(t.split('\n').findIndex((l) => l.includes('*1. What do you sell or do?*'))).toBeLessThan(10);
+    expect(t.length).toBeLessThanOrEqual(560); expect(t.length).toBeGreaterThan(300);
+    expect(t.split('\n').findIndex((l) => l.includes('*One tap to start:*'))).toBeLessThan(10);
   });
   it('even with a saved referral and the LCCI line, the question is still in view', () => {
     const t = lines('Ada', true, 2, 'lcci').join('\n');
-    expect(t).toContain('Your friend\'s referral is saved'); expect(t).toContain('LCCI'); expect(t.length).toBeLessThanOrEqual(600); expect(t.indexOf('*1. What do you sell or do?*')).toBeLessThan(650);
+    expect(t).toContain('Your friend\'s referral is saved'); expect(t).toContain('LCCI'); expect(t.length).toBeLessThanOrEqual(640); expect(t.split('\n').findIndex((l) => l.includes('*One tap to start:*'))).toBeLessThan(10);
   });
   it('leads with the welcome and the free days, then the one sentence of what it does, in English, Pidgin or Yoruba, then the question', () => {
     const t = lines().join('\n');
     expect(t.startsWith('👋 Welcome to *Unbarmore*, Ada! *14 days free*, no card.')).toBe(true);
-    expect(t.indexOf('14 days free')).toBeLessThan(t.indexOf('keep more of the money your business makes')); expect(t.indexOf('English, Pidgin or Yoruba')).toBeLessThan(t.indexOf('First, 3 quick questions'));
-    expect(t.indexOf('First, 3 quick questions')).toBeLessThan(t.indexOf('*1. What do you sell or do?*'));
+    expect(t.indexOf('14 days free')).toBeLessThan(t.indexOf('keep more of the money your business makes')); expect(t.indexOf('English, Pidgin or Yoruba')).toBeLessThan(t.indexOf('*One tap to start:*'));
   });
   it('promises only what the product does, and says the reminders are for the owner to review and send (nothing is sent to customers on its own)', () => {
     const t = lines().join('\n');
