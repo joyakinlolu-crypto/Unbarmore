@@ -15,6 +15,9 @@ describe('the notes the owner sends to shops that did not finish paying, or whos
     expect(planWord(null)).toBe('plan'); expect(planWord('platinum')).toBe('plan');
     expect(unpaidLinkMessage({ shop: 'A', tier: 'x' })).toContain('subscribe to a plan.'); expect(lapsedMessage({ shop: 'A', tier: null, endedAt: '2026-12-10T10:00:00Z' })).toContain('your Unbarmore plan ended');
   });
+  it('a missing or broken end date is left out of the message, never shown as "Invalid Date"', () => {
+    for (const endedAt of ['', 'not a date']) { const t = lapsedMessage({ shop: 'Bola Shop', tier: 'lite', endedAt }); expect(t).toBe('Hi Bola Shop, your Unbarmore Lite plan ended. Your records are all still safe. If you want to continue, reply here and I will send you the link.'); expect(t).not.toContain('Invalid'); }
+  });
   it('the link opens WhatsApp to that number with the text typed in', () => {
     expect(followUpLink('2348031112222', 'Hi A & B')).toBe('https://wa.me/2348031112222?text=Hi%20A%20%26%20B');
   });

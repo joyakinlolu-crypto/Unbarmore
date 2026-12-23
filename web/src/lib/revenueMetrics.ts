@@ -108,3 +108,31 @@ export function planIncome(payments: PlanPayment[], now: number, days = 30): { n
   const rows = payments.filter((p) => now - new Date(p.at).getTime() <= days * DAY);
   return { ngn: Math.round(rows.reduce((a, p) => a + Number(p.amount_ngn), 0)), payments: rows.length, shops: new Set(rows.map((p) => p.business_id)).size };
 }
+
+const GENERIC = new Set(['shop', 'shops', 'store', 'stores', 'ventures', 'venture', 'enterprises', 'enterprise', 'ltd', 'limited', 'nigeria', 'and', 'the', 'of', 'my', 'business', 'global', 'concept', 'concepts', 'nig']);
+/** A business name reduced to what makes it THAT business: lower case, no accents or punctuation, no filler words, and a plural "s" dropped. Empty when nothing distinctive is left ("My Business"). Pure. */
+export function nameKey(name: string): string {
+  const words = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean)
+    .filter((w) => !GENERIC.has(w)).map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w));
+  const key = words.sort().join(' ');
+  return key.replace(/\s/g, '').length >= 3 ? key : '';
+}
+
+export interface RepeatShop { id: string; name: string; phone: string; tier: string; createdAt: string; paying: boolean; status: ShopStatus }
+export interface RepeatGroup { key: string; shops: RepeatShop[]; paid: boolean; firstAt: string; lastAt: string }
+/**
+ * Shops under different phone numbers that carry the same business name: the signature of someone who starts a new free trial on a new number. It is only a hint (two real
+ * shops can share a name like "Ada Fabrics"), so it is shown to a person, never acted on by itself. Groups that have a paying shop are kept but marked, newest first.
+ */
+export function repeatGroups(shops: RevShop[], now: number): RepeatGroup[] {
+  const by = new Map<string, RevShop[]>();
+  for (const s of shops) { const k = nameKey(s.name); if (k) by.set(k, [...(by.get(k) ?? []), s]); }
+  const out: RepeatGroup[] = [];
+  for (const [key, list] of by) {
+    if (new Set(list.map((s) => s.phone)).size < 2) continue;
+    const sorted = [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const rows = sorted.map((s) => ({ id: s.id, name: s.name, phone: s.phone, tier: s.tier, createdAt: s.createdAt, paying: isPayingNow(s, now), status: s.status }));
+    out.push({ key, shops: rows, paid: rows.some((r) => r.paying), firstAt: sorted[0]!.createdAt, lastAt: sorted[sorted.length - 1]!.createdAt });
+  }
+  return out.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+}

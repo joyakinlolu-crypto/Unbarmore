@@ -14,6 +14,7 @@ const base = {
   ways: { all: { opened: 5, paid: 3, ratePct: 75 }, card: { opened: 2, paid: 1, ratePct: 50 }, transfer: { opened: 3, paid: 2, ratePct: null }, whatsapp: { opened: 4, paid: 3, ratePct: 75 }, web: { opened: 1, paid: 0, ratePct: 0 } },
   ready: [{ id: 's1', name: 'Ada Fabrics', tier: 'trial', activeDays7: 6, entries7: 40, revenue30: 640000, trialDaysLeft: 2, lastLinkHoursAgo: null }],
   dropped: [{ id: 's2', name: 'Kemi Stores', phone: '2348031112222', tier: 'growth_15k', cycle: 'monthly', method: 'card', source: 'whatsapp', amount: 25000, at: '', hoursAgo: 30 }],
+  repeats: [{ key: 'ada fabric', paid: true, firstAt: '2026-11-01T10:00:00Z', lastAt: '2026-12-10T10:00:00Z', shops: [{ id: 'r1', name: 'Ada Fabrics', phone: '2348030000001', tier: 'trial', createdAt: '2026-11-01T10:00:00Z', paying: false, status: 'stalled' }, { id: 'r2', name: 'ADA FABRIC STORE', phone: '2348030000002', tier: 'starter_5k', createdAt: '2026-12-10T10:00:00Z', paying: true, status: 'habit' }] }],
   lapsed: { rows: [{ id: 's3', name: 'Bola Shop', phone: '2348033334444', lastTier: 'starter_5k', lastAmount: 10000, monthly: 10000, endedAt: '', daysAgo: 12, activeDays7: 3 }], monthlyLost: 10000 },
 };
 
@@ -29,6 +30,12 @@ describe('the admin Revenue page', () => {
     expect(decodeURIComponent(h.match(/https:\/\/wa\.me\/2348031112222\?text=([^"]+)"/)![1]!.replace(/&amp;/g, '&'))).toContain('Hi Kemi Stores, this is Unbarmore. I saw you were about to subscribe to the Growth plan.');
     expect(decodeURIComponent(h.match(/https:\/\/wa\.me\/2348033334444\?text=([^"]+)"/)![1]!.replace(/&amp;/g, '&'))).toContain('Hi Bola Shop, your Unbarmore Starter plan ended on 10 Dec.');
     expect(h).toContain('a few at a time, not all at once');
+  });
+  it('lists shops with the same name on different numbers, with the last 4 digits, plan and join date, and says it is only a hint', async () => {
+    view.current = base; const h = renderToStaticMarkup(await Revenue());
+    for (const w of ['Same business name on different numbers', '2 sign-ups · one is paying', '…0001', '…0002', 'Trial', 'Starter ✅', 'joined 1 Nov', 'joined 10 Dec', 'Only a hint']) expect(h, w).toContain(w);
+    expect(h).toContain('href="/admin/shops/r1"'); expect(h).not.toContain('2348030000001');
+    view.current = { ...base, repeats: [] }; expect(renderToStaticMarkup(await Revenue())).toContain('None. Every business name is on one number.');
   });
   it('before migration 053 is run it says so, instead of showing empty lists as if nobody had tried to pay', async () => {
     view.current = { ...base, trackingOn: false, dropped: [] }; const h = renderToStaticMarkup(await Revenue());

@@ -7,7 +7,7 @@ import { waLink } from './format';
 
 const PLAN: Record<string, string> = { lite: 'Lite', starter_5k: 'Starter', growth_15k: 'Growth' };
 export const planWord = (tier: string | null | undefined): string => (tier && PLAN[tier]) || 'plan';
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Lagos' });
+const day = (iso: string) => (Number.isNaN(Date.parse(iso)) ? null : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Lagos' }));
 
 /** For a shop that opened a payment link and did not pay. The way out they may need is the one that was hidden on a card-only page: paying by transfer. */
 export function unpaidLinkMessage(o: { shop: string; tier: string }): string {
@@ -18,7 +18,8 @@ export function unpaidLinkMessage(o: { shop: string; tier: string }): string {
 /** For a shop whose paid plan has ended. The records really are kept when a plan ends. */
 export function lapsedMessage(o: { shop: string; tier: string | null; endedAt: string }): string {
   const plan = planWord(o.tier);
-  return `Hi ${o.shop}, your Unbarmore ${plan === 'plan' ? 'plan' : `${plan} plan`} ended on ${day(o.endedAt)}. Your records are all still safe. If you want to continue, reply here and I will send you the link.`;
+  const when = day(o.endedAt);      // a missing or broken date is left out, never printed as "Invalid Date"
+  return `Hi ${o.shop}, your Unbarmore ${plan === 'plan' ? 'plan' : `${plan} plan`} ended${when ? ` on ${when}` : ''}. Your records are all still safe. If you want to continue, reply here and I will send you the link.`;
 }
 
 export const followUpLink = (phone: string, text: string): string => waLink(phone, text);

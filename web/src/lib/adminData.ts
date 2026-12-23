@@ -4,7 +4,7 @@ import { db } from './supabase';
 import { watDate } from './format';
 import { profitFromRow, type ProfitView } from './profit';
 import { liability, referredNotPaying, referrers, results, type LedgerRow, type RefShop } from './referralMetrics';
-import { abandoned, attemptStats, funnel, lapsedPlans, planIncome, readyToPay, type Attempt, type PlanPayment, type RevShop } from './revenueMetrics';
+import { abandoned, attemptStats, funnel, lapsedPlans, planIncome, readyToPay, repeatGroups, type Attempt, type PlanPayment, type RevShop } from './revenueMetrics';
 import { attention, mrrNgn, shopGaps, shopStatus, type Attention, type Gap, type ShopStatus } from './adminMetrics';
 
 const DAY = 86_400_000;
@@ -166,7 +166,7 @@ export async function loadPayouts() {
 export interface RevenueView {
   now: number; trackingOn: boolean; mrr: number; paying: number; byPlan: Record<string, number>;
   income30: ReturnType<typeof planIncome>; steps: ReturnType<typeof funnel>; ways: ReturnType<typeof attemptStats>;
-  ready: ReturnType<typeof readyToPay>; dropped: ReturnType<typeof abandoned>; lapsed: ReturnType<typeof lapsedPlans>;
+  ready: ReturnType<typeof readyToPay>; dropped: ReturnType<typeof abandoned>; lapsed: ReturnType<typeof lapsedPlans>; repeats: ReturnType<typeof repeatGroups>;
 }
 
 /** Everything on the admin Revenue page. Reads only; the page it feeds changes nothing. */
@@ -198,7 +198,7 @@ export async function loadRevenue(): Promise<RevenueView> {
   return {
     now, trackingOn, paying: live.length, byPlan, mrr: mrrNgn(rev.map((s) => ({ tier: s.tier, cycle: s.cycle, expiresAt: s.expiresAt })), now),
     income30: planIncome(payments, now), steps: funnel(rev, attempts, payments, now), ways: attemptStats(attempts, payments, now),
-    ready: readyToPay(rev, attempts, now), dropped: abandoned(attempts, payments, rev, now), lapsed: lapsedPlans(rev, payments, now),
+    ready: readyToPay(rev, attempts, now), dropped: abandoned(attempts, payments, rev, now), lapsed: lapsedPlans(rev, payments, now), repeats: repeatGroups(rev, now),
   };
 }
 
