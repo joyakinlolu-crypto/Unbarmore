@@ -82,7 +82,9 @@ describe('the scheduled search and the $5 monthly cap', () => {
     expect(seen).toEqual(['pharmacies in Ibadan', 'boutiques in Lekki', 'salons in Ikeja']);
     const again = await runIngest({ cfg: CFG(), repo, now: new Date('2026-12-13T04:30:00Z'), run });
     expect(again).toMatchObject({ ran: false }); expect(again.reason).toMatch(/every search was run in the last 60 days.*Add new searches/); expect(run).toHaveBeenCalledTimes(3);
-    expect((await runIngest({ cfg: CFG(), repo, now: new Date('2027-02-20T04:30:00Z'), run })).query).toBe('pharmacies in Ibadan');
+    // The searches were recorded with the REAL clock (the database stamps the time), so "60 days later" must be counted from the real today, not from a fixed date.
+    expect((await runIngest({ cfg: CFG(), repo, now: new Date(Date.now() + 61 * 86_400_000), run })).query).toBe('pharmacies in Ibadan');
+    expect((await runIngest({ cfg: CFG(), repo, now: new Date(Date.now() + 30 * 86_400_000), run })).ran).toBe(false);   // and 30 days later it is still resting
   });
   it('every lead remembers the search that found it', async () => {
     await runIngest({ cfg: CFG(), repo, now: NOW, run: okRun(0.1, 3) });
