@@ -48,7 +48,23 @@ export function interleaveBySearch(pool: Lead[], take: number): Lead[] {
   return out;
 }
 
-export interface Drop { text: string; leads: Lead[]; fresh: number; followups: number; nudges?: number; autoMarked?: Lead[] }
+export interface Drop { text: string; leads: Lead[]; fresh: number; followups: number; nudges?: number; autoMarked?: Lead[]; part?: DropPart; total?: number }
+
+/**
+ * The day's list is sent in TWO parts, a morning half and an afternoon half, so the founder is never messaging dozens of new people in one stretch (WhatsApp restricts a
+ * number that starts many new chats quickly). The list and its numbers (1, 2, 3 …) are still ONE list for the whole day: part 1 is the first half, part 2 the rest, and a
+ * command like REPLY 14 means the same lead whichever part it was in. 'all' is the whole list at once (DROP ALL).
+ */
+export type DropPart = 'all' | 'am' | 'pm';
+export const AFTERNOON_DROP_AT = '2:30 PM';
+/** Before 2 PM Lagos time the founder is asking for part 1; from 2 PM, part 2. */
+export const dropPartFor = (now: Date): 'am' | 'pm' => (new Date(now.getTime() + 3_600_000).getUTCHours() < 14 ? 'am' : 'pm');
+/** Part 1 is the first half (rounded up), part 2 the rest. Warm leads and new ones come first in the list, so they are in the morning; follow-ups mostly fall in the afternoon. Pure. */
+export function splitDrop<T extends { drop_no: number | null }>(leads: T[], part: DropPart): T[] {
+  if (part === 'all') return leads;
+  const sorted = [...leads].sort((a, b) => (a.drop_no ?? 0) - (b.drop_no ?? 0)), half = Math.ceil(sorted.length / 2);
+  return part === 'am' ? sorted.slice(0, half) : sorted.slice(half);
+}
 
 /**
  * The founder taps each link and sends the message in WhatsApp, but often forgets SENT BATCH. Without this, an earlier drop's opened leads went back into the queue and
@@ -67,7 +83,7 @@ export async function autoMarkOpenedAsSent(repo: OutreachRepo, today: string): P
   return opened;
 }
 
-export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Date = new Date()): Promise<Drop> {
+export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Date = new Date(), part: DropPart = 'all'): Promise<Drop> {
   const today = watDateKey(now);
   const autoMarked = await autoMarkOpenedAsSent(repo, today).catch(() => [] as Lead[]);
   await repo.releaseOldDrops(today);
@@ -82,25 +98,28 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
     await repo.assignDrop(take.map((p, i) => ({ id: p.lead.id, step: p.step, no: i + 1 })), today);
     leads = await repo.todaysDrop(today);
   }
+  const total = leads.length;
+  leads = splitDrop(leads, part);                                    // the part asked for; the day's list and its numbers are the same
   const [f, shops] = await Promise.all([repo.funnel(), repo.shopCount()]);
   const acenook = cfg.campaign === 'acenook';
   const nudge = leads.filter(isNudge), fresh = leads.filter((l) => !isNudge(l) && stepFor(l) === 1), follow = leads.filter((l) => !isNudge(l) && stepFor(l) > 1);
   const day = new Date(now.getTime() + 3_600_000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const line = (l: Lead) => `${l.drop_no}. ${isNudge(l) ? '' : stepFor(l) > 1 ? `↩ Step ${stepFor(l)} · ` : ''}${labelFor(l, cfg.campaign === 'acenook')} ${linkFor(l, stepFor(l), cfg)}`;
   const body = [
-    `📣 *${acenook ? 'Acenook outreach drop' : 'Outreach drop'} · ${day}*`,
+    `📣 *${acenook ? 'Acenook outreach drop' : 'Outreach drop'} · ${day}${part === 'am' ? ' · part 1 of 2 (morning)' : part === 'pm' ? ' · part 2 of 2 (afternoon)' : ''}*`,
+    ...(part === 'all' ? [] : [part === 'am' ? `Send these a few minutes apart, not all at once. Part 2 (${total - leads.length} more) comes at ${AFTERNOON_DROP_AT}, so you never message everyone in one stretch.` : 'Send these a few minutes apart, not all at once. Same list as this morning, so the numbers carry on from part 1.']),
     ...(cfg.linkBaseProblem ? [`⚠️ ${cfg.linkBaseProblem}, so these links are long. Set it in Railway to this server's real address (Settings → Networking → Public Domain) for short links.`] : []),
-    ...funnelLines(f, shops, cfg.campaign),
+    ...(part === 'pm' ? [] : funnelLines(f, shops, cfg.campaign)),
     ...(autoMarked.length ? [`✅ Counted ${autoMarked.length} as sent (you opened their links in an earlier drop): ${autoMarked.slice(0, 3).map((l) => displayName(l.business_name)).join(', ')}${autoMarked.length > 3 ? '…' : ''}. Opened one by mistake? Send UNSENT and the shop name.`] : []),
     '',
     ...(nudge.length ? [`*Answered, not signed up yet (${nudge.length}):* one gentle check-in each`, ...nudge.map(line), ''] : []),
     ...(fresh.length ? [`*New today (${fresh.length}):* tap, then send`, ...fresh.map(line), ''] : []),
     ...(follow.length ? [`*Follow-ups due (${follow.length}):*`, ...follow.map(line), ''] : []),
-    ...(!leads.length ? ['Nothing to send today: no new leads are queued and no follow-up is due.', ''] : []),
+    ...(!leads.length ? [part === 'pm' && total > 0 ? 'Nothing more for this afternoon: this morning had everything.' : 'Nothing to send today: no new leads are queued and no follow-up is due.', ''] : []),
     ...(cfg.botNumber && !acenook ? ['When someone replies and wants to try it, send them this setup link:', sourceLink(cfg.botNumber, 'outreach'), ''] : []),
     acenook ? 'Then tell me: *SENT BATCH* (the ones you opened) · *REPLY 3 1* (they answered; I give you the price message) · *ORDERED 3* · *STOP 5* · *BOT 6* · *OUTREACH STATS*' : 'Then tell me: *SENT BATCH* (the ones you opened) · *REPLY 3 1* (they answered; I give you the next message) · *STOP 5* · *NOWA 7* · *OUTREACH STATS*',
   ].join('\n');
-  return { text: body, leads, fresh: fresh.length, followups: follow.length, nudges: nudge.length, autoMarked };
+  return { text: body, leads, fresh: fresh.length, followups: follow.length, nudges: nudge.length, autoMarked, part, total };
 }
 
 const WEEK = 7 * 86_400_000;

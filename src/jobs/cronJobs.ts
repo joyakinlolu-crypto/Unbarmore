@@ -52,6 +52,7 @@ export async function registerSchedules(): Promise<void> {
   await cronQueue.upsertJobScheduler('ledger-reconcile', { pattern: '*/5 * * * *', tz: TZ }, { name: 'ledger-reconcile' });   // applies delayed settlements/refunds within minutes of the database returning
   await cronQueue.upsertJobScheduler('outreach-ingest', { pattern: '30 5 * * *', tz: TZ }, { name: 'outreach-ingest' });   // internal growth engine: no-op unless OUTREACH_ENABLED=true
   await cronQueue.upsertJobScheduler('outreach-drop', { pattern: '30 8 * * *', tz: TZ }, { name: 'outreach-drop' });
+  await cronQueue.upsertJobScheduler('outreach-drop-pm', { pattern: '30 14 * * *', tz: TZ }, { name: 'outreach-drop-pm' });   // part 2 of the day's list
   await cronQueue.upsertJobScheduler('sunday-ceo', { pattern: '0 18 * * 0', tz: TZ }, { name: 'sunday-ceo' });
 }
 
@@ -298,7 +299,8 @@ export function startCronWorker() {
         case 'daily-push': return dailyPush();
         case 'sunday-ceo': return sundayCeo();
         case 'outreach-ingest': return outreachIngestJob();
-        case 'outreach-drop': { await outreachDropJob(); return; }
+        case 'outreach-drop': { await outreachDropJob(undefined, 'am'); return; }
+        case 'outreach-drop-pm': { await outreachDropJob(undefined, 'pm'); return; }
         case 'storage-cleanup': { const r = await cleanupStorage(); console.log('[cron] storage cleanup', JSON.stringify(r)); return; }
       }
     },

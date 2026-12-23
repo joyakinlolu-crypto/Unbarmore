@@ -3,7 +3,7 @@ import { reply } from '../services/whatsapp.js';
 import { loadAcenookConfig, loadOutreachConfig, type OutreachConfig } from './config.js';
 import { COMMAND_HINT, isForOutreach, looksLikeCommandAttempt, runOperatorCommand, parseOperatorCommand } from './commands.js';
 import { runIngest, targetsVar, type IngestJobResult } from './ingest.js';
-import { buildDrop } from './queue.js';
+import { buildDrop, type DropPart } from './queue.js';
 import { campaignsScoped, supabaseRepo } from './repo.js';
 
 /**
@@ -24,14 +24,15 @@ export async function outreachIngestJob(): Promise<void> {
   }
 }
 
-/** 8:30 AM WAT: send the drop, but only inside the free 24-hour window. Outside it nothing is sent: the operator asks for it with DROP. */
-export async function outreachDropJob(send: (to: string, text: string) => Promise<void> = defaultSend): Promise<{ sent: boolean; reason?: string }> {
+/** 8:30 AM WAT (part 1) and 2:30 PM WAT (part 2): send the day's list in two halves, but only inside the free 24-hour window. Outside it nothing is sent: the operator asks for it with DROP. */
+export async function outreachDropJob(send: (to: string, text: string) => Promise<void> = defaultSend, part: DropPart = 'all'): Promise<{ sent: boolean; reason?: string }> {
   const all = [loadOutreachConfig(), loadAcenookConfig()].filter((c) => c.enabled && !!c.operatorPhone);
   if (!all.length) return { sent: false, reason: 'off' };
   let sent = false; let reason: string | undefined;
   for (const cfg of all) {
     if (!(await isInServiceWindow(cfg.operatorPhone!))) { console.log(`[outreach:drop:${cfg.campaign}] operator window closed: waiting for DROP`); reason ??= 'window closed'; continue; }
-    const drop = await buildDrop(repoFor(cfg), cfg);
+    const drop = await buildDrop(repoFor(cfg), cfg, new Date(), part);
+    if (part === 'pm' && !drop.leads.length) { reason ??= 'nothing for the afternoon'; continue; }       // no empty afternoon message
     await send(cfg.operatorPhone!, drop.text);
     sent = true;
   }
