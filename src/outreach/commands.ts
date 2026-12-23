@@ -1,6 +1,6 @@
 import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
-import { buildDrop, statsText, stepFor, summariseActivation } from './queue.js';
+import { buildDrop, dropPartFor, statsText, stepFor, summariseActivation } from './queue.js';
 import { replyFor } from './messages.js';
 import { NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, REPLY_MENU, tapLink, type ReplyKey } from './replies.js';
 import { fitReply } from './fit.js';
@@ -22,7 +22,7 @@ export { dueMorning } from './time.js';
 import { dueMorning } from './time.js';
 
 export type OperatorCommand =
-  | { t: 'drop' } | { t: 'stats' } | { t: 'help' } | { t: 'run' } | { t: 'journey' } | { t: 'fit' }
+  | { t: 'drop'; part?: '1' | '2' | 'all' } | { t: 'stats' } | { t: 'help' } | { t: 'run' } | { t: 'journey' } | { t: 'fit' }
   | { t: 'sent'; mode: 'batch' | 'all' | 'targets'; targets: string[] }
   | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] } | { t: 'reply'; target: string; key: ReplyKey | null }
   | { t: 'stop'; targets: string[]; reason: string } | { t: 'bot'; targets: string[] } | { t: 'ordered'; targets: string[] } | { t: 'unsent'; targets: string[] };
@@ -33,6 +33,7 @@ function strictCommand(textRaw: string): OperatorCommand | null {
   const words = textRaw.trim().replace(/[.!,]+$/, '').split(/[\s,]+/).filter(Boolean);
   const head = (words[0] ?? '').toLowerCase(), rest = words.slice(1).map((w) => w.toLowerCase());
   if (words.length === 1 && head === 'drop') return { t: 'drop' };
+  if (words.length === 2 && head === 'drop' && ['1', '2', 'all'].includes(rest[0]!)) return { t: 'drop', part: rest[0] as '1' | '2' | 'all' };
   if (words.length === 1 && head === 'journey') return { t: 'journey' };
   if (words.length === 1 && head === 'fit') return { t: 'fit' };
   if (head === 'outreach' && rest[0] === 'stats' && words.length === 2) return { t: 'stats' };
@@ -138,7 +139,7 @@ export const COMMAND_HINT = 'I did not understand that. Try: REPLY 4 1 · REPLY 
 
 export const ACENOOK_HELP_TEXT = [
   '*Acenook outreach commands*',
-  'DROP: today\'s batch (the same one if you ask twice)',
+  'DROP: today\'s list in two parts, so you never message everyone at once: before 2 PM you get part 1, after 2 PM part 2 (the same list if you ask twice). DROP 1 · DROP 2 · DROP ALL for a part by hand',
   'SENT BATCH: mark the ones you OPENED today as sent (the rest go back in the queue) · SENT ALL · SENT 3 7',
   'REPLY 3 1 · REPLY 3 2 · REPLY 3 yes · REPLY 3 who · REPLY 3 how · REPLY 3 price · REPLY 3 no: they answered; I give you the message to send (the price, the delivery, how to order) and mark them replied',
   'ORDERED 3: they ordered (counted in the stats, no more follow-ups)',
@@ -149,7 +150,7 @@ export const ACENOOK_HELP_TEXT = [
 
 export const HELP_TEXT = [
   '*Outreach commands*',
-  'DROP: today\'s batch (the same one if you ask twice)',
+  'DROP: today\'s list in two parts, so you never message everyone at once: before 2 PM you get part 1, after 2 PM part 2 (the same list if you ask twice). DROP 1 · DROP 2 · DROP ALL for a part by hand',
   'SENT BATCH: mark the ones you OPENED today as sent (the rest go back in the queue)',
   'SENT ALL · SENT 3 7 · SENT k7m2p9xa',
   'REPLY 3 1 · REPLY 3 2 · REPLY 3 yes · REPLY 3 who · REPLY 3 how · REPLY 3 price · REPLY 3 no: they answered; I give you the next message to send (and mark them replied). Send just REPLY 3 to see the choices',
@@ -186,7 +187,7 @@ const which = (a: Ambiguous[]) => a.map((x) => `"${x.query}" matches ${x.options
 
 /** Run one operator command. Returns the reply text. */
 export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRepo, cfg: OutreachConfig, now: Date = new Date(), ctx: { startSearch?: () => Promise<string>; env?: Record<string, string | undefined> } = {}): Promise<string> {
-  if (cmd.t === 'drop') return (await buildDrop(repo, cfg, now)).text;
+  if (cmd.t === 'drop') return (await buildDrop(repo, cfg, now, cmd.part === '1' ? 'am' : cmd.part === '2' ? 'pm' : cmd.part === 'all' ? 'all' : dropPartFor(now))).text;
   if (cmd.t === 'ordered' && cfg.campaign !== 'acenook') return 'ORDERED is for the Acenook number. For Unbarmore, a signup is counted automatically.';
   if (cmd.t === 'help') return cfg.campaign === 'acenook' ? ACENOOK_HELP_TEXT : HELP_TEXT;
   if (cmd.t === 'fit') return cfg.campaign === 'acenook' ? 'FIT is about Unbarmore shops. Send it from the Unbarmore number. For Acenook, send JOURNEY or OUTREACH STATS.' : fitReply();

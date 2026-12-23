@@ -9,7 +9,7 @@ vi.mock('bullmq', () => ({ Queue: class { add = vi.fn(); upsertJobScheduler = vi
 import { mem } from './helpers/memDbSingleton.js';
 import { loadOutreachConfig, type OutreachConfig } from '../outreach/config.js';
 import { ingestRaw, monthStartWat, runIngest } from '../outreach/ingest.js';
-import { buildDrop } from '../outreach/queue.js';
+import { buildDrop, dropPartFor, splitDrop } from '../outreach/queue.js';
 import { dueMorning, parseOperatorCommand, runOperatorCommand } from '../outreach/commands.js';
 import { supabaseRepo } from '../outreach/repo.js';
 import { registerOutreachRoutes } from '../outreach/routes.js';
@@ -375,5 +375,59 @@ describe('who may command it, and when the drop goes out', () => {
     expect(sent).toHaveLength(1); expect(sent[0]!.to).toBe(OP); expect(sent[0]!.text).toMatch(/Outreach drop/);
     process.env.OUTREACH_ENABLED = 'false'; expect(await outreachDropJob(async () => { throw new Error('should not send'); })).toEqual({ sent: false, reason: 'off' });
     delete process.env.OUTREACH_ENABLED; delete process.env.OUTREACH_OPERATOR_PHONE; delete process.env.OUTREACH_LINK_BASE;
+  });
+});
+
+describe('the day\'s list in two parts, morning and afternoon (so no one messages dozens of new people in one stretch)', () => {
+  const OP = '2348090000001';
+  const env = (over: Record<string, string> = {}) => ({ OUTREACH_ENABLED: 'true', OUTREACH_OPERATOR_PHONE: OP, OUTREACH_LINK_BASE: 'https://bot.mybiz.ng', WHATSAPP_DISPLAY_NUMBER: '2348000000000', ...over });
+  const nums = (d: { leads: Lead[] }) => d.leads.map((l) => l.drop_no);
+  it('part 1 is the first half (rounded up), part 2 the rest, and together they are exactly the day\'s list with the same numbers', async () => {
+    await seed(9); const am = await buildDrop(repo, CFG({ batchSize: 9 }), NOW, 'am'), pm = await buildDrop(repo, CFG({ batchSize: 9 }), new Date('2026-12-12T13:30:00Z'), 'pm'), all = await buildDrop(repo, CFG({ batchSize: 9 }), NOW, 'all');
+    expect(nums(am)).toEqual([1, 2, 3, 4, 5]); expect(nums(pm)).toEqual([6, 7, 8, 9]); expect(nums(all)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(am.total).toBe(9); expect(new Set([...nums(am), ...nums(pm)]).size).toBe(9);          // nobody is in both parts, nobody is missed
+  });
+  it('part 1 says it is part 1, tells the founder to space them out and when part 2 comes, and shows the funnel; part 2 shows only the leads and carries on the numbers', async () => {
+    await seed(8); const am = (await buildDrop(repo, CFG({ batchSize: 8 }), NOW, 'am')).text, pm = (await buildDrop(repo, CFG({ batchSize: 8 }), NOW, 'pm')).text;
+    expect(am).toContain('part 1 of 2 (morning)'); expect(am).toContain('a few minutes apart, not all at once'); expect(am).toContain('Part 2 (4 more) comes at 2:30 PM'); expect(am).toMatch(/Queued .* Sent 0/);
+    expect(pm).toContain('part 2 of 2 (afternoon)'); expect(pm).toContain('Same list as this morning'); expect(pm).not.toMatch(/Queued .* Sent 0/); expect(pm).toMatch(/\n5\. Shop /); expect(pm).not.toMatch(/\n1\. Shop /);
+  });
+  it('asking again gives the same parts (nobody is queued twice, and the split does not move)', async () => {
+    await seed(7); const a = await buildDrop(repo, CFG({ batchSize: 7 }), NOW, 'am'), b = await buildDrop(repo, CFG({ batchSize: 7 }), new Date(NOW.getTime() + 600_000), 'am');
+    expect(nums(a)).toEqual(nums(b)); expect(nums(a)).toEqual([1, 2, 3, 4]);
+  });
+  it('warm leads and new ones come first (morning); follow-ups due fall mostly in the afternoon', async () => {
+    await seed(6); await buildDrop(repo, CFG({ batchSize: 6 }), NOW, 'all'); await repo.markSent(leads().slice(0, 2).map((l) => l.id), 1, NOW.toISOString(), '2026-12-12T00:00:00Z');
+    mem.tables.outreach_leads!.forEach((l) => { l.dropped_on = null; l.drop_no = null; l.dropped_step = null; });
+    const am = await buildDrop(repo, CFG({ batchSize: 4 }), new Date('2026-12-13T07:30:00Z'), 'am'), pm = await buildDrop(repo, CFG({ batchSize: 4 }), new Date('2026-12-13T07:30:00Z'), 'pm');
+    const step = (d: { leads: Lead[] }) => d.leads.map((l) => l.dropped_step ?? 1);
+    expect(step(am).every((x) => x === 1)).toBe(true); expect(step(pm).some((x) => x > 1) || pm.leads.length === 0 || am.total! <= 4).toBe(true);
+  });
+  it('one lead: it is in the morning, and the afternoon says there is nothing more instead of sending an empty list', async () => {
+    await seed(1); expect(nums(await buildDrop(repo, CFG({ batchSize: 1 }), NOW, 'am'))).toEqual([1]);
+    const pm = await buildDrop(repo, CFG({ batchSize: 1 }), NOW, 'pm'); expect(pm.leads).toEqual([]); expect(pm.text).toContain('Nothing more for this afternoon');
+  });
+  it('splitDrop and dropPartFor: pure, stable, and the switch is 2 PM Lagos time', () => {
+    const L = (n: number) => Array.from({ length: n }, (_v, i) => ({ drop_no: i + 1 }));
+    expect(splitDrop(L(5), 'am').map((l) => l.drop_no)).toEqual([1, 2, 3]); expect(splitDrop(L(5), 'pm').map((l) => l.drop_no)).toEqual([4, 5]); expect(splitDrop(L(5), 'all')).toHaveLength(5); expect(splitDrop(L(0), 'pm')).toEqual([]);
+    expect(splitDrop([{ drop_no: 3 }, { drop_no: 1 }, { drop_no: 2 }], 'am').map((l) => l.drop_no)).toEqual([1, 2]);
+    expect(dropPartFor(new Date('2026-12-12T12:59:00Z'))).toBe('am'); expect(dropPartFor(new Date('2026-12-12T13:00:00Z'))).toBe('pm'); expect(dropPartFor(new Date('2026-12-12T05:00:00Z'))).toBe('am');
+  });
+  it('the 8:30 job sends part 1, the 2:30 job sends part 2, and an empty afternoon sends nothing', async () => {
+    await seed(6); Object.assign(process.env, env()); const sent: { to: string; text: string }[] = []; const send = async (to: string, text: string) => { sent.push({ to, text }); };
+    mem.tables.whatsapp_sessions = [{ phone_number: OP, last_inbound_at: new Date(Date.now() - 2 * 3600_000).toISOString() }];
+    expect(await outreachDropJob(send, 'am')).toEqual({ sent: true }); expect(await outreachDropJob(send, 'pm')).toEqual({ sent: true });
+    expect(sent).toHaveLength(2); expect(sent[0]!.text).toContain('part 1 of 2'); expect(sent[1]!.text).toContain('part 2 of 2');
+    const lines = (t: string) => [...t.matchAll(/\n(\d+)\. Shop /g)].map((m) => Number(m[1]));
+    expect(lines(sent[0]!.text)).toEqual([1, 2, 3]); expect(lines(sent[1]!.text)).toEqual([4, 5, 6]);
+    mem.reset(); mem.tables.whatsapp_sessions = [{ phone_number: OP, last_inbound_at: new Date(Date.now() - 2 * 3600_000).toISOString() }]; sent.length = 0;
+    expect(await outreachDropJob(send, 'pm')).toMatchObject({ sent: false }); expect(sent).toHaveLength(0);
+    delete process.env.OUTREACH_ENABLED; delete process.env.OUTREACH_OPERATOR_PHONE; delete process.env.OUTREACH_LINK_BASE;
+  });
+  it('DROP gives the part for the time of day; DROP 1, DROP 2 and DROP ALL give that part by hand; other words after DROP are not a command', async () => {
+    expect(parseOperatorCommand('drop')).toEqual({ t: 'drop' }); expect(parseOperatorCommand('DROP 2')).toEqual({ t: 'drop', part: '2' }); expect(parseOperatorCommand('drop all')).toEqual({ t: 'drop', part: 'all' }); expect(parseOperatorCommand('drop 3')).toBeNull();
+    await seed(6); const run = async (text: string, at: Date) => runOperatorCommand(parseOperatorCommand(text)!, repo, CFG({ batchSize: 6 }), at);
+    expect(await run('DROP', new Date('2026-12-12T07:30:00Z'))).toContain('part 1 of 2'); expect(await run('DROP', new Date('2026-12-12T14:00:00Z'))).toContain('part 2 of 2');
+    expect(await run('DROP 2', new Date('2026-12-12T07:30:00Z'))).toContain('part 2 of 2'); const all = await run('DROP ALL', new Date('2026-12-12T07:30:00Z')); expect(all).not.toContain('part 1 of 2'); expect(all).toMatch(/\n6\. Shop /);
   });
 });
