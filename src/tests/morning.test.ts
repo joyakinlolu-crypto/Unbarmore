@@ -35,11 +35,11 @@ const ids = (m: ReturnType<typeof composeMorning>) => m.buttons.map((b) => b.id)
 const text = (m: ReturnType<typeof composeMorning>) => m.lines.join('\n');
 
 describe('7 AM note: thumbs-up and hints when yesterday had sales', () => {
-  it('appear right after the yesterday line, before the follow-ups', () => {
+  it('appear right after the yesterday line (which now comes after the follow-ups)', () => {
     const t = text(composeMorning(facts({ praise: { revenue: 95_000, avgDaily: 60_000, top: { name: 'Lace', qty: 3, revenue: 60_000 } }, debts: [{ name: 'Kalu', amount: 28000, late: 3, age: 20 }] })));
+    expect(t.indexOf('Follow up today')).toBeLessThan(t.indexOf('Yesterday: Sales'));
     expect(t.indexOf('Yesterday: Sales')).toBeLessThan(t.indexOf('Well done!'));
     expect(t.indexOf('Well done!')).toBeLessThan(t.indexOf('To sell more today'));
-    expect(t.indexOf('To sell more today')).toBeLessThan(t.indexOf('Follow up today'));
     expect(t).toContain('Push *Lace* again');
   });
   it('are not shown on a day with no sales', () => {
@@ -83,6 +83,38 @@ describe('7 AM note: "nothing entered yesterday" must be true', () => {
   });
   it('truly nothing stays "Nothing was recorded yesterday"', () => {
     expect(text(composeMorning(facts({ ...none, unconfirmed: 0, productsUpdated: 0 })))).toContain('Nothing was recorded yesterday.');
+  });
+});
+
+describe('7 AM note: "Follow up today" comes first', () => {
+  const debts = [{ name: 'Kalu', amount: 28000, late: 3, age: 20 }, { name: 'Femi', amount: 14000, late: -2, age: 5 }];
+  it('right under the greeting, then the "start with" line and the tap-to-send link, then yesterday, the warning and the hints', () => {
+    const t = text(composeMorning(facts({ debts: debts.map((d, i) => ({ ...d, phone: i === 0 ? '2348031234567' : null })), unconfirmed: 1, praise: { revenue: 95_000, avgDaily: 60_000, top: { name: 'Lace', qty: 3, revenue: 60_000 } } } as never)));
+    const at = (w: string) => t.indexOf(w);
+    const first = t.split('\n'); expect(first[0]).toContain('Good morning'); expect(first[1]).toBe(''); expect(first[2]).toBe('*Follow up today:*');   // the very first thing after the greeting
+    expect(at('*Follow up today:*')).toBeLessThan(at('• Kalu owes you'));
+    expect(at('• Femi owes you')).toBeLessThan(at('👉 *Start with Kalu'));
+    expect(at('👉 *Start with Kalu')).toBeLessThan(at('👉 Tap to send Kalu'));
+    expect(at('👉 Tap to send Kalu')).toBeLessThan(at('Yesterday: Sales'));
+    expect(at('Yesterday: Sales')).toBeLessThan(at('To sell more today'));
+    expect(at('To sell more today')).toBeLessThan(at('waiting for your ✅ *Confirm*'));   // yesterday's block keeps its own order, now below the follow-ups
+  });
+  it('the people who owe money are inside the first 400 characters, which is all WhatsApp shows before "Read more"', () => {
+    const t = text(composeMorning(facts({ debts, unconfirmed: 2, praise: { revenue: 95_000, avgDaily: 60_000, top: { name: 'Lace', qty: 3, revenue: 60_000 } } })));
+    expect(t.indexOf('• Kalu owes you')).toBeLessThan(400); expect(t.indexOf('👉 *Start with Kalu')).toBeLessThan(500);
+  });
+  it('nothing to follow up: the note is as it was (yesterday first, then the one line to start with); no empty "Follow up today"', () => {
+    const t = text(composeMorning(facts({ unconfirmed: 1 })));
+    expect(t).not.toContain('Follow up today'); expect(t.indexOf('Yesterday: Sales')).toBeLessThan(t.indexOf('👉 '));
+    expect(t.indexOf('waiting for your ✅ *Confirm*')).toBeLessThan(t.indexOf('First, tap ✅ *Confirm* on the entries waiting above'));   // "above" is still true here
+  });
+  it('a price inquiry or an invoice is also followed up first, with its message link right under it', () => {
+    const t = text(composeMorning(facts({ inquiries: [{ id: 'i1', customer_name: 'Mama Tunde', item: 'Lace', created_at: new Date().toISOString(), link: 'https://wa.me/2348031234567' } as never] })));
+    expect(t.indexOf('Follow up today')).toBeLessThan(t.indexOf('Yesterday: Sales')); expect(t.indexOf('Tap to send')).toBeLessThan(t.indexOf('Yesterday: Sales'));
+  });
+  it('the Monday, app and pause lines are still at the very end', () => {
+    const t = text(composeMorning(facts({ debts, isMonday: true, appNudge: 'open' })));
+    expect(t.indexOf('Yesterday: Sales')).toBeLessThan(t.indexOf('Also in your app')); expect(t.trim().endsWith('REMINDERS OFF to pause these morning and evening notes._')).toBe(true);
   });
 });
 
