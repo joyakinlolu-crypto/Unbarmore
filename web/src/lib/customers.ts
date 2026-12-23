@@ -1,4 +1,4 @@
-export interface CustomerIn { id: string; name: string; phone_number: string | null; total_spent_ngn: number; outstanding_debt_ngn: number }
+export interface CustomerIn { id: string; name: string; phone_number: string | null; total_spent_ngn: number; outstanding_debt_ngn: number; debt_since?: string | null }
 /** `paid` = what they have paid: total sold less what they still owe (money received, never money promised). */
 export interface CustomerRow extends CustomerIn { daysSince: number | null; owing: boolean; quiet: boolean; paid: number }
 export type CustomerFilter = 'all' | 'owing' | 'quiet';

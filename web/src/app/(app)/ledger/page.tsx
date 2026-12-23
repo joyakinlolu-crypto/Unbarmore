@@ -3,6 +3,7 @@ import { ChevronDown, Download, FileText, MessageCircle, Search } from 'lucide-r
 import ReceiptActions from '@/components/ReceiptActions';
 import { requireSession } from '@/lib/auth';
 import { ngn, waLink, waNumber, watDate } from '@/lib/format';
+import ReminderButton from '@/components/ReminderButton';
 import { db } from '@/lib/supabase';
 import { botNumber } from '@/lib/whatsapp';
 import RemoveEntry from '@/components/RemoveEntry';
@@ -151,8 +152,6 @@ async function Debtors(bid: string, bizName: string) {
       <ul className="space-y-2">
         {list.map((d) => {
           const days = d.debt_since ? Math.floor((Date.now() - new Date(d.debt_since as string).getTime()) / 86_400_000) : null;
-          const first = String(d.name).split(' ')[0];
-          const msg = `Hello ${first}, hope you're doing well 🙏. A gentle reminder of your outstanding balance of ${ngn(Number(d.outstanding_debt_ngn))} with ${bizName}. Kindly send it whenever you can and share the confirmation here. Thank you!`;
           return (
             <li key={d.id as string} className="flex items-center gap-3 rounded-2xl border border-slate-100 p-3">
               <div className="min-w-0 flex-1">
@@ -160,8 +159,7 @@ async function Debtors(bid: string, bizName: string) {
                 <p className="text-xs text-slate-500">{days !== null ? `owing ${days} day${days === 1 ? '' : 's'}` : 'balance'}</p>
               </div>
               <p className="font-bold text-alert">{ngn(Number(d.outstanding_debt_ngn))}</p>
-              <a href={waLink(waNumber(d.phone_number as string | null), msg)} target="_blank" rel="noopener" aria-label={`Send WhatsApp reminder to ${d.name}`}
-                className="grid h-10 w-10 place-items-center rounded-full bg-[#25D366] text-white"><MessageCircle size={18} /></a>
+              <ReminderButton name={String(d.name)} amountNgn={Number(d.outstanding_debt_ngn)} days={days ?? 0} business={bizName} phone={waNumber(d.phone_number as string | null)} />
             </li>
           );
         })}
@@ -173,14 +171,14 @@ async function Debtors(bid: string, bizName: string) {
 
 async function Customers(bid: string, bizName: string, o: { q: string; filter: CustomerFilter }) {
   const [cs, tx] = await Promise.all([
-    db.from('customers').select('id, name, phone_number, total_spent_ngn, outstanding_debt_ngn').eq('business_id', bid).order('total_spent_ngn', { ascending: false }).limit(1000),
+    db.from('customers').select('id, name, phone_number, total_spent_ngn, outstanding_debt_ngn, debt_since').eq('business_id', bid).order('total_spent_ngn', { ascending: false }).limit(1000),
     db.from('transactions').select('customer_id, transaction_date').eq('business_id', bid).eq('tx_type', 'sale').eq('status', 'confirmed').not('customer_id', 'is', null).order('transaction_date', { ascending: false }).limit(10000),
   ]);
   const last = new Map<string, string>();
   for (const t of tx.data ?? []) if (!last.has(t.customer_id as string)) last.set(t.customer_id as string, t.transaction_date as string);
   const all = customerRows((cs.data ?? []).map((c) => ({
     id: c.id as string, name: c.name as string, phone_number: (c.phone_number as string | null) ?? null,
-    total_spent_ngn: Number(c.total_spent_ngn), outstanding_debt_ngn: Number(c.outstanding_debt_ngn),
+    total_spent_ngn: Number(c.total_spent_ngn), outstanding_debt_ngn: Number(c.outstanding_debt_ngn), debt_since: (c.debt_since as string | null) ?? null,
   })), last);
   const n = countOf(all);
   const list = pick(all, o.filter, o.q);
@@ -216,9 +214,7 @@ async function Customers(bid: string, bizName: string, o: { q: string; filter: C
         <ul className="space-y-2">
           {list.map((c) => {
             const first = c.name.split(' ')[0];
-            const msg = c.owing
-              ? `Hello ${first}, this is ${bizName}. A small reminder about your balance of ${ngn(c.outstanding_debt_ngn)}. Please send it when you can, or tell me the day you will. Thank you 🙏`
-              : c.quiet ? `Hello ${first}, it's been a while! 🙏 We miss you at ${bizName}. Come see what's new, or just reply to this message.`
+            const msg = c.owing ? '' : c.quiet ? `Hello ${first}, it's been a while! 🙏 We miss you at ${bizName}. Come see what's new, or just reply to this message.`
               : `Hello ${first}, thank you for shopping with ${bizName}! 🙏 We really appreciate you.`;
             const link = waNumber(c.phone_number);
             return (
@@ -228,7 +224,9 @@ async function Customers(bid: string, bizName: string, o: { q: string; filter: C
                   <p className="text-xs text-slate-500">{ngn(c.paid)} paid · {c.daysSince === null ? 'no purchase yet' : c.daysSince < 1 ? 'bought today' : `last bought ${c.daysSince} day${c.daysSince === 1 ? '' : 's'} ago`}{c.owing && <> · <span className="text-alert">owes {ngn(c.outstanding_debt_ngn)}</span></>}</p>
                   {!link && <a href={waLink(bot, `${c.name}'s number is `)} target="_blank" rel="noopener" className="text-xs font-semibold text-royal underline">Add phone number</a>}
                 </div>
-                <a href={waLink(link, msg)} target="_blank" rel="noopener" aria-label={`Message ${c.name} on WhatsApp`} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#25D366] text-white"><MessageCircle size={18} /></a>
+                {c.owing
+                  ? <ReminderButton name={c.name} amountNgn={c.outstanding_debt_ngn} days={c.debt_since ? Math.max(0, Math.floor((Date.now() - new Date(c.debt_since).getTime()) / 86_400_000)) : 0} business={bizName} phone={link} size={44} />
+                  : <a href={waLink(link, msg)} target="_blank" rel="noopener" aria-label={`Message ${c.name} on WhatsApp`} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#25D366] text-white"><MessageCircle size={18} /></a>}
               </li>
             );
           })}
