@@ -123,11 +123,11 @@ export default function Chat({ initial, tier, bot, freeLeft, freeLimit, prefill 
       {notice === 'fail' && <p className="px-4 pb-1 text-xs text-alert" role="alert">The advisor is busy right now. Your message wasn’t counted — please try again in a minute.</p>}
       {left !== null && left > 0 && <p className="px-4 pb-1 text-xs text-slate-400">{left} free {left === 1 ? 'chat' : 'chats'} left this month ({tier === 'trial' ? 'trial' : 'free plan'})</p>}
 
-      <form onSubmit={(e) => { e.preventDefault(); void send(input); }} className="flex items-end gap-2 border-t border-slate-100 bg-white px-3 py-2">
-        <textarea value={input} disabled={exhausted} onChange={(e) => setInput(e.target.value)} rows={1} maxLength={2000} placeholder={exhausted ? 'Upgrade to keep chatting' : 'Ask your advisor…'}
+      <form onSubmit={(e) => { e.preventDefault(); void send(input); }} className="flex items-end gap-2 border-t-2 border-slate-200 bg-slate-100 px-3 py-3 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
+        <textarea value={input} disabled={exhausted} onChange={(e) => setInput(e.target.value)} rows={1} maxLength={2000} aria-label="Type your question for the advisor" placeholder={exhausted ? 'Upgrade to keep chatting' : 'Type your question here…'}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(input); } }}
-          className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl border border-slate-200 px-4 py-2.5 text-base outline-none focus:border-accent" />
-        <button disabled={busy || exhausted || !input.trim()} aria-label="Send" className="grid h-11 w-11 place-items-center rounded-full bg-accent text-white disabled:opacity-40"><Send size={18} /></button>
+          className="max-h-32 min-h-12 flex-1 resize-none rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-base text-ink shadow-sm outline-none placeholder:text-slate-500 focus:border-accent focus:ring-4 focus:ring-blue-100" />
+        <button disabled={busy || exhausted || !input.trim()} className="flex h-12 shrink-0 items-center gap-1.5 rounded-2xl bg-accent px-4 text-sm font-bold text-white disabled:opacity-40"><Send size={18} aria-hidden /> Send</button>
       </form>
     </div>
   );
