@@ -75,13 +75,12 @@ describe('the Refer and earn card on the Overview', () => {
 });
 
 describe('the Refer and earn page', () => {
-  it('shows the numbers, the three messages with the shop\'s own link, Share and Copy for each, and the shops brought with a plain status', async () => {
+  it('shows the numbers, all four messages with the shop\'s own link, Share and Copy for each, and the shops brought with a plain status', async () => {
     const h = renderToStaticMarkup(await Referrals());
     for (const w of ['Refer and earn', 'Shops you brought', 'Of those, paid', '₦6,500', 'Ready to withdraw', '₦3,000', 'Kemi Stores', '✅ Paid', '🟢 Using it', 'Bola Shop', '⏳ Joined', 'Tunde Fabrics', 'Wallet and cash out', 'href="/settings#referral"', 'UNBAR-AB23']) expect(h, w).toContain(w);
-    for (const l of ['English', 'Pidgin', 'To a friend']) expect(h, l).toContain(l);
-    expect(h).not.toContain('Yoruba');
-    expect((h.match(/Share on WhatsApp/g) ?? []).length).toBe(3); expect((h.match(/>Copy</g) ?? []).length).toBe(3);
-    expect(h).toContain(encodeURIComponent(shareText('pidgin', referralLink('2348000000000', 'UNBAR-AB23'))));
+    for (const l of ['English', 'Pidgin', 'Yoruba', 'To a friend']) expect(h, l).toContain(l);
+    expect((h.match(/Share on WhatsApp/g) ?? []).length).toBe(4); expect((h.match(/>Copy</g) ?? []).length).toBe(4);
+    expect(h).toContain(encodeURIComponent(shareText('pidgin', referralLink('2348000000000', 'UNBAR-AB23')))); expect(h).toContain('Ọjọ́ mẹ́rìnlá gbako');
     expect(h).toContain('never their sales or what they paid');
   });
   it('nobody brought yet: a friendly line, not an empty box', async () => {
