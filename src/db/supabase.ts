@@ -2,7 +2,7 @@ import { realBuyerName } from '../lib/placeholderName.js';
 import { createClient } from '@supabase/supabase-js';
 import { chargedViaLedger, markLedgered, nextOpRef, touchOp, type OpRef } from '../lib/opScope.js';
 import { env } from '../config/env.js';
-import { PLANS, TRIAL_DAYS, type Metric, type Tier } from '../config/plans.js';
+import { PLANS, TRIAL_DAYS, type Metric, type Tier, isPaidTierId } from '../config/plans.js';
 import { randomCode } from '../lib/money.js';
 
 export const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
@@ -159,6 +159,23 @@ export const boostActive = (b: Pick<Business, 'subscription_tier' | 'boost_until
   b.subscription_tier === 'free_limited' && !!b.boost_until && Date.parse(b.boost_until) > now;
 export const withBoost = (b: Business, now = Date.now()): Business => (boostActive(b, now) ? { ...b, subscription_tier: 'boost' } : b);
 
+/**
+ * A safety net under the hourly downgrade job. A trial or paid plan that has run out is dropped to the free plan by `downgrade_expired()` once an hour. If that job ever
+ * stops (a restart loop, Redis down), an expired shop would keep paid features until it runs again. So every time a shop is loaded, its dates are checked too: a trial that
+ * ended, or a paid plan more than its 3 grace days past the end, is treated as the free plan right now. The one-hour slack means the job gets its normal chance first, so this
+ * only ever acts when the job is late. It changes nothing in the database; the job still does the real downgrade and resets the counters.
+ */
+export const EXPIRY_SLACK_MS = 3_600_000;
+export const PAID_GRACE_MS = 3 * 86_400_000;
+export function withExpiry<T extends Pick<Business, 'subscription_tier' | 'trial_ends_at' | 'subscription_expires_at'>>(b: T, now = Date.now()): T {
+  const t = b.subscription_tier;
+  const trialOver = t === 'trial' && !!b.trial_ends_at && Date.parse(b.trial_ends_at) + EXPIRY_SLACK_MS < now;
+  const paidOver = isPaidTierId(t) && !!b.subscription_expires_at && Date.parse(b.subscription_expires_at) + PAID_GRACE_MS + EXPIRY_SLACK_MS < now;
+  return trialOver || paidOver ? { ...b, subscription_tier: 'free_limited' } : b;
+}
+/** What every gate should see: the expiry rule first, then a live Boost pass on top of a free shop. */
+export const withAccess = (b: Business, now = Date.now()): Business => withBoost(withExpiry(b, now), now);
+
 export async function addBoostDays(businessId: string, days: number): Promise<string> {
   const { data, error } = await db.rpc('extend_boost', { p_business_id: businessId, p_days: days });
   if (error) throw new Error(`[db:addBoostDays] ${error.message}`);
@@ -170,7 +187,7 @@ export async function resolveOwnerActor(businessId: string, userId: string): Pro
   const { data } = await db.from('business_users').select('*, businesses(*)').eq('id', userId).eq('business_id', businessId).eq('is_active', true).eq('role', 'owner').maybeSingle();
   if (!data) return null;
   const { businesses: stored, ...user } = data as BusinessUser & { businesses: Business };
-  return { phone: user.phone_number, business: withBoost(stored), user, isStaff: false };
+  return { phone: user.phone_number, business: withAccess(stored), user, isStaff: false };
 }
 
 /**
@@ -181,7 +198,7 @@ export async function resolveAppActor(businessId: string, userId: string): Promi
   const { data } = await db.from('business_users').select('*, businesses(*)').eq('id', userId).eq('business_id', businessId).eq('is_active', true).in('role', ['owner', 'staff']).maybeSingle();
   if (!data) return null;
   const { businesses: stored, ...user } = data as BusinessUser & { businesses: Business };
-  const business = withBoost(stored);
+  const business = withAccess(stored);
   const isStaff = user.role === 'staff';
   if (isStaff && PLANS[business.subscription_tier].maxStaff === 0) return null;
   return { phone: user.phone_number, business, user, isStaff };
@@ -196,7 +213,7 @@ export async function resolveActor(phone: string): Promise<Actor | null> {
     .maybeSingle();
   if (!data) return null;
   const { businesses: stored, ...user } = data as BusinessUser & { businesses: Business };
-  const business = withBoost(stored);
+  const business = withAccess(stored);
   const isStaff = user.role === 'staff';
   // A downgraded growth business loses staff access; the owner's data stays intact.
   if (isStaff && PLANS[business.subscription_tier].maxStaff === 0) return null;
@@ -221,7 +238,7 @@ export async function createBusiness(phone: string, name: string, ownerName: str
 }
 
 export async function getBusiness(id: string): Promise<Business> {
-  return must<Business>(await db.from('businesses').select('*').eq('id', id).single(), 'getBusiness');
+  return withExpiry(must<Business>(await db.from('businesses').select('*').eq('id', id).single(), 'getBusiness'));
 }
 
 export async function updateBusiness(id: string, patch: Partial<Business>): Promise<void> {
