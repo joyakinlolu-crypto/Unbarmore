@@ -47,6 +47,7 @@ export const ALL_CAPABILITIES = [
   'record_expense', 'record_restock', 'view_customer_names',   // view_customer_names: the NAMES only (never spend, phone numbers or debts)
   // owner only: absent from STAFF_ALLOWED, so refused to staff
   'void_entries',  // taking an OLDER saved entry out of the books (REMOVE ENTRY): the owner's decision, never staff
+  'change_plan',  // STOP RENEWING: ending the plan's automatic renewal is the owner's decision only
   'manage_bills',  // MY BILLS: setting up, changing, pausing and stopping recurring bills is the owner's decision (the template only; recording a payment follows the expense permission)
   'record_inquiry',  // price inquiries are the owner's own pipeline (names and phone numbers of prospects)
   'export_records',  // the owner's whole record as a file: customer phone numbers, costs and profit, so the owner only
@@ -116,7 +117,7 @@ const BUTTON_CAPABILITY: Record<string, Capability> = {
   TABPM: 'tab_checkout',
   QPAID: 'invoice_mark_paid', QPM: 'invoice_mark_paid', QEXT: 'invoice_extend', QCAN: 'invoice_cancel',
   MSA: 'accept_margin_shield',
-  BOOST1: 'view_subscription', BOOST2: 'view_subscription', PLANS: 'view_subscription', PAY: 'view_subscription',
+  BOOST1: 'view_subscription', BOOST2: 'view_subscription', PLANS: 'view_subscription', PAY: 'view_subscription', STOPREN: 'change_plan',
   BUYV1: 'buy_credits', BUYV3: 'buy_credits', PAYOUT: 'view_wallet', WITHDRAW: 'view_wallet', SHARE: 'view_wallet',
   BTN_CHASE_DEBT: 'chase_debtors', WINBACK: 'customer_outreach', BTN_EXPORT_PDF: 'view_statement', DASHLINK: 'open_dashboard',
 };

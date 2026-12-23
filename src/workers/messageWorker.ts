@@ -29,6 +29,7 @@ import { generateStructured, readBankAlert, routeMessage, transcribeVoice, type 
 import { connectSheet, extractSheetId, SHEETS_SERVICE_EMAIL } from '../services/googleSheets.js';
 import { canChoosePayMethod, createCheckoutLink, paymentsLive, PaymentsNotLiveError, type PayMethod } from '../services/paystack.js';
 import { pendingPayout } from '../services/payouts.js';
+import { stopRenewingAsk, stopRenewingConfirm } from '../flows/stopRenewing.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
 import { looksLikePersonName, looksLikeShortName } from '../lib/personName.js';
 import { closeByName, inquiriesReply, nameInquiry, recordInquiry, removeInquiry, waitingForNameNow } from '../flows/inquiry.js';
@@ -907,6 +908,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   // Take my records out: "EXPORT", "export month", "download my records", "send me my data".
   defineRoute({ id: 'export', match: (c) => c.t.match(/^(?:export|backup|download|send me|give me|get)(?:\s+(?:all\s+)?(?:of\s+)?(?:my|the))?(?:\s+(?:data|records?|sales|ledger|books|csv|excel|spreadsheet|backup|file))*(?:\s+(?:for\s+)?(?:this\s+|the\s+)?(?:last\s+)?(week|month|all|everything))?$/i), capability: 'export_records',
     run: (c, m) => { const w = (m?.[1] ?? 'all').toLowerCase(); return exportReply(c.actor, w === 'week' ? 'week' : w === 'month' ? 'month' : 'all'); } }),
+  defineRoute({ id: 'stop_renewing', match: (c) => /^(?:STOP|CANCEL|END)\s+(?:MY\s+)?(?:RENEW(?:AL|ING)?|AUTO[\s-]?RENEW(?:AL|ING)?|PLAN|SUBSCRIPTION)$/.test(c.upper), capability: 'change_plan', run: (c) => stopRenewingAsk(c.actor) }),
   defineRoute({ id: 'plans', match: (c) => ['PLANS', 'UPGRADE', 'PAY', 'SUBSCRIBE'].includes(c.upper), capability: 'view_subscription', run: (c) => plansMenu(c.actor) }),
   // The owner gets the dashboard; a staff member gets their OWN page (record a sale, see their own entries): the permission is decided by who asks.
   defineRoute({ id: 'dashboard', match: (c) => ['DASHBOARD', 'WEB', 'CHAT', 'LOGIN', 'APP'].includes(c.upper), capability: (_m, c) => (c.actor.isStaff ? 'open_staff_app' : 'open_dashboard'), run: (c) => dashboardReply(c.actor) }),
@@ -1341,6 +1343,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'BUYV1': case 'BUYV3': return actor.isStaff ? reply(actor.phone).text('Only the owner can buy video credits.') : startCreditPurchase(actor, 'BUYV3');
     case 'QRY': return clarifyAnswer(actor, a);
     case 'PLANS': return plansMenu(actor);
+    case 'STOPREN': return a === 'yes' ? stopRenewingConfirm(actor) : reply(actor.phone).text('👍 Your plan stays as it is.');
     case 'SHARE': { const k = parseShareKind(a); return k ? shareReply(actor, k) : null; }
     case 'PAY': {
       const tier = a as 'lite' | 'starter_5k' | 'growth_15k';

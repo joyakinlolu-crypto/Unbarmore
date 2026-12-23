@@ -57,6 +57,25 @@ async function paystack<T>(path: string, body: unknown): Promise<T> {
   return json.data;
 }
 
+export type StopRenewalResult = 'stopped' | 'already_stopped';
+
+/**
+ * Stop a card plan from renewing. The plan the shop already paid for keeps running to its end date; no new charge is made.
+ * Paystack wants the subscription's own email token, so we read it first, then disable. A plan Paystack already shows as cancelled / non-renewing
+ * counts as stopped (a second tap, or the shop stopped it from Paystack's own email), so this is safe to repeat.
+ */
+export async function stopRenewal(subscriptionCode: string): Promise<StopRenewalResult> {
+  if (!paymentsLive()) throw new PaymentsNotLiveError();
+  const auth = { Authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}` };
+  const got = await fetch(`${API}/subscription/${encodeURIComponent(subscriptionCode)}`, { headers: auth });
+  const gj = (await got.json().catch(() => null)) as { status?: boolean; message?: string; data?: { status?: string; email_token?: string } } | null;
+  if (!got.ok || !gj?.status || !gj.data) throw new Error(`Paystack subscription lookup: ${gj?.message ?? got.status}`);
+  if (gj.data.status === 'cancelled' || gj.data.status === 'non-renewing' || gj.data.status === 'complete' || gj.data.status === 'completed') return 'already_stopped';
+  if (!gj.data.email_token) throw new Error('Paystack subscription lookup: no email token');
+  await paystack<unknown>('/subscription/disable', { code: subscriptionCode, token: gj.data.email_token });
+  return 'stopped';
+}
+
 /** WhatsApp users have no email; Paystack needs one. Stable synthetic address per business. */
 const syntheticEmail = (b: Business) => `${b.owner_phone}@wa.unbarmore.com`;
 

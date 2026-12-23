@@ -642,7 +642,7 @@ describe('ownership: TXE and MSA cannot touch another business\'s records', () =
 // ═════════════════ 11. typed commands: structural default-deny ═════════════════
 /** One example message per route. A route with no example fails the test below, which forces its author to classify and exercise it. */
 const ROUTE_EXAMPLES: Record<string, string> = {
-  'undo': 'UNDO', 'rooms-setting': 'ROOMS ON', 'staff-customers-setting': 'STAFF CUSTOMERS ON', 'plans': 'PLANS', 'dashboard': 'DASHBOARD', 'starter': 'STARTER', 'support': 'SUPPORT', 'close': 'CLOSE', 'who-owes': 'WHO DEY OWE ME',
+  'undo': 'UNDO', 'rooms-setting': 'ROOMS ON', 'staff-customers-setting': 'STAFF CUSTOMERS ON', 'plans': 'PLANS', 'stop_renewing': 'STOP RENEWING', 'dashboard': 'DASHBOARD', 'starter': 'STARTER', 'support': 'SUPPORT', 'close': 'CLOSE', 'who-owes': 'WHO DEY OWE ME',
   'receipt': 'RECEIPT Mama', 'remake-video': 'YORUBA VIDEO', 'delete-data': 'DELETE MY DATA', 'rename-business': 'RENAME BUSINESS Ada Fabrics', 'brand-colour': 'BRAND COLOUR navy', 'buy-videos': 'BUY VIDEOS',
   'my-number': 'MY NUMBER 08031234567', 'logo': 'LOGO', 'logo-remove': 'LOGO REMOVE', 'my-clients': 'MY CLIENTS', 'win-back': 'WIN BACK', 'thank': 'THANK',
   'getting-started': 'START', 'reminders-off': 'REMINDERS OFF', 'reminders-on': 'REMINDERS ON', 'invoice-action': 'INV-014 PAID', 'invoices': 'INVOICES',
