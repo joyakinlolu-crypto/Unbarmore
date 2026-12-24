@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { reminderDraft, type ReminderLang } from '@/lib/debtReminders';
 import { ngn, waLink } from '@/lib/format';
+import { isPlaceholderName } from '@/lib/placeholderName';
 
 const LANGS: [ReminderLang, string][] = [['english', 'English'], ['pidgin', 'Pidgin'], ['yoruba', 'Yoruba']];
 
@@ -19,6 +20,7 @@ export default function ReminderButton({ name, amountNgn, days, business, phone,
   const d = draft(lang);
   const pick = (l: ReminderLang) => { setLang(l); setText(draft(l).text); };   // a new language starts from that language's wording
   const close = () => { setOpen(false); setLang('english'); setText(draft('english').text); };
+  if (isPlaceholderName(name)) return null;   // money on an entry with no customer name: there is nobody to remind
 
   return (
     <>

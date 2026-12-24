@@ -491,6 +491,7 @@ export const ACKNOWLEDGE_REPLY = '🙏 Anytime. Send a voice note whenever you s
 export const CORRECT_LAST_REPLY = 'To fix the last entry: reply *UNDO* (works for 5 minutes after saving), then send it again with the right amount.\nAn older entry (a duplicate, a wrong amount)? Send *REMOVE ENTRY*, pick it, and I take it out of your books.';
 
 /** Compact text of who owes, for the AI's context ("Femi ₦14,000"). */
-export function owingContext(list: { name: string; outstanding_debt_ngn: number }[]): string[] {
-  return list.filter((d) => d.outstanding_debt_ngn > 0).slice(0, 30).map((d) => `${d.name} ${ngn(d.outstanding_debt_ngn)}`);
+export function owingContext(list: { name: string; outstanding_debt_ngn: number; unnamed?: boolean }[]): string[] {
+  // A placeholder is never offered to the AI as someone who owes (it would attract more sales).
+  return list.filter((d) => d.outstanding_debt_ngn > 0 && !d.unnamed).slice(0, 30).map((d) => `${d.name} ${ngn(d.outstanding_debt_ngn)}`);
 }

@@ -9,6 +9,7 @@ import { db } from '@/lib/supabase';
 import { onboardingSteps } from '@/lib/progress';
 import ReferCard from '@/components/ReferCard';
 import ReminderButton from '@/components/ReminderButton';
+import { isPlaceholderName, shownName } from '@/lib/placeholderName';
 import { loadReferralCard } from '@/lib/referredShops';
 import { referralLink, shareText } from '@/lib/shareText';
 import { MISSING_COSTS_SENTENCE, profitFromRow, profitCardTexts, profitLabel, profitPhrase, profitStatus } from '@/lib/profit';
@@ -113,8 +114,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               const days = d.debt_since ? Math.max(0, Math.floor((Date.now() - new Date(d.debt_since).getTime()) / 86_400_000)) : 0;
               return (
                 <li key={d.name} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0 truncate">{d.name}<b className="ml-2">{ngn(amt)}</b></span>
-                  {link
+                  <span className="min-w-0 truncate">{shownName(d.name)}<b className="ml-2">{ngn(amt)}</b></span>
+                  {isPlaceholderName(d.name) ? <span className="shrink-0 text-xs text-slate-500">no customer name</span> : link
                     ? <ReminderButton name={d.name} amountNgn={amt} days={days} business={b.name} phone={link} label="Remind" />
                     : <a href={waLink(bot, `${d.name}'s number is `)} target="_blank" rel="noopener" className="inline-flex min-h-10 shrink-0 items-center text-xs font-semibold text-royal underline">Add number</a>}
                 </li>

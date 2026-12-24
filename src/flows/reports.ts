@@ -146,8 +146,10 @@ export function reportTemplateParams(b: Business, r: WeeklyReport): string[] {
 const CHASE_BUDGET = 3300; // characters; WhatsApp's text limit is 4096
 export async function chaseDebtsReply(actor: Actor, lang: ReminderLang = 'english'): Promise<Reply> {
   if (!can(actor, 'chase_debtors')) return ownerOnlyReply(actor, 'chase_debtors');   // every debtor, amount and phone number: owner only
-  const everyone = (await debtors(actor.business.id, 12)).filter((d) => d.outstanding_debt_ngn > 0).sort((a, b) => b.outstanding_debt_ngn - a.outstanding_debt_ngn);
-  if (!everyone.length) return reply(actor.phone).text('🎉 Nobody owes you money right now.');
+  const allOwing = (await debtors(actor.business.id, 12)).filter((d) => d.outstanding_debt_ngn > 0).sort((a, b) => b.outstanding_debt_ngn - a.outstanding_debt_ngn);
+  const everyone = allOwing.filter((d) => !d.unnamed);                      // a reminder needs a person: money on entries with no customer name can not be chased
+  const unnamedOwed = allOwing.filter((d) => d.unnamed).reduce((a, d) => a + d.outstanding_debt_ngn, 0);
+  if (!everyone.length) return reply(actor.phone).text(unnamedOwed > 0 ? `${ngn(unnamedOwed)} is owed on entries that have no customer name, so I can not write a reminder for it. Tell me who bought: send *BUYER Segun Obanla* right after a sale, or send *HELP* and we will sort it out.` : '🎉 Nobody owes you money right now.');
   // The free plan gets ready reminders for the 3 BIGGEST debts: enough to feel it work, and the full list is the reason to upgrade.
   const cap = PLANS[actor.business.subscription_tier]?.chaseDebtors ?? -1;
   const list = cap >= 0 ? everyone.slice(0, cap) : everyone;

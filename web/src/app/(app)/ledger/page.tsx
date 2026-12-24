@@ -4,6 +4,7 @@ import ReceiptActions from '@/components/ReceiptActions';
 import { requireSession } from '@/lib/auth';
 import { ngn, waLink, waNumber, watDate } from '@/lib/format';
 import ReminderButton from '@/components/ReminderButton';
+import { isPlaceholderName, shownName } from '@/lib/placeholderName';
 import { db } from '@/lib/supabase';
 import { botNumber } from '@/lib/whatsapp';
 import RemoveEntry from '@/components/RemoveEntry';
@@ -155,7 +156,7 @@ async function Debtors(bid: string, bizName: string) {
           return (
             <li key={d.id as string} className="flex items-center gap-3 rounded-2xl border border-slate-100 p-3">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{d.name as string}</p>
+                <p className="truncate font-medium">{shownName(d.name as string)}</p>
                 <p className="text-xs text-slate-500">{days !== null ? `owing ${days} day${days === 1 ? '' : 's'}` : 'balance'}</p>
               </div>
               <p className="font-bold text-alert">{ngn(Number(d.outstanding_debt_ngn))}</p>
@@ -220,9 +221,9 @@ async function Customers(bid: string, bizName: string, o: { q: string; filter: C
             return (
               <li key={c.id} className="flex items-center gap-3 rounded-2xl border border-slate-100 p-3">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{c.name}{c.quiet && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">QUIET {c.daysSince}d</span>}</p>
+                  <p className="truncate font-medium">{shownName(c.name)}{c.quiet && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">QUIET {c.daysSince}d</span>}</p>
                   <p className="text-xs text-slate-500">{ngn(c.paid)} paid · {c.daysSince === null ? 'no purchase yet' : c.daysSince < 1 ? 'bought today' : `last bought ${c.daysSince} day${c.daysSince === 1 ? '' : 's'} ago`}{c.owing && <> · <span className="text-alert">owes {ngn(c.outstanding_debt_ngn)}</span></>}</p>
-                  {!link && <a href={waLink(bot, `${c.name}'s number is `)} target="_blank" rel="noopener" className="text-xs font-semibold text-royal underline">Add phone number</a>}
+                  {!link && !isPlaceholderName(c.name) && <a href={waLink(bot, `${c.name}'s number is `)} target="_blank" rel="noopener" className="text-xs font-semibold text-royal underline">Add phone number</a>}
                 </div>
                 {c.owing
                   ? <ReminderButton name={c.name} amountNgn={c.outstanding_debt_ngn} days={c.debt_since ? Math.max(0, Math.floor((Date.now() - new Date(c.debt_since).getTime()) / 86_400_000)) : 0} business={bizName} phone={link} size={44} />

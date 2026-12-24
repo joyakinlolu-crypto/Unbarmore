@@ -12,7 +12,7 @@ export async function buildDailyPush(biz: Business): Promise<PushPayload> {
   const { from, to } = periodRange('today');
   const [s, owing] = await Promise.all([ledgerSummary(biz.id, from, to), debtors(biz.id, 3)]);
   const owed = owing.reduce((a, d) => a + d.outstanding_debt_ngn, 0);
-  const top = owing[0];
+  const top = owing.find((d) => !d.unnamed);   // never name a placeholder as the person to chase
   const base = { url: '/dashboard', tag: 'daily' };
 
   if (s.tx_count > 0) {
