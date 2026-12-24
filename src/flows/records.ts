@@ -1,4 +1,5 @@
 import { can, ownerOnlyReply } from '../lib/permissions.js';
+import { realBuyerName } from '../lib/placeholderName.js';
 import crypto from 'node:crypto';
 import { newToken, pendingKey, undoKey } from '../lib/pendingKeys.js';
 import { applyCatalogue, interruptedSaveReply, undoCatalogue, type CataloguePending } from './catalogueImport.js';
@@ -48,6 +49,7 @@ export function cleanDebts(raw: { customer_name: string; amount_ngn: number; due
     const name = normName(String(r.customer_name ?? '')).slice(0, 60);
     const amount = Math.round(Number(r.amount_ngn));
     if (name.length < 2 || !Number.isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT) continue;
+    if (!realBuyerName(name)) continue;                       // "Unknown", "someone", a field name: money with nobody to chase is not a debt list line
     const k = nameKey(name);
     const prev = by.get(k);
     if (prev) { prev.amount += amount; prev.due ??= isoDate(r.due_date); continue; }
@@ -59,7 +61,8 @@ export function cleanDebts(raw: { customer_name: string; amount_ngn: number; due
 export async function proposeDebts(actor: Actor, kv: KV, raw: Parameters<typeof cleanDebts>[0], opts: { sourceText?: string } = {}): Promise<Reply> {
   if (!can(actor, 'record_debts')) return ownerOnlyReply(actor, 'record_debts');   // owner only: checked before anything is read or written
   const items = cleanDebts(raw);
-  if (!items.length) return reply(actor.phone).text('I couldn\'t read the names and amounts. Send them like: _Femi owes me 14k, Kalu 28k_');
+  const unnamed = (raw ?? []).filter((r) => Number(r.amount_ngn) > 0 && !realBuyerName(normName(String(r.customer_name ?? '')))).length;   // lines with money but nobody's name
+  if (!items.length) return reply(actor.phone).text(unnamed ? `I need a name for each debt. ${unnamed === 1 ? 'That line has' : `Those ${unnamed} lines have`} no name, so nothing was added.` : 'I couldn\'t read the names and amounts. Send them like: _Femi owes me 14k, Kalu 28k_', ...(unnamed ? ['Send them like: _Femi owes me 14k, Kalu 28k_'] : []));
   if (items.length > MAX_RECORD_LINES) return reply(actor.phone).text(`That's ${items.length} people. Please send ${MAX_RECORD_LINES} or fewer at a time.`);
 
   const { data } = await db.from('customers').select('name_key, outstanding_debt_ngn').eq('business_id', actor.business.id).in('name_key', items.map((i) => nameKey(i.name)));
@@ -74,6 +77,7 @@ export async function proposeDebts(actor: Actor, kv: KV, raw: Parameters<typeof 
     .text(
       `📒 *Add these to who owes you?*`,
       ...(missing.length ? [...coverageWarning(missing, 'list'), ''] : []),
+      ...(unnamed ? [`⚠️ ${unnamed === 1 ? '1 line has' : `${unnamed} lines have`} no name, so ${unnamed === 1 ? 'it is' : 'they are'} left out. Send ${unnamed === 1 ? 'it' : 'them'} again with a name.`, ''] : []),
       ...items.map((i, n) => {
         const had = existing.get(nameKey(i.name)) ?? 0;
         return `${n + 1}. ${i.name} — ${ngn(i.amount)}${i.due ? ` (to pay ${fmtDate(i.due)})` : ''}${had > 0 ? ` _(already owes ${ngn(had)})_` : ''}`;
@@ -157,7 +161,7 @@ export function cleanClients(raw: { name: string; phone?: string }[] | undefined
   const by = new Map<string, ClientItem>();
   for (const r of raw ?? []) {
     const name = normName(String(r.name ?? '')).slice(0, 60);
-    if (name.length < 2) continue;
+    if (name.length < 2 || !realBuyerName(name)) continue;
     const phone = r.phone ? normalisePhone(r.phone) : null;
     const k = nameKey(name);
     by.set(k, { name, phone: phone ?? by.get(k)?.phone ?? null });

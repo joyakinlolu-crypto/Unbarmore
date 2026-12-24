@@ -145,3 +145,22 @@ describe('the counters: how often the AI drops something', () => {
     expect(text(await proposeDebts(owner, k.k, [{ customer_name: 'Femi', amount_ngn: 14000 }], { sourceText: 'Femi 14k, Kalu 28k' }))).toMatch(/Check this/);
   });
 });
+
+// A line with money and nobody's name is never added to a list of debts or customers (it would be refused at the last step otherwise).
+describe('placeholder names in a typed list', () => {
+  it('a debt line with a placeholder or field name is left out, the real ones stay, and the card says so', async () => {
+    const t = text(await proposeDebts(owner, kv().k, [{ customer_name: 'Femi', amount_ngn: 14000 }, { customer_name: 'clarification_needed', amount_ngn: 50000 }, { customer_name: 'Unknown', amount_ngn: 9000 }]));
+    expect(t).toContain('Femi'); expect(t).not.toContain('clarification_needed'); expect(t).not.toContain('Unknown'); expect(t).toContain('2 lines have no name, so they are left out'); expect(t).toContain('Total: ₦14,000');
+    expect(text(await proposeDebts(owner, kv().k, [{ customer_name: 'Chike_Obi', amount_ngn: 5000 }]))).toContain('Chike_Obi');                              // a real name with an underscore is kept
+  });
+  it('a list of only unnamed debts adds nothing and asks for names', async () => {
+    const k = kv(); const t = text(await proposeDebts(owner, k.k, [{ customer_name: 'someone', amount_ngn: 20000 }]));
+    expect(t).toContain('need a name for each debt'); expect(t).toContain('That line has no name'); expect(k.m.size).toBe(0);
+  });
+  it('a customer list drops placeholder names too', async () => {
+    const { cleanClients, cleanDebts } = await import('../flows/records.js');
+    expect(cleanClients([{ name: 'Ada' }, { name: 'clarification_needed' }, { name: 'n/a' }, { name: 'Mama Tunde', phone: '08031234567' }]).map((c) => c.name)).toEqual(['Ada', 'Mama Tunde']);
+    expect(cleanDebts([{ customer_name: 'Customer', amount_ngn: 1000 }, { customer_name: 'Ada', amount_ngn: 1000 }]).map((d) => d.name)).toEqual(['Ada']);
+  });
+});
+
