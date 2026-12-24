@@ -32,7 +32,7 @@ import { pendingPayout } from '../services/payouts.js';
 import { stopRenewingAsk, stopRenewingConfirm } from '../flows/stopRenewing.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
 import { looksLikePersonName, looksLikeShortName } from '../lib/personName.js';
-import { closeByName, describeAwaitingInquiry, inquiriesReply, nameInquiry, recordInquiry, removeInquiry, waitingForNameNow } from '../flows/inquiry.js';
+import { addInquiryNote, closeByName, describeAwaitingInquiry, inquiriesReply, waitingForMoreNow, nameInquiry, recordInquiry, removeInquiry, waitingForNameNow } from '../flows/inquiry.js';
 import { askedAbout } from '../lib/inquiry.js';
 import { askIsInquiry, contactCardReply, forwardButton, isForwarded } from '../flows/forwardInquiry.js';
 import { askFeedback, feedbackButton, saveFeedbackText } from '../flows/feedback.js';
@@ -414,6 +414,9 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     if (fixed) return fixed;
     // The bot just asked "who is this?" about a forwarded inquiry: a name and/or a number now belongs to it (30 minutes).
     if (!actor.isStaff && session.current_state === 'IDLE') {
+      // Right after "All saved": "he wants 3 rooms" / "she will come Monday" is a note on that enquiry. Only sentences about THEM; a sale, a question or a command goes on as usual.
+      const more = await waitingForMoreNow(phone);
+      if (more && !looksLikeLedgerEntry(text) && !/\?\s*$/.test(text) && (askedAbout(text) || /^(?:he|she|they|him|her|his|their)\b/i.test(text.trim()))) return addInquiryNote(actor, more, text);
       const waiting = await waitingForNameNow(phone);
       if (waiting) {
         const said = askedAbout(text);   // "They asked about using it in their guest house": what they wanted, for the enquiry just saved
