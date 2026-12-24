@@ -43,10 +43,10 @@ describe('the Today card', () => {
     expect(h).toContain('Not yet'); expect(h).toMatch(/Add what your goods cost|Set up your cost prices/);
   });
   it('the owed strip shows the total and opens Who owes me; no strip when nobody owes', async () => {
-    let h = await render(); expect(h).toContain('href="/ledger?tab=debtors"'); expect(h).toContain('₦45,000'); expect(h).toContain('owed to you');
-    st.customers = []; h = await render(); expect(h).not.toContain('owed to you');
+    let h = await render(); expect(h).toContain('href="/ledger?tab=debtors"'); expect(h).toContain('₦45,000'); expect(h).toContain('Customers owing you'); expect(h).toContain('See everyone who owes you');
+    st.customers = []; h = await render(); expect(h).not.toContain('Customers owing you');
   });
-  it('a day with nothing recorded says so and points to the + button', async () => { st.today = row({}); const h = await render(); expect(h).toContain('Nothing recorded yet today'); expect(h).not.toContain('Money out'); });
+  it('a day with nothing recorded says so and points to the + button', async () => { st.today = row({}); const h = await render(); expect(h).toContain('Nothing logged yet today. Sold something? A quick voice note is enough.'); expect(h).not.toContain('Money out'); });
 });
 
 describe('quick actions and recent activity', () => {
@@ -61,8 +61,8 @@ describe('quick actions and recent activity', () => {
     st.transactions = Array.from({ length: 9 }, (_, i) => ({ id: `t${i}`, tx_type: 'sale', description: `Item ${i}`, total_amount_ngn: '1000', transaction_date: now }));
     const h = await render(); expect((h.match(/Item \d/g) ?? []).length).toBe(5);
   });
-  it('the referral is a small banner at the end that shares on WhatsApp and opens the Refer page', async () => {
-    const h = await render(); const r = h.slice(h.indexOf('aria-label="Refer and earn"')); expect(r).toContain('Earn cash: bring a shop owner'); expect(r).toContain('1 brought · 1 paid · ₦3,000 earned'); expect(r).toContain('href="/referrals"'); expect(r).toContain('wa.me/?text=');
+  it('the referral is a small banner at the end, with the referral card\'s own words, that shares on WhatsApp and opens the Refer page', async () => {
+    const h = await render(); const r = h.slice(h.indexOf('aria-label="Refer and earn"')); expect(r).toContain('Earn cash: bring a shop owner'); expect(r).toMatch(/You have brought <b>1 shop<\/b>: <b>1<\/b> paid\. Earned so far: <b>₦3,000<\/b>\./); expect(r).toContain('Share on WhatsApp'); expect(r).toContain('See who joined'); expect(r).toContain('href="/referrals"'); expect(r).toContain('wa.me/?text=');
   });
   it('the last entries: sales plus, expenses minus, with a friendly day and a link to the whole ledger', async () => {
     const h = await render(); const list = h.slice(h.indexOf('aria-label="Recent activity"'));

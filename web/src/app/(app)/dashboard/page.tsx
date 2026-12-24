@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { BarChart3, Boxes, CalendarCheck, ChevronRight, CircleAlert, FileText, HandCoins, MessageCircle, Minus, Plus, Users } from 'lucide-react';
+import { BarChart3, Boxes, CalendarCheck, ChevronRight, CircleAlert, FileText, Gift, HandCoins, MessageCircle, Minus, Plus, Share2, Users } from 'lucide-react';
 import Amount from '@/components/Amount';
 import PrivacyEye from '@/components/PrivacyEye';
 import PushPrompt from '@/components/PushPrompt';
@@ -88,11 +88,11 @@ export default async function Home() {
             </div>
           </>
         ) : (
-          <p className="mt-2 text-sm text-blue-100">Nothing recorded yet today. Sold something? Tap <b>+</b> below, or send a quick voice note on WhatsApp.</p>
+          <p className="mt-2 text-sm text-blue-100">Nothing logged yet today. Sold something? A quick voice note is enough.</p>
         )}
         {owed > 0 && (
           <Link href="/ledger?tab=debtors" className="mt-4 flex items-center justify-between rounded-xl bg-white/10 px-3 py-2.5 text-sm font-medium hover:bg-white/20">
-            <span className="flex items-center gap-2"><CircleAlert size={16} className="text-amber-300" aria-hidden /><span><Amount text={ngn(owed)} /> owed to you · tap to see who</span></span>
+            <span className="flex items-center gap-2"><CircleAlert size={16} className="text-amber-300" aria-hidden /><span>Customers owing you: <b><Amount text={ngn(owed)} /></b> · See everyone who owes you</span></span>
             <ChevronRight size={16} className="text-blue-200" aria-hidden />
           </Link>
         )}
@@ -153,13 +153,19 @@ export default async function Home() {
 
       <PushPrompt />
       {/* Inviting other shops comes after her own money and tasks. */}
+      {/* The new, lighter look; the wording is the referral card's own, unchanged. */}
       {refer && (
-        <section className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5" aria-label="Refer and earn">
-          <Link href="/referrals" className="min-w-0">
-            <p className="text-sm font-bold text-amber-900">Earn cash: bring a shop owner</p>
-            <p className="text-xs text-amber-800">{refer.brought > 0 ? `${refer.brought} brought · ${refer.paid} paid · ${ngn(refer.earned)} earned` : 'You are paid when a shop you bring subscribes'}</p>
-          </Link>
-          <a href={`https://wa.me/?text=${encodeURIComponent(shareText('english', referralLink(bot, b.referral_code)))}`} target="_blank" rel="noopener" className="shrink-0 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-white">Share</a>
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5" aria-label="Refer and earn">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-amber-900"><Gift size={16} aria-hidden /> Earn cash: bring a shop owner</h2>
+          {refer.brought > 0 ? (
+            <p className="mt-1 text-xs text-amber-900">You have brought <b>{refer.brought} {refer.brought === 1 ? 'shop' : 'shops'}</b>: <b>{refer.paid}</b> paid. Earned so far: <b>{ngn(refer.earned)}</b>.</p>
+          ) : (
+            <p className="mt-1 text-xs text-amber-900">Post your link on your WhatsApp status. When a shop you bring subscribes, you earn up to 30% of its first payment, in cash.</p>
+          )}
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <a href={`https://wa.me/?text=${encodeURIComponent(shareText('english', referralLink(bot, b.referral_code)))}`} target="_blank" rel="noopener" className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 py-2 text-xs font-bold text-white"><Share2 size={14} aria-hidden /> Share on WhatsApp</a>
+            <Link href="/referrals" className="flex items-center justify-center rounded-lg border border-amber-300 bg-white py-2 text-xs font-semibold text-amber-900">{refer.brought > 0 ? 'See who joined' : 'More ways to share'}</Link>
+          </div>
         </section>
       )}
     </main>
