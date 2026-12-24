@@ -35,6 +35,7 @@ import { looksLikePersonName, looksLikeShortName } from '../lib/personName.js';
 import { closeByName, inquiriesReply, nameInquiry, recordInquiry, removeInquiry, waitingForNameNow } from '../flows/inquiry.js';
 import { askIsInquiry, contactCardReply, forwardButton, isForwarded } from '../flows/forwardInquiry.js';
 import { askFeedback, feedbackButton, saveFeedbackText } from '../flows/feedback.js';
+import { testimonialButton, testimonialWords } from '../flows/testimonial.js';
 import { answerStaffQuestion, staffInfoReply } from '../flows/staffQuestion.js';
 import { voiceCommand } from '../lib/voiceCommand.js';
 import { isPaidTier, planCard } from '../lib/planCard.js';
@@ -437,6 +438,14 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     return reply(phone).text('Sorry, I could not hear that clearly. Please say it again, or type it. (Say *cancel* to skip.)');
   }
 
+  if (msg.type === 'audio' && msg.audio && session.current_state === 'AWAITING_TESTIMONIAL' && session.pending_payload.stage === 'words') {
+    // Their experience, by voice: written down word for word, then they are asked whether we may show it.
+    let said = '';
+    try { said = await transcribeVoice(await downloadMedia(msg.audio.id)); } catch { said = ''; }
+    if (said.trim()) return testimonialWords(actor, said);
+    return reply(phone).text('Sorry, I could not hear that clearly. Please say it again, or type it. (Say *cancel* to skip.)');
+  }
+
   if (msg.type === 'audio' && msg.audio && session.current_state.startsWith('ONBOARDING_')) {
     // A voice note answering a setup question: listen, then treat the words exactly like a typed answer.
     let said = '';
@@ -804,6 +813,13 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
       // Waiting for a day. If what came is plainly a new sale or expense, drop the question and log it as usual.
       if (parseDateSpec(text).kind === 'invalid' && looksLikeLedgerEntry(text.slice(0, 300))) { await setSession(actor.phone, 'IDLE', {}); return null; }
       return changeDateFromText(actor, text, typeof p.batch_id === 'string' ? p.batch_id : null);
+    }
+    case 'AWAITING_TESTIMONIAL': {
+      // Waiting for their words (or for Yes / Keep private). "cancel" leaves it; a sale typed meanwhile is a sale, never a testimonial.
+      if (/^(?:cancel|skip|stop|no|nevermind|never mind)$/i.test(text.trim())) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text('👍 No problem. Thank you!'); }
+      if (looksLikeLedgerEntry(text)) { await setSession(actor.phone, 'IDLE', {}); return null; }
+      if (p.stage === 'consent') return reply(actor.phone).text('Tap *Yes, you can* or *Keep it private* above. (Say *cancel* to skip.)');
+      return testimonialWords(actor, text);
     }
     case 'AWAITING_FEEDBACK': {
       // Waiting for what they want to tell us. A plain "cancel" leaves it; a sale typed meanwhile is a sale, not feedback.
@@ -1336,6 +1352,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'INQX': return removeInquiry(actor, a);
     case 'FWD': return forwardButton(actor, a, b2);
     case 'FBK': return feedbackButton(actor, a, b2);
+    case 'TST': return testimonialButton(actor, a, ((await getSession(actor.phone))?.pending_payload ?? {}) as Record<string, unknown>);
     case 'VFIX': return askVideoFix(actor);
     case 'VREAL': return remakeWithRealPhotos(actor);
     case 'MSA': return acceptMarginShield(actor, a!, Number(b2));

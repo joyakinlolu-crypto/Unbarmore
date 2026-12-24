@@ -1,4 +1,5 @@
 import { tabsMorningLines } from '../flows/tabs.js';
+import { ASK_BUTTON as TESTIMONIAL_ASK_BUTTON, ASK_LINES as TESTIMONIAL_ASK_LINES, claimTestimonialAsk } from '../flows/testimonial.js';
 import { firstDaysLines } from '../lib/upgradeMoments.js';
 import { recordPrompt } from '../lib/limitHits.js';
 import { markInquiriesNudged } from '../flows/inquiry.js';
@@ -196,7 +197,11 @@ async function dailyCheckin(): Promise<void> {
     if (appNudge) r.text('', appNudgeText(appNudge).replace('Tap *Open my app* below.', 'Type *DASHBOARD* to open it.'));
     const nudge = await nudgeLine(biz).catch(() => null); // new accounts: the one next thing to do
     if (nudge) r.text('', nudge);
+    // Once, ever, after 14 days and a recorded debt payment: may they share how it has helped? Inside this same note, with its own button.
+    const askStory = await claimTestimonialAsk(biz);
+    if (askStory) r.text('', ...TESTIMONIAL_ASK_LINES);
     if (pend.newestBatch) r.button(`TXC:${pend.newestBatch}`, '✅ Confirm latest');
+    if (askStory) r.button(TESTIMONIAL_ASK_BUTTON.id, TESTIMONIAL_ASK_BUTTON.title);
     await r.send().catch(() => undefined);
   }
 }
