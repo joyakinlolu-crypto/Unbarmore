@@ -55,6 +55,33 @@ export default async function Revenue() {
       </section>
 
       <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <h3 className="font-semibold">What led them to pay? <span className="text-sm font-normal text-slate-400">(last 90 days)</span></h3>
+        {!r.reasonsOn ? (
+          <p className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900" role="note">The limits and offers shops see are not being recorded yet, so this stays empty. Run migration 037 in Supabase (SQL editor), then it fills in as shops use the app.</p>
+        ) : r.reasons.rows.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-500">Nothing yet. This fills in as shops reach limits and see offers.</p>
+        ) : (
+          <>
+            <p className="mt-1 text-sm text-slate-600">{r.reasons.firstPayers === 0 ? 'No first payments in this period yet.' : `${r.reasons.explained} of ${r.reasons.firstPayers} first payment${r.reasons.firstPayers === 1 ? '' : 's'} came within 3 days of a limit or offer being shown.`}</p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-400"><th className="pb-1 pr-2 font-medium">What the shop saw last</th><th className="pb-1 pr-2 text-right font-medium">Shops that saw it</th><th className="pb-1 pr-2 text-right font-medium">Opened a payment link after</th><th className="pb-1 text-right font-medium">First payment after</th></tr></thead>
+                <tbody>
+                  {r.reasons.rows.map((x) => (
+                    <tr key={x.key} className="border-t border-slate-100">
+                      <td className="py-1.5 pr-2">{x.label}{x.wall && <span className="ml-1 rounded-full bg-slate-100 px-1.5 text-[10px] text-slate-500">limit</span>}</td>
+                      <td className="py-1.5 pr-2 text-right">{x.shops || '–'}</td><td className="py-1.5 pr-2 text-right">{x.opened || '–'}</td><td className="py-1.5 text-right font-semibold">{x.paid || '–'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">"Saw last" means the last limit or offer in the 3 days before the payment link, not proof it caused the payment. A handful of payers is a handful of cases, not a pattern: wait for 20 or more before changing anything.</p>
+          </>
+        )}
+      </section>
+
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h3 className="font-semibold">When a shop opens a payment link, does it pay? <span className="text-sm font-normal text-slate-400">(last 30 days)</span></h3>
         <div className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-5">
           {([['All links', w.all], ['💳 Card', w.card], ['🏦 Transfer / bank', w.transfer], ['From WhatsApp', w.whatsapp], ['From the website', w.web]] as const).map(([l, x]) => (

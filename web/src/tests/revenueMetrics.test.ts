@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { abandoned, attemptStats, funnel, isPayingNow, lapsedPlans, nameKey, planIncome, readyToPay, repeatGroups, type Attempt, type PlanPayment, type RevShop } from '@/lib/revenueMetrics';
+import { abandoned, attemptStats, funnel, isPayingNow, lapsedPlans, nameKey, paymentReasons, planIncome, readyToPay, reasonLabel, repeatGroups, type Attempt, type PlanPayment, type PromptHit, type RevShop } from '@/lib/revenueMetrics';
 
 const NOW = Date.parse('2026-12-22T10:00:00Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -117,5 +117,49 @@ describe('the same business name on different numbers', () => {
     expect(repeatGroups([shop({ id: 'x1', name: 'Ada Fabrics', phone: '2348031111111' }), shop({ id: 'x2', name: 'Ada Fabrics', phone: '2348031111111' })], NOW)).toEqual([]);
     expect(repeatGroups([shop({ id: 'n1', name: 'My Business', phone: '2348032222221' }), shop({ id: 'n2', name: 'My Business', phone: '2348032222222' })], NOW)).toEqual([]);
     expect(repeatGroups([], NOW)).toEqual([]);
+  });
+});
+
+describe('what led them to pay', () => {
+  const hit = (business_id: string, metric: string, ms: number): PromptHit => ({ business_id, metric, created_at: ago(ms) });
+  const row = (v: ReturnType<typeof paymentReasons>, key: string) => v.rows.find((r) => r.key === key);
+  it('a first payment is credited to the LAST limit or offer the shop saw in the 3 days before it opened the payment link', () => {
+    const v = paymentReasons(
+      [hit('a', 'prompt:debts', 30 * H), hit('a', 'tx_logged_this_month', 6 * H)],
+      [att({ business_id: 'a', created_at: ago(2 * H), paystack_reference: 'ref1' })],
+      [pay({ business_id: 'a', reference: 'ref1', at: ago(1 * H) })], NOW);
+    expect(row(v, 'tx_logged_this_month')).toMatchObject({ shops: 1, opened: 1, paid: 1, wall: true });
+    expect(row(v, 'prompt:debts')).toMatchObject({ shops: 1, opened: 0, paid: 0, wall: false });
+    expect(v.firstPayers).toBe(1); expect(v.explained).toBe(1);
+  });
+  it('anything older than 72 hours before the link does not count, and the payment is "nothing recorded"', () => {
+    const v = paymentReasons([hit('a', 'flyers', 75 * H)], [att({ business_id: 'a', created_at: ago(1 * H), paystack_reference: 'r1' })], [pay({ business_id: 'a', reference: 'r1', at: ago(30 * 60_000) })], NOW);
+    expect(row(v, 'none')).toMatchObject({ opened: 1, paid: 1 }); expect(v.explained).toBe(0);
+    const edge = paymentReasons([hit('a', 'flyers', 72 * H)], [att({ business_id: 'a', created_at: ago(0) })], [], NOW); expect(row(edge, 'flyers')?.opened).toBe(1);   // exactly 72 hours still counts
+  });
+  it('something shown AFTER the link was opened can not have led to it', () => {
+    const v = paymentReasons([hit('a', 'prompt:trial_ending', 1 * H)], [att({ business_id: 'a', created_at: ago(3 * H), paystack_reference: 'r1' })], [pay({ business_id: 'a', reference: 'r1', at: ago(2 * H) })], NOW);
+    expect(row(v, 'none')).toMatchObject({ opened: 1, paid: 1 }); expect(row(v, 'prompt:trial_ending')).toMatchObject({ shops: 1, opened: 0, paid: 0 });
+  });
+  it("another shop's prompts are never used", () => {
+    const v = paymentReasons([hit('b', 'ocr_scans_used_this_month', 2 * H)], [att({ business_id: 'a', created_at: ago(1 * H) })], [], NOW); expect(row(v, 'none')?.opened).toBe(1); expect(row(v, 'ocr_scans_used_this_month')).toMatchObject({ shops: 1, opened: 0 });
+  });
+  it('only the FIRST payment is counted per shop: a renewal is not a conversion', () => {
+    const v = paymentReasons([hit('a', 'flyers', 40 * D)], [att({ business_id: 'a', created_at: ago(40 * D - H), paystack_reference: 'r1' })],
+      [pay({ business_id: 'a', reference: 'r1', at: ago(40 * D - 2 * H) }), pay({ business_id: 'a', reference: 'r2', at: ago(10 * D) })], NOW);
+    expect(v.firstPayers).toBe(1); expect(row(v, 'flyers')?.paid).toBe(1); expect(row(v, 'none')?.paid ?? 0).toBe(0);
+  });
+  it('without a matching payment link the payment time is used; the same shop is counted once per reason however many times it saw it', () => {
+    const v = paymentReasons([hit('a', 'flyers', 10 * H), hit('a', 'flyers', 5 * H), hit('a', 'flyers', 4 * H)], [], [pay({ business_id: 'a', at: ago(1 * H) })], NOW);
+    expect(row(v, 'flyers')).toMatchObject({ shops: 1, paid: 1 });
+  });
+  it('payments and hits older than the period are left out; rows are sorted by payments, then links, then shops', () => {
+    const v = paymentReasons([hit('a', 'flyers', 100 * D), hit('b', 'videos_used_this_month', 2 * H), hit('c', 'ai_poster_credit', 2 * H), hit('d', 'ai_poster_credit', 2 * H)],
+      [att({ business_id: 'b', created_at: ago(1 * H), paystack_reference: 'rb' })], [pay({ business_id: 'b', reference: 'rb', at: ago(30 * 60_000) }), pay({ business_id: 'z', at: ago(100 * D) })], NOW);
+    expect(row(v, 'flyers')).toBeUndefined(); expect(v.firstPayers).toBe(1); expect(v.rows.map((r) => r.key)).toEqual(['videos_used_this_month', 'ai_poster_credit']);
+  });
+  it('nothing recorded at all gives an empty table, not a crash', () => { expect(paymentReasons([], [], [], NOW)).toMatchObject({ rows: [], firstPayers: 0, explained: 0 }); });
+  it('names are plain English; an unknown one is still readable', () => {
+    expect(reasonLabel('tx_logged_this_month')).toBe('Reached the 60-entry limit'); expect(reasonLabel('prompt:locked_staff')).toBe('Tried to add staff'); expect(reasonLabel('prompt:some_new_thing')).toBe('some new thing'); expect(reasonLabel('none')).toContain('on their own');
   });
 });

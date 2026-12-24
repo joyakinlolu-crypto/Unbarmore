@@ -1,4 +1,5 @@
 import { claimOutbound, db, type Actor, type Business } from '../db/supabase.js';
+import { recordPrompt } from '../lib/limitHits.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { isStaffAnswer, staffAnswerLines, staffInfoLines, staffQuestionDue, staffQuestionLines, STAFF_REASK_DAYS, type StaffAnswer } from '../lib/staffQuestion.js';
 import { PRICES_NGN } from '../config/plans.js';
@@ -25,6 +26,7 @@ export async function answerStaffQuestion(actor: Actor, answer: string | undefin
   try { await db.from('businesses').update({ has_staff: a }).eq('id', actor.business.id); } catch { /* migration 034 not run yet: still answer */ }
   const growth = actor.business.subscription_tier === 'growth_15k';
   const r = reply(actor.phone).text(...staffAnswerLines(a, growth));
+  if (a === 'yes' && !growth) void recordPrompt(actor.business, 'staff_question');
   if (a === 'yes' && !growth) r.button('PAY:growth_15k:monthly', `Growth ${ngn(PRICES_NGN.growth_15k.monthly)}`.slice(0, 20)).button('PLANS', '⭐ See plans');
   return r;
 }

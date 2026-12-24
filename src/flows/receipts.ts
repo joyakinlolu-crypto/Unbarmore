@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { recordLimitHit } from '../lib/limitHits.js';
 import { env } from '../config/env.js';
 import { namedOpRef } from '../lib/opScope.js';
 import { PLANS, PRICES_NGN } from '../config/plans.js';
@@ -267,6 +268,7 @@ function bulkPreview(actor: Actor, batchId: string, rows: ReceiptRow[]): Reply {
   r.text(`📤 *${sales} sale${sales === 1 ? '' : 's'}, ${named} buyer${named === 1 ? '' : 's'}${walkIn ? ` and ${walkIn} with no name (they get a "Walk-in customer" receipt each)` : ''}.*`,
     `That is *${targets.length} receipt${targets.length === 1 ? '' : 's'}*, one PDF each, sent one after the other. Forward each to its buyer.`);
   if (need <= room) return r.button(`RCPT:${batchId}:go`, `📤 Send all ${targets.length}`.slice(0, 20));
+  void recordLimitHit(actor.business, 'pdf_receipts_used_this_month');   // measurement only
   r.text('', `⚠️ Your plan has *${room}* free receipt${room === 1 ? '' : 's'} left this month and this needs *${need}*.`,
     room > 0 ? `I can send the first ${room} now. Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) has unlimited receipts.` : `Starter (${ngn(PRICES_NGN.starter_5k.monthly)}/mo) has unlimited receipts.`);
   if (room > 0) r.button(`RCPT:${batchId}:go${room}`, `📤 Send first ${room}`.slice(0, 20));

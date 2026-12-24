@@ -1,4 +1,6 @@
 import { tabsMorningLines } from '../flows/tabs.js';
+import { firstDaysLines } from '../lib/upgradeMoments.js';
+import { recordPrompt } from '../lib/limitHits.js';
 import { markInquiriesNudged } from '../flows/inquiry.js';
 import { claimFeedbackQuestion } from '../flows/feedback.js';
 import { claimStaffQuestion } from '../flows/staffQuestion.js';
@@ -125,6 +127,7 @@ async function dailyMorning(): Promise<void> {
       if (sent) await sendBillReminders(biz).catch((e) => console.error('[cron:bill-reminders]', biz.id, e));
       // The inquiry follow-ups in the note count as "shown" only once the note really went out; otherwise they are shown again tomorrow.
       if (sent && facts.inquiries?.length) await markInquiriesNudged(facts.inquiries.map((i) => i.id));
+      if (sent && facts.firstDays && firstDaysLines(facts.firstDays).length) void recordPrompt(biz, 'first_days');   // measurement only
       // Once per video, 3–10 days after it was made: did it bring a customer? Inside the free window, only after the main note.
       const ask = await claimDueFollowup(biz.id, biz.owner_phone);
       if (ask) await ask.send().catch(() => undefined);

@@ -1,4 +1,5 @@
 import { alertAdmin } from '../lib/alerts.js';
+import { recordPrompt } from '../lib/limitHits.js';
 import { BRAND_LIST, canUseBrandColour, colourByKey, type BrandCommand } from '../lib/brandColour.js';
 import { PRICES_NGN } from '../config/plans.js';
 import { ngn } from '../lib/money.js';
@@ -14,6 +15,7 @@ export async function brandColourReply(actor: Actor, cmd: BrandCommand): Promise
   const b = actor.business;
   const r = reply(actor.phone);
   if (!canUseBrandColour(b.subscription_tier)) {
+    void recordPrompt(b, 'locked_colour');
     return r.text(
       `🎨 Your own brand colour is on *Starter* (${ngn(PRICES_NGN.starter_5k.monthly)}/month) and *Growth*. Your receipts, invoices and template flyers use it automatically.`,
       'On the trial and the free plan they stay green. You can still name a colour for one flyer, like _flyer Ankara gown 15k navy_.',
