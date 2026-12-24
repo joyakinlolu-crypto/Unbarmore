@@ -45,6 +45,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // Money out = everything paid out today: running costs AND stock bought. (Cost of goods *sold* is a profit concept, shown below.)
   const todayOut = tv.running + tv.stockBought;
   const todayCount = Number(t.tx_count ?? 0);
+  // The second big number: today's profit by the SAME rules as the line it replaces ("can't calculate yet" when goods have no cost price, never a guess).
+  const todayProfit: { label: string; value: string; tone: string; hint?: string } =
+    profitStatus(tv) === 'unknown' ? { label: 'Profit today', value: 'Not yet', tone: 'text-slate-500', hint: 'Add what your goods cost' }
+    : tv.basis !== 'true' ? { label: 'Profit today', value: 'Not yet', tone: 'text-slate-500', hint: 'Set up your cost prices' }
+    : { label: tv.owed > 0 ? 'Profit so far today' : 'Profit today', value: profitPhrase(tv), tone: (tv.owed > 0 ? tv.profitInHand : tv.profit) >= 0 ? 'text-profit' : 'text-alert' };
   const collectedEver = Number(((allTime.data as Record<string, string>[] | null)?.[0] ?? {}).debt_collected_ngn ?? 0);
   const protectedMargin = Number(b.total_value_recovered_ngn);
   // Two separate things, never added: debt payments the owner RECORDED, and an ESTIMATE of margin protected by price updates (not cash).
@@ -82,21 +87,28 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </section>
       )}
 
-      {refer && <ReferCard brought={refer.brought} paid={refer.paid} earned={refer.earned} shareUrl={`https://wa.me/?text=${encodeURIComponent(shareText('english', referralLink(bot, b.referral_code)))}`} />}
 
       <section className="rounded-3xl border border-slate-100 p-4 shadow-sm" aria-label="Today">
         <h2 className="mb-3 font-semibold">Today <span className="font-normal text-slate-500">· {todayLabel()}</span></h2>
         {todayCount > 0 ? (
           <>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div><p className="text-xs text-slate-500">Money in</p><p className="text-lg font-bold text-profit">{ngn(todayIn)}</p></div>
-              <div><p className="text-xs text-slate-500">Money out</p><p className="text-lg font-bold text-alert">{ngn(todayOut)}</p></div>
-              <div><p className="text-xs text-slate-500">Money in minus money out</p><p className={`text-lg font-bold ${todayIn - todayOut >= 0 ? 'text-profit' : 'text-alert'}`}>{ngn(todayIn - todayOut)}</p></div>
+            <div className="grid grid-cols-2 gap-3 text-center">
+              <div><p className="text-xs text-slate-500">Received today</p><p className="text-2xl font-extrabold text-profit">{ngn(todayIn)}</p></div>
+              <div>
+                <p className="text-xs text-slate-500">{todayProfit.label}</p>
+                <p className={`text-2xl font-extrabold ${todayProfit.tone}`}>{todayProfit.value}</p>
+                {todayProfit.hint && <p className="text-[11px] text-slate-500">{todayProfit.hint}</p>}
+              </div>
             </div>
-            <p className="mt-2 text-center text-xs text-slate-500">
-              {tv.stockBought > 0 ? `Includes ${ngn(tv.stockBought)} stock bought. ` : ''}{profitStatus(tv) === 'unknown' ? <>Profit: <b>can’t calculate yet. Add what your goods cost.</b></> : (tv.basis === 'true' ? <>{profitLabel(tv)}: <b className={(tv.owed > 0 ? tv.profitInHand : tv.profit) >= 0 ? 'text-profit' : 'text-alert'}>{profitPhrase(tv)}</b></> : <>Profit is not shown until cost prices are set up.</>)}{tv.basis === 'true' && tv.stockBought > 0 ? ' (stock counts as a cost once sold)' : ''}
-            </p>
-            <p className="mt-1 text-center text-[11px] text-slate-400">Money in minus money out is as recorded. This is not your bank or cash balance.</p>
+            <details className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+              <summary className="cursor-pointer font-semibold text-royal">More for today</summary>
+              <dl className="mt-2 space-y-1">
+                <div className="flex justify-between"><dt className="text-slate-500">Money out</dt><dd className="font-semibold text-alert">{ngn(todayOut)}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-500">Money in minus money out</dt><dd className={`font-semibold ${todayIn - todayOut >= 0 ? 'text-profit' : 'text-alert'}`}>{ngn(todayIn - todayOut)}</dd></div>
+              </dl>
+              {tv.stockBought > 0 && <p className="mt-2 text-xs text-slate-500">Includes {ngn(tv.stockBought)} stock bought{tv.basis === 'true' ? ' (stock counts as a cost once it is sold)' : ''}.</p>}
+              <p className="mt-1 text-[11px] text-slate-400">Money in minus money out is as recorded. This is not your bank or cash balance.</p>
+            </details>
           </>
         ) : (
           <p className="text-sm text-slate-500">Nothing logged yet today. Sold something? A quick voice note is enough.</p>
@@ -203,6 +215,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {revenue === 0 && pv.running + pv.stockBought === 0 && (
         <p className="rounded-2xl bg-mist p-4 text-center text-sm text-slate-500">Nothing logged this month yet. Send a voice note on WhatsApp — e.g. “sold 2 lace 50k cash”.</p>
       )}
+      {/* Her own money first; inviting other shops comes after it. */}
+      {refer && <ReferCard brought={refer.brought} paid={refer.paid} earned={refer.earned} shareUrl={`https://wa.me/?text=${encodeURIComponent(shareText('english', referralLink(bot, b.referral_code)))}`} />}
       <p className="text-center text-xs text-slate-400">Month to date · updated {watDate(now.toISOString())}</p>
     </main>
   );

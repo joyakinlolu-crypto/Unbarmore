@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ChevronDown, Download, FileText, MessageCircle, Search } from 'lucide-react';
 import ReceiptActions from '@/components/ReceiptActions';
 import { requireSession } from '@/lib/auth';
-import { ngn, waLink, waNumber, watDate } from '@/lib/format';
+import { ngn, waLink, waNumber, watDate, friendlyDay } from '@/lib/format';
 import ReminderButton from '@/components/ReminderButton';
 import { isPlaceholderName, shownName } from '@/lib/placeholderName';
 import { db } from '@/lib/supabase';
@@ -95,7 +95,7 @@ async function Transactions(bid: string, o: { q: string; type: string | null; pa
                     <span className="text-xl" aria-hidden>{ICON[r.tx_type]}</span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[15px] font-medium">{r.description}</p>
-                      <p className="truncate text-xs text-slate-500">{watDate(r.transaction_date)}{r.customers?.name ? ` · ${r.customers.name}` : ''}{r.payment_method ? ` · ${r.payment_method}` : ''}{r.source_channel ? ` · ${r.source_channel === 'web_form' ? 'via app' : 'via WhatsApp'}` : ''}</p>
+                      <p className="truncate text-xs text-slate-500">{friendlyDay(r.transaction_date)}{r.customers?.name ? ` · ${r.customers.name}` : ''}{r.payment_method ? ` · ${r.payment_method}` : ''}{r.source_channel ? ` · ${r.source_channel === 'web_form' ? 'via app' : 'via WhatsApp'}` : ''}</p>
                       {r.tx_type === 'sale' && due > 0 && <p className="text-xs font-medium text-alert">Owes {ngn(due)}</p>}
                     </div>
                     <div className="text-right">
@@ -107,7 +107,7 @@ async function Transactions(bid: string, o: { q: string; type: string | null; pa
                     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
                       <dt className="text-slate-500">What</dt><dd className="break-words">{r.description}</dd>
                       <dt className="text-slate-500">Type</dt><dd>{TYPES[r.tx_type]}{r.category ? ` · ${r.category}` : ''}</dd>
-                      <dt className="text-slate-500">Date</dt><dd>{watDate(r.transaction_date)}</dd>
+                      <dt className="text-slate-500">Date</dt><dd>{friendlyDay(r.transaction_date)}</dd>
                       {r.customers?.name && <><dt className="text-slate-500">Customer</dt><dd>{r.customers.name}</dd></>}
                       <dt className="text-slate-500">Total</dt><dd>{ngn(Number(r.total_amount_ngn))}</dd>
                       {r.tx_type === 'sale' && <><dt className="text-slate-500">Paid</dt><dd>{ngn(Number(r.amount_paid_ngn))}{r.payment_method ? ` (${r.payment_method})` : ''}</dd></>}
