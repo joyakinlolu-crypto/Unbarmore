@@ -16,3 +16,8 @@ body { background: #fff; color: var(--color-ink); font-family: var(--font-sans);
 .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0.5rem); }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* The eye on Home: every amount is drawn twice (.amt-show and .amt-hide); one class on <html> picks which one is seen. */
+.amt-hide { display: none; }
+.hide-amounts .amt-show { display: none; }
+.hide-amounts .amt-hide { display: inline; }

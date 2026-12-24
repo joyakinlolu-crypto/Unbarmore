@@ -98,7 +98,7 @@ export default function ImportForm({ initial = 'customers', prefill = [] }: { in
   }
 
   const chip = (on: boolean) => `flex-1 rounded-xl border px-3 py-2.5 text-center text-sm font-semibold ${on ? 'border-royal bg-royal text-white' : 'border-slate-200 text-slate-600'}`;
-  const listHref = saved?.kind === 'products' || preview?.kind === 'products' ? '/ledger?tab=stock' : '/ledger?tab=customers';
+  const listHref = saved?.kind === 'products' || preview?.kind === 'products' ? '/stock' : '/ledger?tab=customers';
 
   if (saved) return (
     <section className="space-y-4 rounded-3xl border border-emerald-200 bg-emerald-50 p-5" role="status">

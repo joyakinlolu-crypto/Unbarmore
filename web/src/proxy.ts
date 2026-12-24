@@ -37,5 +37,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/dashboard/:path*', '/advisor/:path*', '/charts/:path*', '/ledger/:path*', '/settings/:path*', '/admin', '/admin/:path*', '/api/chat', '/api/export', '/api/receipt/:path*', '/api/push/:path*', '/api/sessions/:path*'],
+  matcher: ['/dashboard/:path*', '/advisor/:path*', '/charts/:path*', '/ledger/:path*', '/settings/:path*', '/stock/:path*', '/more/:path*', '/month/:path*', '/entry/:path*', '/invoices/:path*', '/referrals/:path*', '/plans/:path*', '/import/:path*', '/rooms/:path*', '/admin', '/admin/:path*', '/api/chat', '/api/export', '/api/receipt/:path*', '/api/push/:path*', '/api/sessions/:path*'],
 };
