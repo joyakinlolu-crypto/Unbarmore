@@ -7,7 +7,7 @@ import { firstMessage, LITE_FEATURES, LITE_NOT_INCLUDED, liteOnSale, SITE_PRICES
 import { botNumber } from '@/lib/whatsapp';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Unbarmore: keep more of the money your business makes' },
+  title: { absolute: 'Unbarmore: stop losing sales, debts and repeat customers' },
   description: 'Send a voice note on WhatsApp. Unbarmore records the sale, writes reminders for the people who owe you (you review and send), remembers every customer who asked, and turns your photos into sales videos. 14 days free, no card, no app.',
   robots: { index: true, follow: true },
   openGraph: { title: 'Unbarmore: keep more of the money your business makes', description: 'Know what you received, who owes you and who to follow up. Sales videos and flyers too, all inside WhatsApp.', type: 'website' },
@@ -16,16 +16,17 @@ export const dynamic = 'force-dynamic';
 
 const STEPS = [
   { n: '1', t: 'Tap the green button', d: 'WhatsApp opens with “Hi Unbarmore” ready. Just press send.' },
-  { n: '2', t: 'Answer a few quick questions', d: 'Your shop name, what you sell, and how you heard about us. You can answer by voice. About a minute.' },
+  { n: '2', t: 'Tap one button', d: 'Products, services or both. That is all we ask before your first record.' },
   { n: '3', t: 'Send your first voice note or photos', d: 'Say “sold 2 bags of rice, 30 thousand” or send 2–3 product photos. You get a record, or your first sales video, right there.' },
 ];
 const FEATURES = [
-  { e: '🎙️', t: 'Record sales by voice', d: 'Speak in English, Pidgin, Yoruba, Hausa or Igbo. Every sale, expense and part-payment is written down for you.' },
+  { e: '🎙️', t: 'Record sales by voice', d: 'Speak in English, Pidgin or Yoruba. Every sale, expense and part-payment is written down for you.' },
   { e: '💬', t: 'Get paid what you are owed', d: 'See who owes you. Unbarmore writes a polite reminder for each person. You review it and press send. One debt paid can cover the month.' },
   { e: '🎬', t: 'Sales videos from photos', d: 'Send product photos, get a short video with voiceover, your price and your number. Post it to your Status.' },
   { e: '📊', t: 'Know what you really made', d: 'A Sunday report and a 9 PM check: what came in, what went out. Tell it what your goods cost and it shows your profit.' },
   { e: '🛡️', t: 'Spot suspicious transfer screenshots', d: 'Send the bank alert screenshot before you hand over the goods. Unbarmore flags what looks suspicious or was already used. It cannot confirm the money arrived, so always check your bank app.' },
   { e: '🎯', t: 'No customer slips away', d: 'Someone says “let me think” or “how much?” Forward their message to Unbarmore. It remembers, reminds you to follow up, and tells you when they buy.' },
+  { e: '👥', t: 'Your best customers, and who went quiet', d: 'See who pays you the most, and get told when a regular customer has not bought in 30 days or more. Unbarmore writes the message to bring them back. You send it.' },
   { e: '🧾', t: 'Professional invoices in seconds', d: 'Say it, get a branded PDF with your logo, payment plan and due dates. Forward it to your customer. Receipts too.' },
 ];
 const FAQ = [
@@ -53,37 +54,65 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const cta = 'inline-flex items-center justify-center gap-2 rounded-2xl bg-profit px-6 py-4 text-base font-bold text-white shadow-lg shadow-emerald-900/10 active:scale-[0.99]';
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-24 text-ink">
-      <nav className="flex items-center justify-between py-4 text-sm">
-        <span className="flex items-center gap-2 font-extrabold text-royal"><span className="grid h-8 w-8 place-items-center rounded-lg bg-royal text-white">U</span> Unbarmore</span>
-        <Link href="/login" className="font-semibold text-accent">Log in</Link>
-      </nav>
+    <div className="pb-24 text-ink">
+      <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
+          <span className="flex items-center gap-2 text-lg font-extrabold text-royal"><span className="grid h-8 w-8 place-items-center rounded-lg bg-royal text-white">U</span> Unbarmore</span>
+          <span className="flex items-center gap-3">
+            <Link href="/login" className="text-sm font-semibold text-accent">Log in</Link>
+            <a href={go} className="hidden items-center gap-2 rounded-full bg-profit px-4 py-2 text-sm font-bold text-white sm:inline-flex">💬 Start free trial</a>
+          </span>
+        </div>
+      </header>
 
-      <section className="py-8 text-center">
-        <p className="mx-auto w-fit rounded-full bg-mist px-3 py-1 text-xs font-semibold text-royal">For shops, services and small businesses in Nigeria</p>
-        <h1 className="mt-4 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">Keep more of the money your business makes.</h1>
-        <p className="mx-auto mt-4 max-w-xl text-lg text-slate-600">Know what you really made. Keep track of who owes you. Follow up with customers before opportunities disappear. Just send a voice note on WhatsApp. <b className="text-ink">First record in about a minute. No app to download.</b></p>
-        <div className="mt-6 flex flex-col items-center gap-2">
-          <a href={go} className={cta}>💬 Start free on WhatsApp</a>
-          <p className="text-sm text-slate-500">{P.trialDays} days free · no card · nothing to cancel</p>
+      <section className="bg-gradient-to-b from-slate-50 to-white pb-14 pt-10 lg:pb-20 lg:pt-16">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 lg:grid-cols-12">
+          <div className="space-y-5 text-center lg:col-span-7 lg:text-left">
+            <p className="inline-block rounded-full bg-blue-50 px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-royal">For Nigerian business owners tired of being busy with nothing to show</p>
+            <h1 className="text-3xl font-extrabold leading-tight sm:text-4xl lg:text-5xl">Stop losing sales, uncollected debts and repeat customers.</h1>
+            <p className="mx-auto max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg lg:mx-0">Send a quick voice note in <b className="text-ink">English, Pidgin or Yoruba</b>. Unbarmore records every sale and counts the money in your hand, checks transfer screenshots for warning signs, writes a polite reminder for everyone who owes you (you review it and press send), shows who pays you most, and tells you when a regular customer stops buying.</p>
+            <div className="flex flex-col items-center gap-2.5 pt-1 lg:items-start">
+              <a href={go} className={cta}>💬 Start my {P.trialDays}-day free trial on WhatsApp →</a>
+              <p className="text-xs font-medium text-slate-500">No card. Nothing to download. Your first record takes about a minute.</p>
+            </div>
+          </div>
+          <div className="flex flex-col items-center gap-2 lg:col-span-5">
+            <div className="w-[270px] overflow-hidden rounded-[38px] border-[10px] border-slate-900 bg-slate-900 shadow-2xl sm:w-[300px]">
+              <video src="/assets/unbarmore-demo.mp4" poster="/assets/unbarmore-poster.jpg" autoPlay loop muted playsInline preload="metadata" width={540} height={1080}
+                aria-label="A voice note on WhatsApp, Unbarmore's real reply with Confirm, then who owes me and a ready reminder" className="block h-auto w-full" />
+            </div>
+            <p className="text-xs text-slate-500">Real Unbarmore replies, with a sample shop.</p>
+          </div>
         </div>
       </section>
 
+      <section className="bg-slate-900 py-14 text-white">
+        <div className="mx-auto max-w-4xl space-y-4 px-5 text-center">
+          <h2 className="text-2xl font-extrabold sm:text-3xl">Every day you guess, money quietly leaks out.</h2>
+          <p className="text-base leading-relaxed text-slate-300 sm:text-lg">Customers forget balances because asking feels awkward. A regular buyer stops coming back and you do not notice for three months. A fake or reused alert slips past a busy moment. By 9 PM you are tired, and still guessing whether you actually made a profit.</p>
+        </div>
+      </section>
+
+      <main className="mx-auto max-w-3xl px-4 pt-8">
       <section className="rounded-3xl bg-gradient-to-br from-royal to-accent p-6 text-white">
         <h2 className="text-xl font-extrabold">Saw an Unbarmore video and want to make yours?</h2>
         <p className="mt-1 text-blue-100">You are in the right place. Tap, say hi, send 2–3 photos with the name and price.</p>
         <a href={go} className="mt-4 inline-flex rounded-xl bg-white px-5 py-3 font-bold text-royal">Make my first video →</a>
       </section>
 
-      <section className="py-10">
-        <p className="text-sm font-semibold uppercase tracking-wide text-accent">Picture this</p>
-        <h2 className="mt-1 text-2xl font-extrabold">It is 9 PM. Did you make money today?</h2>
-        <div className="mt-4 space-y-4 text-[17px] leading-relaxed text-slate-700">
-          <p>You sold all day. Customers came. Some paid. Some said <i>“I will send it tomorrow.”</i> Now the shop is quiet, and you open WhatsApp to count up.</p>
-          <p>Who owes you? How much did you really sell? Did you spend more than you made? You scroll through a hundred chats and… you guess.</p>
-          <p>Somewhere in those chats is <b className="text-ink">money you already earned</b> that nobody is following up, because asking feels awkward and you are tired. And the product you meant to advertise? Another week without a post.</p>
-          <p>That is not a customer problem. Your customers are fine. It is that your sales, your debts and your follow-ups live <b className="text-ink">in your head and in your chats</b>.</p>
-          <p className="rounded-2xl bg-mist p-4 font-semibold text-ink">Unbarmore is for that exact night. You say it. We write it down, prepare reminders for the people who owe you, and help you make adverts. You get your evening back.</p>
+      <section className="py-12">
+        <div className="mx-auto mb-8 max-w-2xl text-center">
+          <h2 className="text-2xl font-extrabold sm:text-3xl">Everything you get free for the next {P.trialDays} days</h2>
+          <p className="mt-2 text-slate-600">Built for how real businesses run in Nigeria. (Some features have a monthly limit on the trial. See the prices below.)</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {FEATURES.map((f) => (
+            <div key={f.t} className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/50 p-5">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-100 text-xl" aria-hidden>{f.e}</span>
+              <h3 className="font-bold">{f.t}</h3>
+              <p className="text-sm text-slate-600">{f.d}</p>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -151,27 +180,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         <p className="mt-3 text-sm text-slate-600">Part-payments, instalments and “I will pay on Friday” are understood, and you are reminded when each one is due.</p>
       </section>
 
-      <section className="pb-6">
-        <p className="text-sm font-semibold uppercase tracking-wide text-accent">Look professional. Get paid on time.</p>
-        <h2 className="mt-1 text-2xl font-extrabold">A proper invoice in one voice note</h2>
-        <p className="mt-2 text-slate-600">Customers take you more seriously, and pay faster, when you send a real invoice. No Word, no Excel, no retyping.</p>
-        <div className="mt-4 space-y-2">
-          <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-tr-sm bg-emerald-100 p-3 text-sm">🎙️ “Invoice for Mama Tunde, 2 lace 50 thousand each, half now, half in 2 weeks.”</div>
-          <div className="w-fit max-w-[90%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white p-3 text-sm shadow-sm">
-            <b>🧾 INVOICE INV-014</b> · Mama Tunde<br />2 × Lace — ₦100,000<br /><b>Payment plan:</b> ₦50,000 now · ₦50,000 in 2 weeks<br />⏳ Valid until Friday<br /><span className="text-slate-500">📎 PDF with your logo and bank details, ready to forward.</span>
-          </div>
-        </div>
-        <ul className="mt-4 space-y-2 text-slate-700">
-          <li>🎨 <b>Your brand on it:</b> your logo, business name and contact.</li>
-          <li>📅 <b>Payment plans and due dates:</b> “half now, half in 2 weeks” is understood.</li>
-          <li>💰 <b>Part-payments tracked:</b> say “INV-014 paid 20k” and it keeps what they still owe.</li>
-          <li>⏰ <b>Reminded when a payment is due:</b> your morning note asks “did Mama Tunde pay the deposit?” so nothing slips.</li>
-          <li>✅ <b>Paid? It lands in your books</b> as a sale, so your profit stays true.</li>
-          <li>⏳ <b>Starter adds a validity period and expiry reminders</b> in your morning note, so an old offer does not stay open forever.</li>
-        </ul>
-        <div className="mt-4 text-center"><a href={go} className={cta}>💬 Send my first invoice</a></div>
-      </section>
-
       <section id="how" className="py-10">
         <h2 className="text-2xl font-extrabold">How to start (3 steps)</h2>
         <ol className="mt-4 grid gap-3">
@@ -185,20 +193,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         <div className="mt-5 text-center"><a href={go} className={cta}>💬 Start free on WhatsApp</a></div>
       </section>
 
-      <section className="py-6">
-        <h2 className="text-2xl font-extrabold">What you get</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {FEATURES.map((f) => (
-            <div key={f.t} className="rounded-2xl border border-slate-100 p-4 shadow-sm">
-              <p className="text-2xl">{f.e}</p><b className="mt-1 block">{f.t}</b><p className="mt-1 text-sm text-slate-600">{f.d}</p>
-            </div>
-          ))}
-        </div>
-      </section>
 
       <section id="pricing" className="py-10">
-        <h2 className="text-2xl font-extrabold">Simple prices</h2>
-        <p className="mt-1 text-slate-600">Start free. Pay only when it is making you money.</p>
+        <h2 className="text-2xl font-extrabold sm:text-3xl">Simple, transparent prices</h2>
+        <p className="mt-1 text-slate-600">Start free for {P.trialDays} days. Pay only when it is making you money.</p>
         <div className={`mt-4 grid gap-3 ${liteOnSale() ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
           {liteOnSale() && (
             <div className="rounded-3xl border border-slate-200 p-5">
@@ -254,17 +252,22 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         </div>
       </section>
 
-      <section className="my-10 rounded-3xl bg-mist p-6 text-center">
-        <h2 className="text-2xl font-extrabold">Tonight, know what came in.</h2>
-        <p className="mt-1 text-slate-600">Tap, say hi, send one voice note. That is the whole setup.</p>
-        <div className="mt-4"><a href={go} className={cta}>💬 Start free on WhatsApp</a></div>
+
+      </main>
+
+      <section className="mt-6 bg-royal py-14 text-center text-white">
+        <div className="mx-auto max-w-3xl space-y-5 px-5">
+          <h2 className="text-2xl font-extrabold sm:text-3xl">Stop guessing where your money went.</h2>
+          <p className="text-base text-blue-100 sm:text-lg">Tap, say hi, send one voice note. That is the whole setup. Tonight, know what came in.</p>
+          <a href={go} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-profit px-7 py-4 text-base font-extrabold text-white shadow-xl">💬 Start my {P.trialDays}-day free trial on WhatsApp →</a>
+        </div>
       </section>
 
-      <footer className="flex flex-wrap items-center justify-center gap-4 border-t border-slate-100 pt-4 text-xs text-slate-500">
+      <footer className="flex flex-wrap items-center justify-center gap-4 py-6 text-xs text-slate-500">
         <Link href="/privacy" className="underline">Privacy</Link><Link href="/terms" className="underline">Terms</Link><Link href="/login" className="underline">Log in</Link><span>© Unbarmore</span>
       </footer>
 
       <a href={go} className="fixed inset-x-4 bottom-4 z-10 mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl bg-profit py-3.5 font-bold text-white shadow-xl sm:hidden">💬 Start free on WhatsApp</a>
-    </main>
+    </div>
   );
 }
