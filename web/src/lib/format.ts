@@ -22,4 +22,15 @@ export function waNumber(raw: string | null | undefined): string | null {
 export const waLink = (phone: string | null, text: string) => `https://wa.me/${phone ?? ''}?text=${encodeURIComponent(text)}`;
 
 /** "Mon 21 Dec": a date as the owner reads it, on the Lagos calendar. Used for "Today · Mon 21 Dec" on the Overview. */
+/** A day as an owner says it: "Today", "Yesterday", "Mon 22 Dec", and the year only when it is not this year. Nigerian time. For screens only: files and messages to the bot keep watDate. */
+export function friendlyDay(iso: string, now = new Date()): string {
+  const day = (d: Date) => new Date(d.getTime() + WAT).toISOString().slice(0, 10);
+  const that = day(new Date(iso)), today = day(now), yesterday = day(new Date(now.getTime() - 86_400_000));
+  if (that === today) return 'Today';
+  if (that === yesterday) return 'Yesterday';
+  const d = new Date(`${that}T12:00:00Z`);
+  const sameYear = that.slice(0, 4) === today.slice(0, 4);
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' }).replace(',', '');
+}
+
 export const todayLabel = (now = new Date()): string => now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Lagos' }).replace(',', '');
