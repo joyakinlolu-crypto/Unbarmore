@@ -14,6 +14,55 @@ export const daysBetween = (fromYmd: string, toYmd: string): number => Math.roun
 export const customerKey = (name: string): string => name.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** The day of the first follow-up: the day the owner named if it is sensible (tomorrow up to 30 days ahead), else 2 days after today. */
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const WEEKDAYS: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+const MON = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+/**
+ * The earliest day AFTER today that a customer's message names ("resume Jan 4", "on 4th January", "call me Monday", "tomorrow", "next week"), within the
+ * follow-up limit. Days already gone ("closed since 18 December") are not in the future and are ignored. Pure; null when no usable day is named.
+ * Numbers alone ("4/1") are never read: 4 Jan or 1 Apr is a guess, and a wrong reminder day is worse than the usual one.
+ */
+export function laterDayIn(text: string | null | undefined, today: string): string | null {
+  const t = String(text ?? '').toLowerCase();
+  if (!t.trim()) return null;
+  const [y, m, d] = today.split('-').map(Number) as [number, number, number];
+  const found: string[] = [];
+  const add = (ymd: string) => { const n = daysBetween(today, ymd); if (n >= 1 && n <= MAX_FOLLOW_UP_AHEAD_DAYS) found.push(ymd); };
+  const dayMonth = (mon: number, day: number) => {
+    if (day < 1 || day > 31) return;
+    for (const yr of [y, y + 1]) {
+      const dt = new Date(Date.UTC(yr, mon - 1, day));
+      if (dt.getUTCMonth() !== mon - 1) continue;                     // 31 Feb
+      const ymd = dt.toISOString().slice(0, 10);
+      if (daysBetween(today, ymd) >= 1) { add(ymd); return; }
+    }
+  };
+  for (const x of t.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?${MON}`, 'g'))) dayMonth(MONTHS[x[2]!]!, Number(x[1]));
+  for (const x of t.matchAll(new RegExp(`\\b${MON}\\s*(\\d{1,2})(?:st|nd|rd|th)?\\b`, 'g'))) dayMonth(MONTHS[x[1]!]!, Number(x[2]));
+  for (const x of t.matchAll(/\b(?:on|by|this|next|coming|till|until)?\s*(sun|mon|tue|wed|thu|fri|sat)[a-z]*day\b/g)) {
+    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    add(addDaysYmd(today, ((WEEKDAYS[x[1]!]! - dow + 7) % 7) || 7));
+  }
+  if (/\btomorrow\b|\btmrw?\b|\btmr\b/.test(t)) add(addDaysYmd(today, 1));
+  if (/\bnext week\b/.test(t)) add(addDaysYmd(today, 7));
+  return found.sort()[0] ?? null;
+}
+
+/**
+ * "They asked about using it in their guest house", "Mrs Ade asked for 3 jars of honey", "she wants the red one": what they asked about, and a name if one
+ * leads the sentence (pronouns are not names). Null when it does not read that way.
+ */
+export function askedAbout(text: string): { name: string | null; item: string } | null {
+  const m = /^\s*(.{0,40}?)\s*\b(?:asked|was asking|is asking|enquired|inquired|wants?|wanted|needs?|needed)\s+(?:me\s+)?(?:about|for|to\s+know\s+about)?\s*(.{2,})$/i.exec(text.replace(/\s+/g, ' '));
+  if (!m) return null;
+  const who = m[1]!.replace(/[,:-]+$/, '').trim();
+  const item = m[2]!.replace(/[.!]+$/, '').trim().slice(0, 120);
+  if (item.length < 2) return null;
+  const pronoun = /^(?:they|she|he|i|we|it|the customer|customer|the person|this person|the client|client|them|someone|somebody|the guy|the lady|the woman|the man)$/i;
+  const name = who && !pronoun.test(who) && /^[a-z][a-z .'-]{1,39}$/i.test(who) ? who : null;
+  return { name, item };
+}
+
 export function firstFollowUpOn(today: string, said?: string | null): string {
   if (said && /^\d{4}-\d{2}-\d{2}$/.test(said)) {
     const d = daysBetween(today, said);

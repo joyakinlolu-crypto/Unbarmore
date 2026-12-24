@@ -241,7 +241,7 @@ describe('forwarding a message', () => {
     const ask = await forward(OWNER, 'Do you have size 14 in blue?');
     const token = tokenOf(ask);
     const yes = await press(OWNER, `FWD:inq:${token}`);
-    expect(yes).toMatch(/Saved:\* someone asked about Do you have size 14 in blue\?/); expect(insertArgs()).toMatchObject({ customer_name: null, forwarded: true, snippet: 'Do you have size 14 in blue?' });
+    expect(yes).toMatch(/Saved\* their message: “Do you have size 14 in blue\?”/); expect(insertArgs()).toMatchObject({ customer_name: null, forwarded: true, snippet: 'Do you have size 14 in blue?' });
     expect(await press(OWNER, `FWD:inq:${token}`)).toMatch(/expired/);                          // used once
     brain({ intent: 'UNCLEAR_FORWARD' }); h.state.log = [];
     const ask2 = await forward(OWNER, 'happy new year');
@@ -302,3 +302,68 @@ describe('who is this? (always optional)', () => {
     expect(updates()).toEqual([]);
   });
 });
+
+describe('a forwarded message that is not the question itself (the guest-house recording)', () => {
+  const MSG = 'Office has closed since 18 December to resume Jan 4.';
+  // the recording was made on Thursday 24 Dec 2026, 6 PM in Lagos
+  beforeEach(() => { vi.setSystemTime(new Date('2026-12-24T17:03:00Z')); as('owner'); session('IDLE', {}, OWNER); h.state.tables.inquiries = [Q0({ id: 'q9' })]; });
+
+  it('the reminder goes on the day in their message (Mon 4 Jan), not the usual two days (Sat 26 Dec); their words are shown as their message, not as what they asked for', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    const yes = await press(OWNER, `FWD:inq:${tokenOf(await forward(OWNER, MSG))}`);
+    expect(insertArgs()).toMatchObject({ next_follow_up_on: '2027-01-04', snippet: MSG, forwarded: true });
+    expect(yes).toContain('Monday 4 Jan*, the day in their message'); expect(yes).not.toContain('26 Dec');
+    expect(yes).toContain('Saved* their message: “Office has closed'); expect(yes).not.toMatch(/someone asked about Office/);
+    expect(yes).toContain('Who is this, and what did they want?'); expect(yes).toContain('They asked about honey');
+  });
+
+  it('then "They asked about using Unbarmore in thier guest house" goes on THAT enquiry (no welcome message), and the date stays', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    await press(OWNER, `FWD:inq:${tokenOf(await forward(OWNER, MSG))}`);
+    h.state.tables.inquiries = [Q0({ id: h.state.redis.get(`inqname:${OWNER}`) as string, item: MSG, next_follow_up_on: '2027-01-04' })]; h.state.log = []; h.state.routeCalls = [];
+    const r = await say(OWNER, 'They asked about using Unbarmore in thier guest house');
+    expect(updates()).toEqual([{ item: 'using Unbarmore in thier guest house' }]);
+    expect(r).toContain('they asked about *using Unbarmore in thier guest house*'); expect(r).toContain('Monday 4 Jan'); expect(r).not.toMatch(/Hello, /);
+    expect(h.state.routeCalls).toHaveLength(0);                        // the AI was not asked to guess
+    expect(r).toContain('Who is this?');                               // still no name: it can still be given
+  });
+
+  it('a name leading the sentence is kept too ("Mrs Ade asked for 3 jars of honey"); a plain name still works as before', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    await press(OWNER, `FWD:inq:${tokenOf(await forward(OWNER, 'Good evening'))}`);
+    const id = h.state.redis.get(`inqname:${OWNER}`) as string;
+    h.state.tables.inquiries = [Q0({ id })]; h.state.log = [];
+    await say(OWNER, 'Mrs Ade asked for 3 jars of honey');
+    expect(updates()[0]).toMatchObject({ item: '3 jars of honey', customer_name: 'Mrs Ade' });
+    expect(h.state.redis.has(`inqname:${OWNER}`)).toBe(false);          // named: not waiting any more
+  });
+
+  it('no day in the message: the usual two days; a day already gone is not used', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    await press(OWNER, `FWD:inq:${tokenOf(await forward(OWNER, 'We have been closed since 18 December'))}`);
+    expect(insertArgs()).toMatchObject({ next_follow_up_on: '2026-12-26' });
+  });
+
+  it('a sale typed while it waits is still a sale', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    await press(OWNER, `FWD:inq:${tokenOf(await forward(OWNER, MSG))}`); h.state.log = [];
+    brain({ intent: 'LOG_TRANSACTION', transactions: [sale(2, 7000, null)] });
+    await say(OWNER, 'sold 2 honey 14k cash to Ada, she wants 1 more'); expect(updates()).toHaveLength(0);
+  });
+});
+
+describe('reading a later day from their words', () => {
+  it('finds the earliest day ahead, ignores days gone, and never reads 4/1', async () => {
+    const { laterDayIn } = await import('../lib/inquiry.js');
+    const T = '2026-12-24';
+    expect(laterDayIn('Office has closed since 18 December to resume Jan 4.', T)).toBe('2027-01-04');
+    expect(laterDayIn('we resume on 4th January', T)).toBe('2027-01-04');
+    expect(laterDayIn('call me Monday', T)).toBe('2026-12-28');
+    expect(laterDayIn('tomorrow please', T)).toBe('2026-12-25');
+    expect(laterDayIn('closed since 18 December', T)).toBeNull();
+    expect(laterDayIn('see you 4/1', T)).toBeNull();
+    expect(laterDayIn('How much is honey?', T)).toBeNull();
+    expect(laterDayIn('back on 31 January', T)).toBeNull();            // more than 30 days ahead: the usual reminder
+  });
+});
+

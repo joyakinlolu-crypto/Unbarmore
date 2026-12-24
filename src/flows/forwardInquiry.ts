@@ -35,7 +35,8 @@ export async function forwardButton(actor: Actor, act: string | undefined, token
   if (!raw) return reply(actor.phone).text('That one has expired. Please forward it again.');
   const { snippet, kind } = JSON.parse(raw) as { snippet: string; kind: ForwardKind };
   await redis().del(STASH_KEY(actor.phone, token)).catch(() => undefined);
-  const item = kind === 'voice' ? 'something they asked about (a voice message)' : kind === 'image' ? 'something they sent a picture of' : previewOf(snippet, 80);
+  // Text: their words are kept as their message; what they asked about can follow ("They asked about …"). The saved item falls back to their words.
+  const item = kind === 'voice' ? 'something they asked about (a voice message)' : kind === 'image' ? 'something they sent a picture of' : undefined;
   return recordInquiry(actor, { item, customer_message: snippet }, kind === 'voice' ? 'voice' : 'text', { forwarded: true, snippet });
 }
 
