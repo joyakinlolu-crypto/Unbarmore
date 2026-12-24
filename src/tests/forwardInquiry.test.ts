@@ -268,7 +268,7 @@ describe('who is this? (always optional)', () => {
   });
   it('a typed name goes to that inquiry', async () => {
     const r = await say(OWNER, 'Chinedu Okafor');
-    expect(updates()[0]).toMatchObject({ customer_name: 'Chinedu Okafor', customer_key: 'chinedu okafor' }); expect(r).toMatch(/Got it: \*Chinedu Okafor\*/); expect(h.state.redis.has('inqname:' + OWNER)).toBe(false);
+    expect(updates()[0]).toMatchObject({ customer_name: 'Chinedu Okafor', customer_key: 'chinedu okafor' }); expect(r).toContain('✅ *All saved.* Chinedu Okafor asked about ankara gown size 14.'); expect(r).toContain('I will remind you on *Monday 7 Dec*.'); expect(r).not.toContain('tap-to-send'); expect(h.state.redis.has('inqname:' + OWNER)).toBe(false);
   });
   it('a name and number together, or a number alone, are both fine', async () => {
     await say(OWNER, 'Chinedu 0803 123 4567');
@@ -279,7 +279,7 @@ describe('who is this? (always optional)', () => {
   });
   it('a shared contact card gives both', async () => {
     const r = out(await handle(contact(OWNER, 'Chinedu Okafor', '+234 803 123 4567'), null));
-    expect(updates()[0]).toMatchObject({ customer_name: 'Chinedu Okafor', customer_phone: '2348031234567' }); expect(r).toMatch(/Got it: \*Chinedu Okafor\* \(…4567\)/);
+    expect(updates()[0]).toMatchObject({ customer_name: 'Chinedu Okafor', customer_phone: '2348031234567' }); expect(r).toContain('✅ *All saved.* Chinedu Okafor asked about ankara gown size 14.'); expect(r).toContain('*Monday 7 Dec*, with a tap-to-send link.'); expect(r).toContain('Anything else about them? Just send it. If not, you are done.');
   });
   it('something that is not a name is NOT swallowed: a normal question still goes to the AI', async () => {
     brain({ intent: 'QUERY_BUSINESS', query: { kind: 'profit', period: 'today' } });
@@ -364,6 +364,53 @@ describe('reading a later day from their words', () => {
     expect(laterDayIn('see you 4/1', T)).toBeNull();
     expect(laterDayIn('How much is honey?', T)).toBeNull();
     expect(laterDayIn('back on 31 January', T)).toBeNull();            // more than 30 days ahead: the usual reminder
+  });
+});
+
+describe('"All saved": the one closing summary, and "anything else?"', () => {
+  const MSG = 'Office has closed since 18 December to resume Jan 4.';
+  beforeEach(() => { vi.setSystemTime(new Date('2026-12-24T17:03:00Z')); as('owner'); session('IDLE', {}, OWNER); h.state.tables.inquiries = [Q0({ id: 'q9' })]; });
+  const forwardedRow = (over: Record<string, unknown> = {}) => Q0({ id: 'q9', item: MSG, snippet: MSG, forwarded: true, next_follow_up_on: '2027-01-04', ...over });
+
+  it('what they asked, then the contact: the contact reply is the summary (with the tap-to-send link)', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' }); await press(OWNER, `FWD:inq:${tokenOf(await forward(OWNER, MSG))}`);
+    h.state.tables.inquiries = [forwardedRow()];
+    const a = await say(OWNER, 'They asked about using Unbarmore in their guest house');
+    expect(a).not.toContain('All saved');                                      // no name yet: not finished
+    h.state.tables.inquiries = [forwardedRow({ item: 'using Unbarmore in their guest house' })];
+    const r = out(await handle(contact(OWNER, 'Mr Bayo', '+234 803 123 4567'), null));
+    expect(r).toContain('✅ *All saved.* Mr Bayo asked about using Unbarmore in their guest house.');
+    expect(r).toContain('📅 I will remind you on *Monday 4 Jan*, with a tap-to-send link.');
+    expect(r).toContain('Anything else about them? Just send it. If not, you are done.');
+    expect(buttons(r)).toEqual(['INQX:q9']); expect(h.state.redis.get(`inqmore:${OWNER}`)).toBe('q9');
+  });
+
+  it('the other order: the name first (only their forwarded words so far) asks what they wanted; then the summary', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' }); await press(OWNER, `FWD:inq:${tokenOf(await forward(OWNER, MSG))}`);
+    h.state.tables.inquiries = [forwardedRow()];
+    const a = await say(OWNER, 'Mr Bayo');
+    expect(a).not.toContain('All saved'); expect(a).toContain('What did they want?'); expect(h.state.redis.get(`inqname:${OWNER}`)).toBe('q9');
+    h.state.tables.inquiries = [forwardedRow({ customer_name: 'Mr Bayo' })];
+    const r = await say(OWNER, 'They asked about using Unbarmore in their guest house');
+    expect(r).toContain('✅ *All saved.* Mr Bayo asked about using Unbarmore in their guest house.'); expect(r).toContain('*Monday 4 Jan*.');
+  });
+
+  it('"he wants 3 rooms" after the summary is added as a note; a sale, a question or a command is not', async () => {
+    h.state.redis.set(`inqmore:${OWNER}`, 'q9'); h.state.tables.inquiries = [forwardedRow({ customer_name: 'Mr Bayo', item: 'guest house', note: null })];
+    const r = await say(OWNER, 'he wants 3 rooms');
+    expect(updates()).toEqual([{ note: 'he wants 3 rooms' }]); expect(r).toContain('Added to Mr Bayo enquiry: _he wants 3 rooms_');
+    h.state.tables.inquiries = [forwardedRow({ customer_name: 'Mr Bayo', item: 'guest house', note: 'he wants 3 rooms' })]; h.state.log = [];
+    await say(OWNER, 'They will pay after the holidays'); expect(updates()).toEqual([{ note: 'he wants 3 rooms; They will pay after the holidays' }]);
+    h.state.log = []; brain({ intent: 'LOG_TRANSACTION', transactions: [sale(2, 7000, null)] });
+    await say(OWNER, 'sold 2 honey 14k cash, she wants 1 more'); expect(updates()).toHaveLength(0);
+    h.state.log = []; brain({ intent: 'QUERY_BUSINESS', query: { kind: 'profit', period: 'today' } });
+    await say(OWNER, 'what is my profit today?'); expect(updates()).toHaveLength(0);
+    h.state.log = []; await say(OWNER, 'MENU'); expect(updates()).toHaveLength(0);
+  });
+
+  it('a staff member never gets the note window', async () => {
+    h.state.redis.set(`inqmore:${STAFF}`, 'q9'); as('staff'); session('IDLE', {}, STAFF); brain({ intent: 'QUERY_BUSINESS', query: { kind: 'profit', period: 'today' } });
+    await say(STAFF, 'he wants 3 rooms'); expect(updates()).toHaveLength(0);
   });
 });
 

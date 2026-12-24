@@ -68,6 +68,24 @@ export async function recordInquiry(actor: Actor, input: InquiryInput, source: '
   return reply(actor.phone).text(...lines).button(`INQX:${id}`, '🗑️ Remove');
 }
 
+/** After the "All saved" summary: for 30 minutes, "he wants 3 rooms" is added to that enquiry as a note. */
+export const MORE_KEY = (phone: string) => `inqmore:${phone}`;
+export const waitingForMoreNow = async (phone: string): Promise<string | null> => redis().get(MORE_KEY(phone)).catch(() => null);
+type InqFacts = { customer_name: string | null; customer_phone: string | null; item: string; snippet: string | null; forwarded: boolean | null; next_follow_up_on: string | null };
+const dayWordOf = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** Do we know what they asked about? A forwarded message saved as its own words is not that yet. */
+const knowsWhat = (r: InqFacts) => !(r.forwarded && r.snippet && r.item === previewOf(r.snippet, 80).slice(0, 120)) && !(r.forwarded && r.snippet && r.item === r.snippet);
+/** Name AND what they asked are both in: the one closing summary (approved wording). Opens the 30-minute "anything else?" window. */
+async function allSaved(actor: Actor, id: string, r: InqFacts): Promise<Reply> {
+  await redis().set(MORE_KEY(actor.phone), id, 'EX', NAMING_TTL_S).catch(() => undefined);
+  return reply(actor.phone).text(
+    `✅ *All saved.* ${r.customer_name} asked about ${r.item}.`,
+    ...(r.next_follow_up_on ? [`📅 I will remind you on *${dayWordOf(r.next_follow_up_on)}*${r.customer_phone ? ', with a tap-to-send link' : ''}.`] : []),
+    'Anything else about them? Just send it. If not, you are done.',
+  ).button(`INQX:${id}`, '🗑️ Remove');
+}
+const FACTS = 'customer_name, customer_phone, item, snippet, forwarded, next_follow_up_on';
+
 /** A name and/or number now arrives for the inquiry the bot asked about (typed, or a shared contact). Only an inquiry with no name yet. */
 export async function nameInquiry(actor: Actor, id: string, who: { name?: string | null; phone?: string | null }): Promise<Reply> {
   const name = (who.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
@@ -76,27 +94,47 @@ export async function nameInquiry(actor: Actor, id: string, who: { name?: string
   const patch: Record<string, unknown> = {};
   if (name) { patch.customer_name = name; patch.customer_key = customerKey(name); }
   if (phone) patch.customer_phone = phone;
-  const { data, error } = await db.from('inquiries').update(patch).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').select('item').maybeSingle();
+  const { data, error } = await db.from('inquiries').update(patch).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').select(FACTS).maybeSingle();
   if (error) return reply(actor.phone).text(missingTable(error) ? NOT_READY : 'I could not save that. Please try again.');
+  if (!data) { await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined); return reply(actor.phone).text('That one is already closed.'); }
+  const facts = { ...(data as InqFacts), ...(name ? { customer_name: name } : {}), ...(phone ? { customer_phone: phone } : {}) };
+  if (facts.customer_name && knowsWhat(facts)) { await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined); return allSaved(actor, id, facts); }
+  if (facts.customer_name && !knowsWhat(facts)) {
+    // named, but what they want is still only their forwarded words: keep listening for "They asked about …"
+    await redis().set(NAMING_KEY(actor.phone), id, 'EX', NAMING_TTL_S).catch(() => undefined);
+    return reply(actor.phone).text(`👤 Got it: *${facts.customer_name}*${phone ? ` (…${phone.slice(-4)})` : ''}.`, 'What did they want? Tell me, like: _They asked about honey_. Optional.');
+  }
   await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined);
-  if (!data) return reply(actor.phone).text('That one is already closed.');
-  return reply(actor.phone).text(`👤 Got it${name ? `: *${name}*` : ''}${phone ? ` (…${phone.slice(-4)})` : ''}, kept with what they asked about: ${data.item}.`, phone ? 'The follow-up will come with a tap-to-send link.' : 'If you get their number later, send it and I will add it.');
+  const data2 = data as InqFacts;
+  return reply(actor.phone).text(`👤 Got it${name ? `: *${name}*` : ''}${phone ? ` (…${phone.slice(-4)})` : ''}, kept with what they asked about: ${data2.item}.`, phone ? 'The follow-up will come with a tap-to-send link.' : 'If you get their number later, send it and I will add it.');
 }
 
 /** "They asked about …" right after an inquiry was saved: what they asked about (and a name, if one leads it) goes on THAT inquiry. */
 export async function describeAwaitingInquiry(actor: Actor, id: string, said: { name: string | null; item: string }): Promise<Reply> {
   const patch: Record<string, unknown> = { item: said.item };
   if (said.name) { patch.customer_name = said.name.slice(0, 60); patch.customer_key = customerKey(said.name); }
-  const { data, error } = await db.from('inquiries').update(patch).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').select('customer_name, next_follow_up_on').maybeSingle();
+  const { data, error } = await db.from('inquiries').update(patch).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').select(FACTS).maybeSingle();
   if (error) return reply(actor.phone).text(missingTable(error) ? NOT_READY : 'I could not save that. Please try again.');
   if (!data) { await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined); return reply(actor.phone).text('That one is already closed.'); }
   const row = data as { customer_name: string | null; next_follow_up_on: string | null };
   const who = said.name ?? row.customer_name;
   const day = row.next_follow_up_on ? new Date(`${row.next_follow_up_on}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' }) : null;
   const lines = [`📝 Got it: ${who ?? 'they'} asked about *${said.item}*.`, ...(day ? [`I will remind you to follow up on *${day}*.`] : [])];
-  if (who) await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined);
+  if (who) { await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined); return allSaved(actor, id, { ...(data as InqFacts), customer_name: who, item: said.item }); }
   else lines.push('', '👤 Who is this? *Optional.* Send their name or number, or share their contact.');
   return reply(actor.phone).text(...lines).button(`INQX:${id}`, '🗑️ Remove');
+}
+
+/** "Anything else about them?": what they sent is added to that enquiry's note (kept short). The window stays open for more. */
+export async function addInquiryNote(actor: Actor, id: string, text: string): Promise<Reply> {
+  const add = text.replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+  const { data: cur } = await db.from('inquiries').select('note, customer_name').eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').maybeSingle();
+  if (!cur) { await redis().del(MORE_KEY(actor.phone)).catch(() => undefined); return reply(actor.phone).text('That one is already closed.'); }
+  const row = cur as { note: string | null; customer_name: string | null };
+  const note = [row.note, add].filter(Boolean).join('; ').slice(-300);
+  const { error } = await db.from('inquiries').update({ note }).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open');
+  if (error) return reply(actor.phone).text('I could not save that. Please try again.');
+  return reply(actor.phone).text(`📝 Added to ${row.customer_name ?? 'their'} enquiry: _${add}_.`, 'Anything else? Just send it. If not, you are done.');
 }
 
 /** The inquiry the bot is waiting to hear a name for (set a moment ago), or the newest open one without a name from the last 24 hours. */
