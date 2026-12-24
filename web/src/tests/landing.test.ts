@@ -47,9 +47,11 @@ describe('the family testimonial is disclosed as family', () => {
   it('says up front these are our own shops, tags the card Family, names the relationship, and says results vary', () => {
     expect(sec).toContain('We use it in our own family businesses'); expect(sec).toContain('These are our own shops, so we tell you that up front.');
     expect(sec).toContain('>Family<'); expect(sec).toContain('the founder’s wife'); expect(sec).toContain('Olayemi, AsoEwa Fabrics'); expect(sec).toContain('Your results depend on your business.');
+    expect((sec.match(/>Family</g) ?? []).length).toBe(2); expect(sec).toContain('<b className="text-ink">Acenook</b> · palm oil and honey'); expect(sec).toContain('the founder’s own business');
   });
   it('is the approved wording, unchanged, and sits before the prices', () => {
     expect(sec).toContain('Being organised helped me pay back a ₦400,000 loan I used to run the business.');
+    expect(sec).toContain('Small money is the easiest to lose track of.'); expect(sec).toContain('And our customers love getting a receipt the same day they buy.');
     expect(page.indexOf('aria-label="Our own family businesses"')).toBeLessThan(page.indexOf('<section id="pricing"'));
     expect(page).not.toMatch(/Real results|What our customers say/i);
   });
