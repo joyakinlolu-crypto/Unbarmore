@@ -4,7 +4,7 @@ import type { Lead } from './types.js';
  * Finding a lead by what the founder remembers: the shop's NAME. The drop numbers only mean something on the day of the drop; a name works weeks later.
  * Typing "jady", "Jady's Cute" or "jadys cute clothingline" all find "Jady's Cute Clothingline". Pure.
  */
-export const normName = (s: string): string => s.toLowerCase().replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+export const normName = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** The words of a typed name worth matching: a lone letter ("s" left over from "Jady's") says nothing. */
 export const nameTokens = (q: string): string[] => normName(q).split(' ').filter((w) => w.length >= 2 || /\d/.test(w));
