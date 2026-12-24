@@ -194,6 +194,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
       </section>
 
 
+      {/* Disclosed on purpose: these are the founder's own family businesses, in their own approved words. Never presented as independent customers. */}
+      <section className="py-8" aria-label="Our own family businesses">
+        <h2 className="text-2xl font-extrabold sm:text-3xl">We use it in our own family businesses</h2>
+        <p className="mt-1 text-slate-600">Unbarmore started at home. These are our own shops, so we tell you that up front.</p>
+        <figure className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-800">Family</span>
+          <blockquote className="text-base leading-relaxed text-slate-700">“Before, I could not tell where my money was going. Now I send a voice note after each sale and I can see what came in, what went out and who owes me. Being organised helped me pay back a ₦400,000 loan I used to run the business.”</blockquote>
+          <figcaption className="text-sm"><b className="text-ink">Olayemi, AsoEwa Fabrics</b> · Gbagi Market · <span className="text-slate-500">the founder’s wife</span></figcaption>
+        </figure>
+        <p className="mt-3 text-xs text-slate-500">Her experience, in her own words. Your results depend on your business.</p>
+      </section>
+
       <section id="pricing" className="py-10">
         <h2 className="text-2xl font-extrabold sm:text-3xl">Simple, transparent prices</h2>
         <p className="mt-1 text-slate-600">Start free for {P.trialDays} days. Pay only when it is making you money.</p>

@@ -41,3 +41,17 @@ describe('the landing page says only what is true', () => {
   });
 });
 
+describe('the family testimonial is disclosed as family', () => {
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  const sec = page.slice(page.indexOf('aria-label="Our own family businesses"'), page.indexOf('<section id="pricing"'));
+  it('says up front these are our own shops, tags the card Family, names the relationship, and says results vary', () => {
+    expect(sec).toContain('We use it in our own family businesses'); expect(sec).toContain('These are our own shops, so we tell you that up front.');
+    expect(sec).toContain('>Family<'); expect(sec).toContain('the founder’s wife'); expect(sec).toContain('Olayemi, AsoEwa Fabrics'); expect(sec).toContain('Your results depend on your business.');
+  });
+  it('is the approved wording, unchanged, and sits before the prices', () => {
+    expect(sec).toContain('Being organised helped me pay back a ₦400,000 loan I used to run the business.');
+    expect(page.indexOf('aria-label="Our own family businesses"')).toBeLessThan(page.indexOf('<section id="pricing"'));
+    expect(page).not.toMatch(/Real results|What our customers say/i);
+  });
+});
+
