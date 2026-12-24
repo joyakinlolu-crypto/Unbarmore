@@ -22,7 +22,7 @@ const config: NextConfig = {
         headers: SECURITY_HEADERS,
       },
       // Signed-in pages and the API are for one person: no browser, proxy or CDN may keep a copy.
-      ...['/dashboard/:path*', '/advisor/:path*', '/charts/:path*', '/ledger/:path*', '/settings/:path*', '/api/:path*', '/auth/:path*', '/login', '/admin/:path*']
+      ...['/dashboard/:path*', '/advisor/:path*', '/charts/:path*', '/ledger/:path*', '/settings/:path*', '/stock/:path*', '/more/:path*', '/month/:path*', '/entry/:path*', '/invoices/:path*', '/referrals/:path*', '/plans/:path*', '/import/:path*', '/rooms/:path*', '/api/:path*', '/auth/:path*', '/login', '/admin/:path*']
         .map((source) => ({ source, headers: [{ key: 'Cache-Control', value: 'private, no-store, max-age=0' }] })),
       { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
     ];

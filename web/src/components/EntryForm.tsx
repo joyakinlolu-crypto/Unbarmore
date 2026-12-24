@@ -13,8 +13,8 @@ interface Saved { saved: { id?: string; type?: string; description: string; tota
 
 /** `staff`: a staff member's form. No list of customers or what they owe, no other day, and only the kinds they may record (the WhatsApp side checks it again). */
 /** `edit`: the owner is correcting a saved sale or expense. The form starts with what was saved; saving puts the corrected version in and takes the old one out. */
-export default function EntryForm({ customers, owing, bot, staff = false, kinds, edit }: { customers: string[]; owing: OwingCustomer[]; bot?: string | null; staff?: boolean; kinds?: Kind[]; edit?: EditStart }) {
-  const [kind, setKind] = useState<Kind>(edit?.kind ?? 'sale');
+export default function EntryForm({ customers, owing, bot, staff = false, kinds, edit, start }: { customers: string[]; owing: OwingCustomer[]; bot?: string | null; staff?: boolean; kinds?: Kind[]; start?: Kind; edit?: EditStart }) {
+  const [kind, setKind] = useState<Kind>(edit?.kind ?? (start && (!kinds || kinds.includes(start)) ? start : 'sale'));
   const [item, setItem] = useState(edit?.item ?? ''); const [qty, setQty] = useState(edit?.qty ?? '1'); const [amount, setAmount] = useState(edit?.amount ?? '');
   const [paid, setPaid] = useState<Paid>(edit?.paid ?? 'full'); const [paidAmt, setPaidAmt] = useState(edit?.paidAmt ?? '');
   const [method, setMethod] = useState<Method>(edit?.method ?? 'cash'); const [customer, setCustomer] = useState(edit?.customer ?? '');

@@ -10,9 +10,11 @@ import { botNumber } from '@/lib/whatsapp';
 export const metadata = { title: 'New entry' };
 export const dynamic = 'force-dynamic';
 
-export default async function NewEntry({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+export default async function NewEntry({ searchParams }: { searchParams: Promise<{ edit?: string; type?: string }> }) {
   const { business: b, readOnly } = await requireSession();
-  const wanted = (await searchParams).edit;
+  const sp = await searchParams;
+  const wanted = sp.edit;
+  const start = sp.type === 'expense' || sp.type === 'customer_paid' ? sp.type : 'sale';      // the + sheet and the Home tiles open the form on what was tapped
   // Correcting a saved entry: only a sale or an expense of this shop that is still saved. The bot checks everything again when it is saved.
   let edit = null, editProblem: string | null = null;
   if (wanted) {
@@ -40,7 +42,7 @@ export default async function NewEntry({ searchParams }: { searchParams: Promise
       {editProblem ? <p className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{editProblem} <Link href="/ledger" className="font-semibold underline">Back to my money</Link></p>
         : readOnly ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Read-only admin view: nothing can be recorded here.</p>
         : !botConfigured() ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Recording in the app is not switched on yet. Please send your entries on WhatsApp for now.</p>
-        : <EntryForm customers={rows.map((c) => c.name)} owing={owing} bot={botNumber()} edit={edit ?? undefined} />}
+        : <EntryForm customers={rows.map((c) => c.name)} owing={owing} bot={botNumber()} edit={edit ?? undefined} start={start} />}
     </main>
   );
 }
