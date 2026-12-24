@@ -32,7 +32,8 @@ import { pendingPayout } from '../services/payouts.js';
 import { stopRenewingAsk, stopRenewingConfirm } from '../flows/stopRenewing.js';
 import { adminPayoutCommand, adminTarget, maskAccount, PAYOUT_DETAILS_TTL_MS, setRenewalCredit, submitPayout, withdrawStart } from '../flows/payouts.js';
 import { looksLikePersonName, looksLikeShortName } from '../lib/personName.js';
-import { closeByName, inquiriesReply, nameInquiry, recordInquiry, removeInquiry, waitingForNameNow } from '../flows/inquiry.js';
+import { closeByName, describeAwaitingInquiry, inquiriesReply, nameInquiry, recordInquiry, removeInquiry, waitingForNameNow } from '../flows/inquiry.js';
+import { askedAbout } from '../lib/inquiry.js';
 import { askIsInquiry, contactCardReply, forwardButton, isForwarded } from '../flows/forwardInquiry.js';
 import { askFeedback, feedbackButton, saveFeedbackText } from '../flows/feedback.js';
 import { testimonialButton, testimonialWords } from '../flows/testimonial.js';
@@ -415,6 +416,8 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     if (!actor.isStaff && session.current_state === 'IDLE') {
       const waiting = await waitingForNameNow(phone);
       if (waiting) {
+        const said = askedAbout(text);   // "They asked about using it in their guest house": what they wanted, for the enquiry just saved
+        if (said && !looksLikeLedgerEntry(text)) return describeAwaitingInquiry(actor, waiting, said);
         const num = text.match(/(?:\+?234|0)[\d\s-]{9,13}/)?.[0] ?? null;
         const nm = text.replace(num ?? '', '').replace(/\s+/g, ' ').trim();
         if (num || (nm && looksLikeShortName(nm))) return nameInquiry(actor, waiting, { name: looksLikeShortName(nm) ? nm : null, phone: num });

@@ -2,7 +2,7 @@ import { db, type Actor } from '../db/supabase.js';
 import { alertAdmin } from '../lib/alerts.js';
 import { Redis } from 'ioredis';
 import { env } from '../config/env.js';
-import { addDaysYmd, agoText, customerKey, describeInquiry, firstFollowUpOn, isDue, isFinished, labelOf, matchesName, MAX_OPEN, nextAfterNudge, nudgeText, previewOf, safeSuggestedReply, sameCustomer, type OpenInquiry } from '../lib/inquiry.js';
+import { addDaysYmd, agoText, laterDayIn, customerKey, describeInquiry, firstFollowUpOn, isDue, isFinished, labelOf, matchesName, MAX_OPEN, nextAfterNudge, nudgeText, previewOf, safeSuggestedReply, sameCustomer, type OpenInquiry } from '../lib/inquiry.js';
 import { ngn, watDateKey } from '../lib/money.js';
 import { normalisePhone, waLink } from '../lib/waLink.js';
 import { reply, type Reply } from '../services/whatsapp.js';
@@ -42,7 +42,10 @@ export async function recordInquiry(actor: Actor, input: InquiryInput, source: '
   if ((count ?? 0) >= MAX_OPEN) return reply(actor.phone).text(`You already have ${MAX_OPEN} people waiting on a price. Close some first: say *INQUIRIES* to see them, then *DROP name* or *WON name*.`);
   const quoted = typeof input.quoted_ngn === 'number' && input.quoted_ngn >= 0 && input.quoted_ngn < 1e9 ? Math.round(input.quoted_ngn) : null;
   const phone = input.customer_phone ? normalisePhone(input.customer_phone) : null;
-  const when = firstFollowUpOn(today, input.follow_up_on);
+  // A day named in the customer's own words ("we resume Jan 4") beats the usual two days: a reminder before they are back is wasted.
+  const named = input.follow_up_on ? null : laterDayIn(snippet, today);
+  const when = firstFollowUpOn(today, input.follow_up_on ?? named);
+  const itemFromTheirWords = !!opts.forwarded && !(input.item ?? '').trim();
   const ins = await db.from('inquiries').insert({
     business_id: actor.business.id, customer_name: name, customer_key: name ? customerKey(name) : null, customer_phone: phone, item, quoted_ngn: quoted,
     note: (input.note ?? '').trim().slice(0, 160) || null, snippet, forwarded: !!opts.forwarded, source, next_follow_up_on: when,
@@ -50,11 +53,17 @@ export async function recordInquiry(actor: Actor, input: InquiryInput, source: '
   if (ins.error) { if (missingTable(ins.error)) return reply(actor.phone).text(NOT_READY); throw new Error(`[inquiry] ${ins.error.message}`); }
   const id = String(ins.data.id);
   const dayWord = new Date(`${when}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const lines = [`📝 *Saved:* ${name ?? 'someone'} asked about ${describeInquiry({ item, quoted_ngn: quoted })}.`, `I will remind you to follow up on *${dayWord}*.`];
+  // A forwarded message is the customer's words, not always what they want ("Office has closed, we resume Jan 4"): show it as their message, not as the item.
+  const lines = [
+    itemFromTheirWords ? `📝 *Saved* their message: “${previewOf(snippet, 120)}”` : `📝 *Saved:* ${name ?? 'someone'} asked about ${describeInquiry({ item, quoted_ngn: quoted })}.`,
+    named && when === named ? `I will remind you to follow up on *${dayWord}*, the day in their message.` : `I will remind you to follow up on *${dayWord}*.`,
+  ];
   if (opts.forwarded) lines.push('', '💬 *You can reply with:*', `“${safeSuggestedReply(input.suggested_reply, snippet, quoted)}”`);
   if (!name) {
     await redis().set(NAMING_KEY(actor.phone), id, 'EX', NAMING_TTL_S).catch(() => undefined);
-    lines.push('', '👤 Who is this? *Optional.* Send their name or number, or share their contact. I will keep it with what they asked.');
+    lines.push('', itemFromTheirWords
+      ? '👤 *Who is this, and what did they want?* Optional. Send their name or number, or tell me, like: _They asked about honey_.'
+      : '👤 Who is this? *Optional.* Send their name or number, or share their contact. I will keep it with what they asked.');
   } else if (!opts.forwarded) lines.push('If they buy, just record the sale and I will close this for you.');
   return reply(actor.phone).text(...lines).button(`INQX:${id}`, '🗑️ Remove');
 }
@@ -72,6 +81,22 @@ export async function nameInquiry(actor: Actor, id: string, who: { name?: string
   await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined);
   if (!data) return reply(actor.phone).text('That one is already closed.');
   return reply(actor.phone).text(`👤 Got it${name ? `: *${name}*` : ''}${phone ? ` (…${phone.slice(-4)})` : ''}, kept with what they asked about: ${data.item}.`, phone ? 'The follow-up will come with a tap-to-send link.' : 'If you get their number later, send it and I will add it.');
+}
+
+/** "They asked about …" right after an inquiry was saved: what they asked about (and a name, if one leads it) goes on THAT inquiry. */
+export async function describeAwaitingInquiry(actor: Actor, id: string, said: { name: string | null; item: string }): Promise<Reply> {
+  const patch: Record<string, unknown> = { item: said.item };
+  if (said.name) { patch.customer_name = said.name.slice(0, 60); patch.customer_key = customerKey(said.name); }
+  const { data, error } = await db.from('inquiries').update(patch).eq('id', id).eq('business_id', actor.business.id).eq('status', 'open').select('customer_name, next_follow_up_on').maybeSingle();
+  if (error) return reply(actor.phone).text(missingTable(error) ? NOT_READY : 'I could not save that. Please try again.');
+  if (!data) { await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined); return reply(actor.phone).text('That one is already closed.'); }
+  const row = data as { customer_name: string | null; next_follow_up_on: string | null };
+  const who = said.name ?? row.customer_name;
+  const day = row.next_follow_up_on ? new Date(`${row.next_follow_up_on}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' }) : null;
+  const lines = [`📝 Got it: ${who ?? 'they'} asked about *${said.item}*.`, ...(day ? [`I will remind you to follow up on *${day}*.`] : [])];
+  if (who) await redis().del(NAMING_KEY(actor.phone)).catch(() => undefined);
+  else lines.push('', '👤 Who is this? *Optional.* Send their name or number, or share their contact.');
+  return reply(actor.phone).text(...lines).button(`INQX:${id}`, '🗑️ Remove');
 }
 
 /** The inquiry the bot is waiting to hear a name for (set a moment ago), or the newest open one without a name from the last 24 hours. */
