@@ -1,4 +1,5 @@
 import { PLANS } from '../config/plans.js';
+import { isPlaceholderName } from '../lib/placeholderName.js';
 import { isServiceShop } from '../lib/shopKind.js';
 import { praiseLines, type PraiseFacts } from '../lib/morningPraise.js';
 import { claimOutbound, db, debtors, ledgerSummary, topProducts, type Business } from '../db/supabase.js';
@@ -187,7 +188,7 @@ const dayNum = (ymd: string) => Math.floor(Date.parse(`${ymd}T00:00:00Z`) / DAY)
 export async function dueDebts(businessId: string, horizonDays = 2, today = watDateKey()): Promise<DueDebt[]> {
   const { data } = await db.from('customers').select('name, phone_number, outstanding_debt_ngn, debt_due_date, debt_since').eq('business_id', businessId).gt('outstanding_debt_ngn', 0).limit(500);
   const t = dayNum(today);
-  const rows = (data ?? []).map((c) => ({
+  const rows = (data ?? []).filter((c) => !isPlaceholderName(c.name as string)).map((c) => ({
     name: c.name as string, phone: (c.phone_number as string | null) ?? null, amount: Number(c.outstanding_debt_ngn),
     late: c.debt_due_date ? t - dayNum(String(c.debt_due_date).slice(0, 10)) : null,
     age: c.debt_since ? Math.max(0, Math.floor((Date.now() - new Date(c.debt_since as string).getTime()) / DAY)) : 0,

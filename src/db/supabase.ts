@@ -1,4 +1,4 @@
-import { realBuyerName } from '../lib/placeholderName.js';
+import { isPlaceholderName, NO_NAME_LABEL, realBuyerName } from '../lib/placeholderName.js';
 import { createClient } from '@supabase/supabase-js';
 import { chargedViaLedger, markLedgered, nextOpRef, touchOp, type OpRef } from '../lib/opScope.js';
 import { env } from '../config/env.js';
@@ -532,6 +532,8 @@ export async function recentProductNames(businessId: string, limit = 40): Promis
 }
 
 export async function upsertCustomer(businessId: string, name: string, attempt = 0): Promise<string> {
+  // The last line of defence: whichever path got here, a placeholder or a field name never becomes a saved customer.
+  if (!realBuyerName(name)) throw new Error(`[db:upsertCustomer] refused a placeholder name: ${String(name).slice(0, 40)}`);
   const existing = await db.from('customers').select('id').eq('business_id', businessId).eq('name_key', norm(name)).maybeSingle();
   if (existing.data) return existing.data.id as string;
   const ins = await db.from('customers').insert({ business_id: businessId, name: name.trim() }).select('id').single();
@@ -677,13 +679,14 @@ export async function topProducts(businessId: string, from: Date, to: Date, limi
   return ((data ?? []) as { name: string; qty: string; revenue_ngn: string }[]).map((r) => ({ name: r.name, qty: Number(r.qty), revenue: Number(r.revenue_ngn) }));
 }
 
-export interface Debtor { id: string; name: string; phone_number: string | null; outstanding_debt_ngn: number; debt_since: string | null; debt_due_date: string | null; last_reminder_sent_at: string | null }
+/** `unnamed` = the saved name is a placeholder (the money is real, the person is not known): never nudged, never chased, never shown to the AI as someone who owes. */
+export interface Debtor { id: string; name: string; unnamed?: boolean; phone_number: string | null; outstanding_debt_ngn: number; debt_since: string | null; debt_due_date: string | null; last_reminder_sent_at: string | null }
 
 export async function debtors(businessId: string, limit = 20): Promise<Debtor[]> {
   const { data } = await db.from('customers').select('id, name, phone_number, outstanding_debt_ngn, debt_since, debt_due_date, last_reminder_sent_at')
     .eq('business_id', businessId).gt('outstanding_debt_ngn', 0)
     .order('outstanding_debt_ngn', { ascending: false }).limit(limit);
-  return ((data ?? []) as Debtor[]).map((d) => ({ ...d, outstanding_debt_ngn: Number(d.outstanding_debt_ngn) }));
+  return ((data ?? []) as Debtor[]).map((d) => (isPlaceholderName(d.name) ? { ...d, name: NO_NAME_LABEL, unnamed: true, outstanding_debt_ngn: Number(d.outstanding_debt_ngn) } : { ...d, outstanding_debt_ngn: Number(d.outstanding_debt_ngn) }));
 }
 
 export async function deadStock(businessId: string, days = 21): Promise<ProductRow[]> {

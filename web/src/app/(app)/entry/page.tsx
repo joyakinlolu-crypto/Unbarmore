@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { isPlaceholderName } from '@/lib/placeholderName';
 import EntryForm from '@/components/EntryForm';
 import { editStart, type SavedRow } from '@/lib/entryRules';
 import { requireSession } from '@/lib/auth';
@@ -29,7 +30,7 @@ export default async function NewEntry({ searchParams }: { searchParams: Promise
   }
   const { data } = await db.from('customers').select('name, outstanding_debt_ngn').eq('business_id', b.id).order('name').limit(500);
   const rows = (data ?? []) as { name: string; outstanding_debt_ngn: string | number }[];
-  const owing = rows.filter((c) => Number(c.outstanding_debt_ngn) > 0).sort((a, c) => Number(c.outstanding_debt_ngn) - Number(a.outstanding_debt_ngn)).map((c) => ({ name: c.name, owes: Number(c.outstanding_debt_ngn) }));
+  const owing = rows.filter((c) => Number(c.outstanding_debt_ngn) > 0 && !isPlaceholderName(c.name)).sort((a, c) => Number(c.outstanding_debt_ngn) - Number(a.outstanding_debt_ngn)).map((c) => ({ name: c.name, owes: Number(c.outstanding_debt_ngn) }));
   return (
     <main className="space-y-4 p-4">
       <header>
