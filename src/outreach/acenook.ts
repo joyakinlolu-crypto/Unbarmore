@@ -65,7 +65,7 @@ const priceBlock = (seg: Segment): string => paragraphs(
 export function acenookReply(key: ReplyKey, lead: Lead): string {
   const name = displayName(lead.business_name), seg = segOf(lead);
   switch (key) {
-    case '1': case 'both': return paragraphs(`Great, thank you ${name}! Here is our price.`, priceBlock(seg));
+    case '1': case 'both': case '13': case '23': case '123': return paragraphs(`Great, thank you ${name}! Here is our price.`, priceBlock(seg));
     case '2': case '3': case 'price': case 'customers': case 'profit': case 'debts': case 'alert': case 'prices': case 'balance': case 'asked': case 'receipt': return paragraphs(`Thank you ${name}! Here is the price.`, priceBlock(seg));
     case 'yes': return `Lovely. Tell me what you would like and where to deliver, and I will confirm the total and how to pay.`;
     case 'who': return `Sorry for the surprise! I am from ${ACENOOK.brand}. We supply ${products('both')}. I found your business on Google Maps. If you would rather not hear from me, just say STOP.`;

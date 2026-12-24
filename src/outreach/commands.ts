@@ -2,7 +2,7 @@ import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
 import { buildDrop, dropPartFor, statsText, stepFor, summariseActivation } from './queue.js';
 import { replyFor } from './messages.js';
-import { NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, REPLY_MENU, tapLink, type ReplyKey } from './replies.js';
+import { answerAtEnd, NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, REPLY_MENU, tapLink, type ReplyKey } from './replies.js';
 import { fitReply } from './fit.js';
 import { journeyReply } from './journey.js';
 import { matchByName, nameQueryOk } from './names.js';
@@ -24,7 +24,7 @@ import { dueMorning } from './time.js';
 export type OperatorCommand =
   | { t: 'drop'; part?: '1' | '2' | 'all' } | { t: 'stats' } | { t: 'help' } | { t: 'run' } | { t: 'journey' } | { t: 'fit' }
   | { t: 'sent'; mode: 'batch' | 'all' | 'targets'; targets: string[] }
-  | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] } | { t: 'reply'; target: string; key: ReplyKey | null }
+  | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] } | { t: 'reply'; target: string; key: ReplyKey | null; nameCheck?: string }
   | { t: 'stop'; targets: string[]; reason: string } | { t: 'bot'; targets: string[] } | { t: 'ordered'; targets: string[] } | { t: 'unsent'; targets: string[] };
 
 const isTarget = (w: string) => /^\d{1,3}$/.test(w) || CODE.test(w);
@@ -47,9 +47,15 @@ function strictCommand(textRaw: string): OperatorCommand | null {
   }
   if ((head === 'replied' || head === 'nowa') && rest.length && rest.every(isTarget)) return head === 'replied' ? { t: 'replied', targets: rest } : { t: 'nowa', targets: rest };
   if (head === 'reply' && rest.length >= 1 && rest.length <= 2 && isTarget(rest[0]!)) return { t: 'reply', target: rest[0]!, key: parseReplyKey(rest[1]) };
-  if (head === 'reply' && rest.length >= 1) {                                    // by name: "REPLY Jady 1", "REPLY Jady Cute price", "REPLY Jady"
-    const key = rest.length > 1 ? parseReplyKey(rest[rest.length - 1]) : null;
-    const nameWords = key ? rest.slice(0, -1) : rest;
+  if (head === 'reply' && rest.length >= 2 && isTarget(rest[0]!)) {               // "REPLY 31 1 and 2", or the drop line copied whole: "REPLY 31 Woman Elegante 1 2" (the number decides)
+    const end = answerAtEnd(rest.slice(1));
+    const between = end ? rest.slice(1, rest.length - end.used) : [];
+    if (end) return { t: 'reply', target: rest[0]!, key: end.key, ...(between.length ? { nameCheck: between.join(' ') } : {}) };
+  }
+  if (head === 'reply' && rest.length >= 1) {                                    // by name: "REPLY Jady 1", "REPLY Jady Cute price", "REPLY Jady 1 and 2", "REPLY Jady"
+    const end = rest.length > 1 ? answerAtEnd(rest.slice(1)) : null;
+    const key = end?.key ?? null;
+    const nameWords = end ? rest.slice(0, rest.length - end.used) : rest;
     if (nameQueryOk(nameWords)) return { t: 'reply', target: `n:${nameWords.join(' ')}`, key };
     return null;
   }
@@ -114,9 +120,10 @@ function looseCommand(textRaw: string): OperatorCommand | null {
 function nameFirstReply(textRaw: string): OperatorCommand | null {
   const words = textRaw.trim().replace(/[.!,]+$/, '').split(/[\s,]+/).filter(Boolean);
   if (words.length < 3) return null;
-  const key = parseReplyKey(words[words.length - 1]);
-  if (!key || (words[words.length - 2] ?? '').toLowerCase() !== 'reply') return null;
-  const nameWords = words.slice(0, -2);
+  const end = answerAtEnd(words.slice(1));
+  if (!end || (words[words.length - end.used - 1] ?? '').toLowerCase() !== 'reply') return null;
+  const key = end.key;
+  const nameWords = words.slice(0, -(end.used + 1));
   return nameQueryOk(nameWords) ? { t: 'reply', target: `n:${nameWords.join(' ').toLowerCase()}`, key } : null;
 }
 
@@ -218,7 +225,14 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
   }
 
   if (cmd.t === 'reply') {
-    const { leads: found, missing: gone, ambiguous } = await resolve(repo, [cmd.target]);
+    let { leads: found, missing: gone, ambiguous } = await resolve(repo, [cmd.target]);
+    // "REPLY 31 Woman Elegante 1 2": the number AND a name. If they are not the same shop (a shop name can start with a number), the name decides, never a guess.
+    if (cmd.nameCheck && (!found[0] || !matchByName([found[0]], cmd.nameCheck).one)) {
+      const byName = await resolve(repo, [`n:${[cmd.target, cmd.nameCheck].join(' ')}`]);
+      const alone = byName.leads[0] ? byName : await resolve(repo, [`n:${cmd.nameCheck}`]);
+      if (!alone.leads[0]) return alone.ambiguous.length ? which(alone.ambiguous) : `Number ${cmd.target} is ${found[0] ? `*${displayName(found[0].business_name)}*` : 'not in your latest drop'}, and I could not find a shop called "${cmd.nameCheck}". Nothing was changed. Send *REPLY ${cmd.target} ${cmd.key ?? ''}*, or the name alone: *REPLY ${cmd.nameCheck} ${cmd.key ?? ''}*.`;
+      ({ leads: found, missing: gone, ambiguous } = alone);
+    }
     const lead = found[0];
     if (!lead) return ambiguous.length ? which(ambiguous) : `I could not find ${cmd.target.startsWith('n:') ? `the shop "${cmd.target.slice(2)}"` : cmd.target}. (I look among the shops you have been sent or messaged.)`;
     const who = `${displayName(lead.business_name)}${cleanArea(lead.city_area) ? ` · ${cleanArea(lead.city_area)}` : ''}`;

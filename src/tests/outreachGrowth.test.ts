@@ -86,7 +86,7 @@ describe('REPLY: the next message to send, ready to tap', () => {
     expect(parseOperatorCommand('reply 3')).toEqual({ t: 'reply', target: '3', key: null });
     expect(parseOperatorCommand('reply 3 blah')).toEqual({ t: 'reply', target: '3', key: null });
     expect(parseOperatorCommand('reply k7m2p9xa 1')).toEqual({ t: 'reply', target: 'k7m2p9xa', key: '1' });
-    for (const t of ['reply', 'reply 3 1 2', 'replying 3 1', 'reply 12']) if (t !== 'reply 12') expect(parseOperatorCommand(t), t).toBeNull();
+    for (const t of ['reply', 'replying 3 1', 'reply 12']) if (t !== 'reply 12') expect(parseOperatorCommand(t), t).toBeNull();
     expect(parseOperatorCommand('REPLIED 3')).toEqual({ t: 'replied', targets: ['3'] });
     expect(parseReplyKey('1')).toBe('1'); expect(parseReplyKey('nope')).toBeNull(); expect(parseReplyKey(undefined)).toBeNull();
   });
@@ -389,7 +389,7 @@ describe('the answers read as help, not as an advert', () => {
   it('REPLY 1, 2 and price put the link in the SAME message with one small thing to try, and no question that costs a round trip', () => {
     for (const k of ['profit', 'debts', 'alert', 'prices', 'balance', 'asked', 'receipt', 'both', 'customers', 'price'] as const) {
       const t = replyText(k, lead, '2348000000000');
-      expect(t, k).toContain(link(k === 'both' ? 'profit' : k === 'price' ? 'yes' : k)); expect(t, k).toContain(`free for ${TRIAL_DAYS} days`); expect(t, k).not.toMatch(/Want the|Do you want|\?$/);
+      expect(t, k).toContain(link(k === 'both' ? 'alert' : k === 'price' ? 'yes' : k)); expect(t, k).toContain(`free for ${TRIAL_DAYS} days`); expect(t, k).not.toMatch(/Want the|Do you want|\?$/);
       expect(t, k).not.toMatch(/Unbarmore helps|we help|our app|sign up now|limited|hurry|discount|best in/i);
     }
     expect(replyText('profit', lead, '2348000000000')).toContain('"sold 2 bags 30k, bought fuel 4k"');
@@ -428,15 +428,17 @@ describe('the shop name first, then "Reply 1" (as typed from a screenshot)', () 
 
 describe('"1 and 2": they have both problems', () => {
   it('REPLY both / all / 12 is understood, in the name-first form too', () => {
-    for (const w of ['both', 'all', '12']) { expect(parseOperatorCommand(`REPLY 3 ${w}`), w).toEqual({ t: 'reply', target: '3', key: 'both' }); expect(parseOperatorCommand(`Jady reply ${w}`), w).toEqual({ t: 'reply', target: 'n:jady', key: 'both' }); }
+    for (const w of ['both', '12', '1 2', '1 and 2', '1&2', '2,1', '1 + 2']) { expect(parseOperatorCommand(`REPLY 3 ${w}`), w).toEqual({ t: 'reply', target: '3', key: 'both' }); expect(parseOperatorCommand(`Jady reply ${w}`), w).toEqual({ t: 'reply', target: 'n:jady', key: 'both' }); expect(parseOperatorCommand(`REPLY Jady ${w}`), w).toEqual({ t: 'reply', target: 'n:jady', key: 'both' }); }
+    expect(parseOperatorCommand('REPLY 3 all')).toEqual({ t: 'reply', target: '3', key: '123' }); expect(parseOperatorCommand('REPLY 3 2 and 3')).toEqual({ t: 'reply', target: '3', key: '23' }); expect(parseOperatorCommand('REPLY 3 1 3')).toEqual({ t: 'reply', target: '3', key: '13' });
   });
   it('gives ONE answer for both problems with both small tasks and the link in the same message, and books the one check-in', async () => {
     await seed(1); await buildDrop(repo, CFG(), NOW); const lead = leads()[0]!;
     const out = await run('REPLY 1 both');
-    expect(out).toContain('a sale, an expense and someone who owes you'); expect(out).toContain('Ngozi owes me 15k'); expect(out).toContain(`%23outreach%20${lead.code}`); expect(out).toContain(`/o/${lead.code}/both`);
+    expect(out).toContain('Those two often come together. Start with this one:'); expect(out).toContain('transfer alert'); expect(out).toContain('It also warns you when a new cost makes your price too low.'); expect(out).toContain(`%23outreach%20${lead.code}`); expect(out).toContain(`/o/${lead.code}/both`);
     expect(lead.status).toBe('replied'); expect(lead.next_followup_at).toBe(dueMorning(NOW, 2));
     const hop = await tapRoute(`/o/${lead.code}/both`); expect(hop.statusCode).toBe(302); expect(decodedText(String(hop.headers.location))).toBe(replyText('both', lead, '2348000000000'));
-    expect(parseArrival(decodedText(setupLinkFor(lead, '2348000000000', 'both')!)).hook).toBe('clarity');
+    const sentLink = out.match(/https:\/\/wa\.me\/2348000000000\?text=[^\s)]+/)?.[0]; expect(sentLink).toBeDefined();
+    expect(parseArrival(decodedText(sentLink!)).hook).toBe('alert');                                                        // the link in THAT reply starts them on the first thing they chose
   });
 });
 
@@ -502,7 +504,7 @@ describe('the product does the work, not the founder', () => {
 });
 
 describe('the "1 and 2" answer reads like a person, not an advert', () => {
-  const lead = { code: 'k7m2p9xa', business_name: 'La Maison Noah', phone_e164: '2348031234567' } as Lead;
+  const lead = { code: 'k7m2p9xa', business_name: 'La Maison Noah', phone_e164: '2348031234567', sequence_step: 1, last_contacted_at: '2026-12-01T09:00:00Z' } as Lead;   // asked the OLD question
   it('is short, asks for ONE thing with ONE example, opens warmly, and has no abstract claim or sales line', () => {
     const t = replyText('both', lead, '2348000000000');
     const body = t.split('Takes 2 minutes')[0]!;
@@ -586,3 +588,39 @@ describe('"none of those": not lost, so the answer is a question, not a goodbye'
     const hop = await tapRoute(`/o/${leads()[0]!.code}/none`); expect(hop.statusCode).toBe(302);
   });
 });
+
+describe('"1 and 2" for the question each shop was really sent', () => {
+  const ordersLead = { code: 'k7m2p9xa', business_name: 'Woman Eleganté', phone_e164: '2348031234567', search_query: 'fashion designer', category: 'Fashion designer', sequence_step: 1, last_contacted_at: '2026-12-22T09:00:00Z' } as Lead;
+  const shopLead = { ...ordersLead, business_name: 'Ade Pharmacy', search_query: 'pharmacy', category: 'Pharmacy' } as Lead;
+  const body = (t: string) => t.split('Takes 2 minutes')[0]!;
+  it('a shop that works on orders: unpaid balances first, then people who asked the price, short, one example, link to the balances task', () => {
+    const t = replyText('both', ordersLead, '2348000000000');
+    expect(t).toContain('Thank you Woman Eleganté! Those two often come together. Start with this one: tell Unbarmore who still owes a balance'); expect(t).toContain('It also reminds you about people who asked your price.');
+    expect(t).not.toMatch(/profit|transfer alert|Ngozi owes me 15k for the lace/); expect(body(t).length).toBeLessThan(330); expect((body(t).match(/"/g) ?? []).length).toBe(2);
+    expect(t.endsWith(setupLinkFor(ordersLead, '2348000000000', 'balance')!)).toBe(true);
+  });
+  it('a shop that sells: transfer alert first, then rising prices', () => {
+    const t = replyText('both', shopLead, '2348000000000'); expect(t).toContain('screenshot of a transfer alert'); expect(t).toContain('It also warns you when a new cost makes your price too low.'); expect(t).not.toMatch(/balance|who asked/);
+  });
+  it('2 and 3, 1 and 3, and all three: the first chosen one to try, a short line for each of the others', () => {
+    expect(replyText('23', ordersLead, null)).toMatch(/Start with this one: tell Unbarmore who asked your price.*It also makes clean receipts/);
+    expect(replyText('13', shopLead, null)).toMatch(/Start with this one: send Unbarmore a screenshot of a transfer alert.*It also keeps the list of who owes you/);
+    const all = replyText('123', ordersLead, null); expect(all).toContain('Those three often come together'); expect(all).toContain('It also reminds you about people who asked your price. It also makes clean receipts');
+  });
+  it('a lead asked the OLD question still gets the old "profit and who owes you" answer for 1 and 2', () => {
+    const old = { ...shopLead, last_contacted_at: '2026-12-01T09:00:00Z' } as Lead; expect(replyText('both', old, null)).toContain('Those two usually go together'); expect(replyText('123', old, null)).toContain('Those two usually go together');
+  });
+  it('the drop line typed whole ("REPLY 31 Woman Elegante 1 2") is read as number + name + answer; names match without accents', async () => {
+    expect(parseOperatorCommand('Reply 31 Woman Elegante 1 2')).toEqual({ t: 'reply', target: '31', key: 'both', nameCheck: 'woman elegante' });
+    const { matchByName } = await import('../outreach/names.js');
+    expect(matchByName([ordersLead], 'woman elegante').one).toBe(ordersLead); expect(matchByName([ordersLead], 'ELEGANTÉ').one).toBe(ordersLead);
+  });
+  it('when the number and the name are different shops, the NAME decides; when neither the name nor number+name exists, nothing is changed', async () => {
+    await seed(3); await buildDrop(repo, CFG(), NOW); const [a, b] = leads(); a!.business_name = 'Mama Cee Fabrics'; b!.business_name = 'Woman Eleganté';
+    const out = await run('REPLY 1 Woman Elegante 1 2');                               // number 1 is Mama Cee; the name says Woman Eleganté
+    expect(out).toContain('Woman Eleganté'); expect(out).not.toContain('Mama Cee'); expect(b!.status).toBe('replied'); expect(a!.status).not.toBe('replied');
+    const none = await run('REPLY 1 Nobody Here 1 2'); expect(none).toContain('could not find a shop called "nobody here"'); expect(none).toContain('Nothing was changed');
+    const same = await run('REPLY 1 Mama Cee 2'); expect(same).toContain('Mama Cee'); expect(a!.status).toBe('replied');
+  });
+});
+
