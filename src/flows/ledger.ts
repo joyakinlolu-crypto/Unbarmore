@@ -33,6 +33,7 @@ import { dayLabel, lagosDay } from '../lib/dateSpec.js';
 
 export const BTN = {
   confirm: (batch: string) => `TXC:${batch}`,
+  paidInFull: (batch: string) => `TXF:${batch}`,     // 💵 Paid in full: a sale saved with money owed and nobody named was really paid, so nothing is owed
   edit: (batch: string) => `TXE:${batch}`,
   delivery: (batch: string) => `TXV:${batch}`,       // 🚚 Customer paid delivery: the delivery money is the customer's, so it goes on the sale and the receipt
   each: (batch: string) => `TXP:${batch}`,           // Each, not total: the figure said was the price of ONE unit
@@ -105,6 +106,13 @@ export function canTouchBatch(actor: Pick<Actor, 'business' | 'user' | 'isStaff'
   return !actor.isStaff || rows.every((r) => r.logged_by_user_id === actor.user.id);
 }
 
+/** Money still owed on sales that have nobody named: a debt nobody could chase. 0 when every owed balance has a customer. */
+export function owedWithoutName(lines: { tx_type: string; total_amount_ngn: number | string; amount_paid_ngn: number | string; customer_name?: string | null; customer_id?: string | null }[]): number {
+  return lines.filter((d) => d.tx_type === 'sale' && !d.customer_id && !realBuyerName(d.customer_name ?? null) && Number(d.total_amount_ngn) > Number(d.amount_paid_ngn))
+    .reduce((a, d) => a + Number(d.total_amount_ngn) - Number(d.amount_paid_ngn), 0);
+}
+export const whoOwesQuestion = (owed: number) => `❓ *Who owes the ${ngn(owed)}?* Send their name, like _Mama Tunde_. If it was all paid, tap *Paid in full*.`;
+
 export async function proposeBatch(
   actor: Actor, source: SourceChannel, drafts: TxnDraft[], opts: { clarification?: string; prefix?: string; occurredAt?: string; datedBy?: 'sent' | 'said' | 'kept'; dateDoubt?: string; /** what the owner wrote or said, so any amount that did not become an entry is named */ sourceText?: string; onCoverage?: (warned: boolean) => void } = {},
 ): Promise<Reply> {
@@ -139,6 +147,12 @@ export async function proposeBatch(
   const delivery = deliveryOffer(drafts);
   if (delivery) r.text('', delivery.text);
   if (opts.dateDoubt && !opts.occurredAt) r.text('', `❓ *Was this sold today?* You wrote “${opts.dateDoubt}”, and I could not tell which day that is. Tap *Yes, today* to save it for today, or *Change date* to choose the day.`);
+  // Money owed with nobody named can not be saved as it is: it would be a debt nobody can chase. Ask who, instead of offering Confirm.
+  const noName = owedWithoutName(drafts);
+  if (noName > 0) {
+    return r.text('', whoOwesQuestion(noName), '', '_Reply UNDO within 5 min to reverse._')
+      .button(BTN.paidInFull(batchId), '💵 Paid in full').button(BTN.edit(batchId), '✏️ Edit').button(BTN.date(batchId), '📅 Change date');
+  }
   r.text('', '_Reply UNDO within 5 min to reverse._')
     .button(BTN.confirm(batchId), opts.dateDoubt && !opts.occurredAt ? '✅ Yes, today' : '✅ Confirm')
     .button(BTN.edit(batchId), '✏️ Edit');
@@ -194,6 +208,12 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
   if (notAllowed) { await undoBatch(batchId); return ownerOnlyReply(actor, notAllowed); }
   if (before.every((t) => t.status !== 'pending_confirm')) {
     return reply(actor.phone).text(before[0]!.status === 'confirmed' ? 'Already saved ✅' : 'That entry was cancelled.');
+  }
+  // An old Confirm button, or any other way in: a balance with nobody named is still not saved. Ask who, the same way.
+  const noName = owedWithoutName(before.filter((t) => t.status === 'pending_confirm'));
+  if (noName > 0) {
+    return reply(actor.phone).text(whoOwesQuestion(noName))
+      .button(BTN.paidInFull(batchId), '💵 Paid in full').button(BTN.edit(batchId), '✏️ Edit');
   }
 
   // Inflation Shield: capture old prices BEFORE confirm_batch overwrites cost_price_ngn.
@@ -540,6 +560,26 @@ export async function attachBuyerToPending(actor: Actor, batchId: string, name: 
   }));
   return reply(actor.phone)
     .text(`👤 Got it: *${buyer}*. This is the entry, with the name on it:`, ...drafts.map(draftLine), '', '_Reply UNDO within 5 min to reverse._')
+    .button(BTN.confirm(batchId), '✅ Confirm').button(BTN.edit(batchId), '✏️ Edit').button(BTN.date(batchId), '📅 Change date');
+}
+
+/** 💵 Paid in full: the sale with money owed and nobody named was really paid. Mark it paid (the way it was paid stays as said; "credit" becomes unknown), then show Confirm. */
+export async function pendingPaidInFull(actor: Actor, batchId: string): Promise<Reply> {
+  const rows = await getBatchRows(batchId);
+  if (!rows.length || !canTouchBatch(actor, rows)) return reply(actor.phone).text('That entry has expired. Send it again.');
+  if (rows.every((t) => t.status !== 'pending_confirm')) return reply(actor.phone).text(rows[0]!.status === 'confirmed' ? 'Already saved ✅' : 'That entry was cancelled.');
+  const nameless = rows.filter((t) => t.status === 'pending_confirm' && t.tx_type === 'sale' && !t.customer_id && Number(t.total_amount_ngn) > Number(t.amount_paid_ngn));
+  for (const t of nameless) {
+    await db.from('transactions').update({ amount_paid_ngn: Number(t.total_amount_ngn), ...(t.payment_method === 'credit' ? { payment_method: null } : {}) })
+      .eq('id', t.id).eq('business_id', actor.business.id).eq('status', 'pending_confirm');
+  }
+  const fresh = await getBatchRows(batchId);
+  const drafts: TxnDraft[] = fresh.filter((t) => t.status === 'pending_confirm').map((t) => ({
+    tx_type: t.tx_type, description: t.description, category: t.category, quantity: Number(t.quantity), unit_price_ngn: t.unit_price_ngn === null ? null : Number(t.unit_price_ngn),
+    total_amount_ngn: Number(t.total_amount_ngn), amount_paid_ngn: Number(t.amount_paid_ngn), payment_method: t.payment_method, item_name: null, customer_name: t.customers?.name ?? null,
+  }));
+  return reply(actor.phone)
+    .text('💵 Got it: paid in full, nothing owed. This is the entry:', ...drafts.map(draftLine), '', '_Reply UNDO within 5 min to reverse._')
     .button(BTN.confirm(batchId), '✅ Confirm').button(BTN.edit(batchId), '✏️ Edit').button(BTN.date(batchId), '📅 Change date');
 }
 
