@@ -55,5 +55,7 @@ describe('the form opens on what was tapped, and the Ledger has no sub-tabs', ()
     const src = (await import('node:fs')).readFileSync(new URL('../app/(app)/ledger/page.tsx', import.meta.url), 'utf8');
     expect(src).not.toContain('>Transactions</Link>'); expect(src).toContain("if (sp.tab === 'stock') redirect('/stock');");
     const entry = (await import('node:fs')).readFileSync(new URL('../app/(app)/entry/page.tsx', import.meta.url), 'utf8'); expect(entry).toContain('start={start}');
+    // Going from "Record a sale" to "Record an expense" reuses the page: the form must start fresh for what was tapped, or it stays on Sale (a real bug, seen on a phone).
+    expect(entry).toMatch(/<EntryForm key=\{`\$\{start\}/);
   });
 });

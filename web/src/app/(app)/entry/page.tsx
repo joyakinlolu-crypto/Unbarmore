@@ -14,6 +14,7 @@ export default async function NewEntry({ searchParams }: { searchParams: Promise
   const { business: b, readOnly } = await requireSession();
   const sp = await searchParams;
   const wanted = sp.edit;
+  // Keyed below by what was tapped: going from "Record a sale" to "Record an expense" reuses this page, and without a fresh form it would stay on Sale.
   const start = sp.type === 'expense' || sp.type === 'customer_paid' ? sp.type : 'sale';      // the + sheet and the Home tiles open the form on what was tapped
   // Correcting a saved entry: only a sale or an expense of this shop that is still saved. The bot checks everything again when it is saved.
   let edit = null, editProblem: string | null = null;
@@ -42,7 +43,7 @@ export default async function NewEntry({ searchParams }: { searchParams: Promise
       {editProblem ? <p className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{editProblem} <Link href="/ledger" className="font-semibold underline">Back to my money</Link></p>
         : readOnly ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Read-only admin view: nothing can be recorded here.</p>
         : !botConfigured() ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Recording in the app is not switched on yet. Please send your entries on WhatsApp for now.</p>
-        : <EntryForm customers={rows.map((c) => c.name)} owing={owing} bot={botNumber()} edit={edit ?? undefined} start={start} />}
+        : <EntryForm key={`${start}:${wanted ?? ''}`} customers={rows.map((c) => c.name)} owing={owing} bot={botNumber()} edit={edit ?? undefined} start={start} />}
     </main>
   );
 }
