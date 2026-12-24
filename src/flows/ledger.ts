@@ -7,7 +7,7 @@ import { BOOST_PACKS, PLANS, PRICES_NGN } from '../config/plans.js';
 import { debtPaymentMomentLine } from '../lib/upgradeMoments.js';
 import { shareNudgeDue, shareNudgeKey, shareNudgeLine } from '../lib/shareNudge.js';
 import { remindersOff } from './reminders.js';
-import { recordLimitHit } from '../lib/limitHits.js';
+import { recordLimitHit, recordPrompt } from '../lib/limitHits.js';
 import {
   upsertCustomer, debtors, claimOutbound,
   confirmBatch, consumeQuota, createPendingBatch, db, findBankSessionReuse, getBatchRows, getProduct,
@@ -255,7 +255,7 @@ export async function confirmAndRespond(actor: Actor, batchId: string, askCostOn
     // The first recorded debt payment is a real result: say once what Starter keeps doing (trial and free only). Entries are never blocked.
     const moment = debtPaymentMomentLine(actor.business.subscription_tier);
     const upsellShown = !!moment && (await claimOutbound(actor.business.id, 'upsell_debt_payment', 'once').catch(() => false));
-    if (upsellShown) r.text('', moment!);
+    if (upsellShown) { r.text('', moment!); void recordPrompt(actor.business, 'debts'); }
     // Once a month at most, and never beside the upgrade line: invite them to bring another shop (a line of this same reply, so it costs no extra message).
     const ageDays = (Date.now() - new Date(actor.business.created_at ?? Date.now()).getTime()) / 86_400_000;
     if (shareNudgeDue({ ageDays, upsellShownNow: upsellShown }) && !(await remindersOff(actor.business.id).catch(() => true)) && (await claimOutbound(actor.business.id, 'share_nudge', shareNudgeKey()).catch(() => false))) r.text('', shareNudgeLine());

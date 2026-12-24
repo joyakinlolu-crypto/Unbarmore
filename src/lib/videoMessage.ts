@@ -4,6 +4,7 @@ import { displayPhone } from './phone.js';
 import { videoWatermark } from './watermark.js';
 import { postText } from './videoPost.js';
 import { lastTrialVideoLine } from './upgradeMoments.js';
+import { recordPrompt } from './limitHits.js';
 import { reply, type Reply } from '../services/whatsapp.js';
 import { env } from '../config/env.js';
 
@@ -42,5 +43,7 @@ export function videoFollowup(a: Args): Reply {
     '✏️ *Fix words*: the name or what it says',
     '🖼️ *Real photos*: if the picture looks too edited or "AI", I remake it from your own photos',
   ).button(`VFIX:${videoId}`, '✏️ Fix words').button(`VREAL:${videoId}`, '🖼️ Real photos');
+  if (lastTrialVideoLine(business.subscription_tier, Number(business.videos_used_this_month ?? 0), funded)) void recordPrompt(business, 'last_trial_video');
+  if (wm !== 'none') void recordPrompt(business, 'watermark');
   return wm !== 'none' ? r.button('PLANS', '⭐ Remove watermark') : r;
 }

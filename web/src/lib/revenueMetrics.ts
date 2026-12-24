@@ -136,3 +136,75 @@ export function repeatGroups(shops: RevShop[], now: number): RepeatGroup[] {
   }
   return out.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
+
+// ───────────── What led a shop to pay ─────────────
+/** One row of the bot's `limit_hits` table: a shop reached a plan limit, or (name starts with "prompt:") was shown an offer. */
+export interface PromptHit { business_id: string; metric: string; created_at: string }
+
+const REASON_LABEL: Record<string, string> = {
+  tx_logged_this_month: 'Reached the 60-entry limit',
+  videos_used_this_month: 'Used up their videos',
+  videos_per_day: 'Hit the daily video limit',
+  ocr_scans_used_this_month: 'Wanted a fake-transfer check',
+  pdf_receipts_used_this_month: 'Used up free receipts or statements',
+  ceo_reports_used_this_month: 'Asked for a weekly report',
+  flyers: 'Used up free flyers',
+  ai_poster_credit: 'Used up the AI poster allowance',
+  voice_per_day: 'Hit the daily voice-note limit',
+  'prompt:debts': 'Saw "Starter reminds everyone who owes you"',
+  'prompt:first_days': 'Saw their first-days summary',
+  'prompt:last_trial_video': 'Finished their last trial video',
+  'prompt:trial_ending': 'Saw "your trial is ending"',
+  'prompt:watermark': 'Saw "remove the watermark"',
+  'prompt:locked_theme': 'Tried a video theme',
+  'prompt:locked_colour': 'Tried their own brand colour',
+  'prompt:locked_staff': 'Tried to add staff',
+  'prompt:locked_sheets': 'Tried Google Sheets',
+  'prompt:staff_question': 'Said they have staff',
+};
+export const NO_REASON = 'none';
+export const reasonLabel = (key: string): string => (key === NO_REASON ? 'Nothing recorded: they went to Plans on their own' : REASON_LABEL[key] ?? key.replace(/^prompt:/, '').replace(/_/g, ' '));
+/** A prompt counts for a payment link opened up to this long after it. */
+export const REASON_WINDOW_HOURS = 72;
+
+export interface ReasonRow { key: string; label: string; wall: boolean; shops: number; opened: number; paid: number }
+export interface ReasonView { rows: ReasonRow[]; firstPayers: number; explained: number; days: number }
+
+/**
+ * For every shop's FIRST plan payment, and for every payment link opened, which limit or offer did the shop see last (within 72 hours before)?
+ *  - shops:  how many different shops saw this limit or offer in the period
+ *  - opened: how many different shops opened a payment link soon after it
+ *  - paid:   how many shops made their first payment soon after it
+ * "Last seen" is not proof of cause, and a few payers is a handful of cases, not a pattern: the page says so.
+ */
+export function paymentReasons(hits: PromptHit[], attempts: Attempt[], payments: PlanPayment[], now: number, days = 90): ReasonView {
+  const cutoff = now - days * DAY, win = REASON_WINDOW_HOURS * HOUR;
+  const byShop = new Map<string, { at: number; metric: string }[]>();
+  for (const h of hits) { const a = byShop.get(h.business_id) ?? []; a.push({ at: Date.parse(h.created_at), metric: h.metric }); byShop.set(h.business_id, a); }
+  byShop.forEach((a) => a.sort((x, y) => x.at - y.at));
+  const reasonAt = (shop: string, at: number): string => {
+    let found = NO_REASON;
+    for (const h of byShop.get(shop) ?? []) { if (h.at > at) break; if (h.at >= at - win) found = h.metric; }
+    return found;
+  };
+  const shopsSaw = new Map<string, Set<string>>(), opened = new Map<string, Set<string>>(), paid = new Map<string, Set<string>>();
+  const add = (m: Map<string, Set<string>>, key: string, shop: string) => { const s = m.get(key) ?? new Set<string>(); s.add(shop); m.set(key, s); };
+  for (const h of hits) if (Date.parse(h.created_at) >= cutoff) add(shopsSaw, h.metric, h.business_id);
+  for (const a of attempts) { const at = Date.parse(a.created_at); if (at >= cutoff) add(opened, reasonAt(a.business_id, at), a.business_id); }
+  const first = new Map<string, PlanPayment>();
+  for (const p of payments) { const cur = first.get(p.business_id); if (!cur || Date.parse(p.at) < Date.parse(cur.at)) first.set(p.business_id, p); }
+  let firstPayers = 0, explained = 0;
+  for (const p of first.values()) {
+    if (Date.parse(p.at) < cutoff) continue;
+    firstPayers++;
+    const link = attempts.find((a) => a.business_id === p.business_id && a.paystack_reference && a.paystack_reference === p.reference);
+    const key = reasonAt(p.business_id, Date.parse(link?.created_at ?? p.at));
+    if (key !== NO_REASON) explained++;
+    add(paid, key, p.business_id);
+  }
+  const keys = new Set<string>([...shopsSaw.keys(), ...opened.keys(), ...paid.keys()]);
+  const rows: ReasonRow[] = [...keys].map((key) => ({ key, label: reasonLabel(key), wall: key !== NO_REASON && !key.startsWith('prompt:'), shops: shopsSaw.get(key)?.size ?? 0, opened: opened.get(key)?.size ?? 0, paid: paid.get(key)?.size ?? 0 }))
+    .sort((a, b) => b.paid - a.paid || b.opened - a.opened || b.shops - a.shops || a.label.localeCompare(b.label));
+  return { rows, firstPayers, explained, days };
+}
+

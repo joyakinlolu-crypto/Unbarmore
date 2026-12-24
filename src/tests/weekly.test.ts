@@ -50,6 +50,17 @@ const hit = (metric: string, ms: number, business_id = 'b1') => ({ business_id, 
 const paidRow = (business_id = 'b1') => ({ business_id, amount_ngn: 10000, created_at: '2026-12-05T10:00:00Z', processed_at: '2026-12-05T10:00:01Z', status: 'success' });
 const DAYMS = 86_400_000;
 
+describe('plan prompts are not plan limits', () => {
+  it('a "prompt:" row (a plan was offered, nothing stopped the shop) is NOT counted as hitting a limit', () => {
+    const data = { ...empty([biz()]), limitHits: [hit('prompt:debts', 1000), hit('prompt:locked_theme', 2000), hit('prompt:trial_ending', 3000)] } as never;
+    const t = buildReport(data, NOW, { weeks: 2 }).total; expect(t.limitHit3).toBe(0); expect(t.limitByMetric).toEqual({});
+  });
+  it('and a real limit next to prompts is still counted exactly once', () => {
+    const data = { ...empty([biz()]), limitHits: [hit('prompt:debts', 500), hit('videos_used_this_month', 1000), hit('prompt:watermark', 1500)] } as never;
+    const t = buildReport(data, NOW, { weeks: 2 }).total; expect(t.limitHit3).toBe(1); expect(t.limitByMetric).toEqual({ videos_used_this_month: 1 });
+  });
+});
+
 describe('limit hits in the first 3 days (migration 037)', () => {
   it('a hit inside the first 3 days counts; one on day 3 exactly or later does not', () => {
     const r = (ms: number) => buildReport({ ...empty([biz()]), limitHits: [hit('videos_used_this_month', ms)] } as never, NOW, { weeks: 2 }).total;

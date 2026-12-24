@@ -4,6 +4,7 @@
  *
  * Every figure here is defined in docs/WEEKLY_REPORT.md. The three that are NOT reliable are marked (see `LIMITS`).
  */
+import { isPromptMetric } from './limitHits.js';
 import { PAID_TIERS as PAID_TIER_IDS } from '../config/plans.js';
 import { isUnnamed } from './businessName.js';
 
@@ -74,7 +75,7 @@ export function factsFor(b: BizRow, d: Data, now: number): Facts {
   const expiry = b.subscription_expires_at ? Date.parse(b.subscription_expires_at) : null;
   const entry2 = early.length >= 2;
   const t3 = t0 + 3 * DAY;
-  const limitMetrics = [...new Set((d.limitHits ?? []).filter((h) => h.business_id === b.id && Date.parse(h.created_at) >= t0 && Date.parse(h.created_at) < t3).map((h) => h.metric))];
+  const limitMetrics = [...new Set((d.limitHits ?? []).filter((h) => !isPromptMetric(h.metric) && h.business_id === b.id && Date.parse(h.created_at) >= t0 && Date.parse(h.created_at) < t3).map((h) => h.metric))];
   return {
     id: b.id, week: weekKey(b.created_at), source: sourceOf(b), tier: b.subscription_tier,
     // `answered` = really answered a profile question. "heard from" is not counted: a campaign tag fills it in on arrival, before any question.

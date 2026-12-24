@@ -88,7 +88,7 @@ import { forgetPhoto, markPhotoUsed, recallPhoto, rememberPhoto, shouldKeepPhoto
 import { askNameAndPriceForPhoto, flyerFromRememberedPhoto, photoNextStepReply } from '../flows/flyerFromPhoto.js';
 import { parseBrandCommand } from '../lib/brandColour.js';
 import { brandColourReply } from '../flows/brandColour.js';
-import { recordLimitHit } from '../lib/limitHits.js';
+import { recordLimitHit, recordPrompt } from '../lib/limitHits.js';
 import { shopKind, isServiceShop } from '../lib/shopKind.js';
 import { paidByDefault } from '../lib/paidByDefault.js';
 import { aboutQuestion, firstWinLines, introLines, kindQuestion, parseArrival, shortWelcomeLines, type Hook } from '../lib/arrival.js';
@@ -1082,7 +1082,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   } }),
   defineRoute({ id: 'theme', match: (c) => c.upper === 'THEME', capability: 'business_settings', run: (c) => {
     const b = c.actor.business;
-    if (!PLANS[b.subscription_tier].themes) return reply(c.actor.phone).text('Studio themes are on paid plans.').button('PLANS', '⭐ See plans');
+    if (!PLANS[b.subscription_tier].themes) { void recordPrompt(b, 'locked_theme'); return reply(c.actor.phone).text('Studio themes are on paid plans.').button('PLANS', '⭐ See plans'); }
     return reply(c.actor.phone).text(`Current video studio: *${b.studio_theme.replace('_', ' ')}*. Pick one:`)
       .listMenu('Choose theme', [
         { id: 'THEME:clean_minimalist', title: 'Natural (default)', description: 'Your photo, tidied. Looks real' },
@@ -1100,7 +1100,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
     run: (c, m) => staffCustomerSettingReply(c.actor, m[1]?.toUpperCase() as 'ON' | 'OFF' | undefined) }),
   defineRoute({ id: 'add-staff', match: (c) => c.t.match(/^ADD STAFF\s+\+?(\d{10,15})\s+(.{2,60})$/i), capability: 'manage_staff', run: async (c, m) => {
     const { actor } = c; const b = actor.business;
-    if (!PLANS[b.subscription_tier].maxStaff) return reply(actor.phone).text(`Staff numbers are on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo): up to 10 staff, each sale audited to you.`).button('PLANS', '⭐ See plans');
+    if (!PLANS[b.subscription_tier].maxStaff) { void recordPrompt(b, 'locked_staff'); return reply(actor.phone).text(`Staff numbers are on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo): up to 10 staff, each sale audited to you.`).button('PLANS', '⭐ See plans'); }
     const res = await addStaff(b.id, normalisePhone(m[1]!), m[2]!.trim());
     return reply(actor.phone).text(
       res === 'ok' ? `✅ ${m[2]} can now log sales from ${m[1]}. You'll get an audit of everything they log.\n\nThey can also use their own page in the app: they send *APP* to this number and get a one-tap link.`
@@ -1109,7 +1109,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   } }),
   defineRoute({ id: 'sheet', match: (c) => c.upper === 'SHEET', capability: 'business_settings', run: async (c) => {
     const { actor } = c; const b = actor.business;
-    if (!PLANS[b.subscription_tier].sheetsSync) return reply(actor.phone).text(`Live Google Sheets sync is on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo).`).button('PLANS', '⭐ See plans');
+    if (!PLANS[b.subscription_tier].sheetsSync) { void recordPrompt(b, 'locked_sheets'); return reply(actor.phone).text(`Live Google Sheets sync is on Growth (${ngn(PRICES_NGN.growth_15k.monthly)}/mo).`).button('PLANS', '⭐ See plans'); }
     await setSession(actor.phone, 'AWAITING_SHEET_LINK', {});
     return reply(actor.phone).text('1. Create a Google Sheet', `2. Share it with *${SHEETS_SERVICE_EMAIL ?? '(not configured)'}* as Editor`, '3. Paste the link here');
   } }),

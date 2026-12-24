@@ -12,7 +12,7 @@ vi.mock('../db/supabase.js', async (orig) => {
   h.upsert = vi.fn(async () => { if (h.result === 'throw') throw new Error('network'); return h.result; });
   return { ...real, db: { from: (t: string) => (t === 'limit_hits' ? { upsert: h.upsert } : real.db.from(t)) } };
 });
-import { recordLimitHit } from '../lib/limitHits.js';
+import { isPromptMetric, PROMPT_PREFIX, recordLimitHit, recordPrompt } from '../lib/limitHits.js';
 import { videoLimitReply } from '../flows/videoCredits.js';
 import { quotaReply } from '../flows/ledger.js';
 
@@ -57,5 +57,17 @@ describe('the real limit points record a hit and change nothing else', () => {
   it('the reply still goes out when recording fails', async () => {
     h.result = 'throw';
     expect(() => JSON.stringify(videoLimitReply(actor('trial'), 'allowance').toPayload())).not.toThrow();
+  });
+});
+
+describe('recording a plan prompt (an offer that was not a limit)', () => {
+  it('is saved in the same table under a "prompt:" name, once per shop, prompt and day', async () => {
+    await recordPrompt({ id: 'b1', subscription_tier: 'free_limited' }, 'debts');
+    expect(h.upsert).toHaveBeenCalledWith(expect.objectContaining({ business_id: 'b1', metric: 'prompt:debts', tier: 'free_limited' }), { onConflict: 'business_id,metric,day', ignoreDuplicates: true });
+    expect(PROMPT_PREFIX).toBe('prompt:'); expect(isPromptMetric('prompt:debts')).toBe(true); expect(isPromptMetric('videos_used_this_month')).toBe(false); expect(isPromptMetric('flyers')).toBe(false);
+  });
+  it('never throws, like every other measurement', async () => {
+    h.result = 'throw'; await expect(recordPrompt({ id: 'b1', subscription_tier: 'trial' }, 'trial_ending')).resolves.toBeUndefined();
+    h.result = { error: { message: 'boom' } }; await expect(recordPrompt({ id: 'b1', subscription_tier: 'trial' }, 'x')).resolves.toBeUndefined();
   });
 });

@@ -5,7 +5,7 @@ import { db } from './supabase';
 import { watDate } from './format';
 import { profitFromRow, type ProfitView } from './profit';
 import { liability, referredNotPaying, referrers, results, type LedgerRow, type RefShop } from './referralMetrics';
-import { abandoned, attemptStats, funnel, lapsedPlans, planIncome, readyToPay, repeatGroups, type Attempt, type PlanPayment, type RevShop } from './revenueMetrics';
+import { abandoned, attemptStats, funnel, lapsedPlans, paymentReasons, planIncome, readyToPay, repeatGroups, type Attempt, type PlanPayment, type PromptHit, type RevShop } from './revenueMetrics';
 import { attention, mrrNgn, shopGaps, shopStatus, type Attention, type Gap, type ShopStatus } from './adminMetrics';
 
 const DAY = 86_400_000;
@@ -168,6 +168,7 @@ export async function loadPayouts() {
 export interface RevenueView {
   now: number; trackingOn: boolean; mrr: number; paying: number; byPlan: Record<string, number>;
   income30: ReturnType<typeof planIncome>; steps: ReturnType<typeof funnel>; ways: ReturnType<typeof attemptStats>;
+  reasons: ReturnType<typeof paymentReasons>; reasonsOn: boolean;
   ready: ReturnType<typeof readyToPay>; dropped: ReturnType<typeof abandoned>; lapsed: ReturnType<typeof lapsedPlans>; repeats: ReturnType<typeof repeatGroups>;
 }
 
@@ -178,11 +179,14 @@ export async function loadRevenue(): Promise<RevenueView> {
   const rev: RevShop[] = shops.map((s) => ({ id: s.id, name: s.name, phone: s.phone, tier: s.tier, cycle: s.cycle, status: s.status, createdAt: s.createdAt, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, hasEntries: s.hasEntries, activeDays7: s.activeDays7, entries7: s.entries7, revenue30: s.revenue30 }));
   const realIds = new Set(shops.map((s) => s.id));
   const since = new Date(now - 90 * DAY).toISOString();
-  const [att, ev] = await Promise.all([
+  const [att, ev, lim] = await Promise.all([
     db.from('checkout_attempts').select('business_id, tier, cycle, method, source, amount_ngn, paystack_reference, created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(5000),
     db.from('billing_events').select('business_id, paystack_reference, amount_ngn, created_at, raw_payload').eq('event_type', 'charge.success').eq('status', 'success').not('business_id', 'is', null).order('created_at', { ascending: false }).limit(5000),
+    db.from('limit_hits').select('business_id, metric, created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(20000),
   ]);
   const trackingOn = !att.error;     // false until migration 053 has been run
+  const reasonsOn = !lim.error;      // false until migration 037 (limit_hits) has been run
+  const hits = ((lim.data ?? []) as PromptHit[]).filter((h) => realIds.has(h.business_id));
   const attempts = ((att.data ?? []) as Attempt[]).filter((a) => realIds.has(a.business_id));
   const payments: PlanPayment[] = [];
   for (const e of (ev.data ?? []) as { business_id: string; paystack_reference: string; amount_ngn: string; created_at: string; raw_payload: { data?: { metadata?: unknown } } | null }[]) {
@@ -199,6 +203,7 @@ export async function loadRevenue(): Promise<RevenueView> {
   live.forEach((s) => { byPlan[s.tier] = (byPlan[s.tier] ?? 0) + 1; });
   return {
     now, trackingOn, paying: live.length, byPlan, mrr: mrrNgn(rev.map((s) => ({ tier: s.tier, cycle: s.cycle, expiresAt: s.expiresAt })), now),
+    reasons: paymentReasons(hits, attempts, payments, now), reasonsOn,
     income30: planIncome(payments, now), steps: funnel(rev, attempts, payments, now), ways: attemptStats(attempts, payments, now),
     ready: readyToPay(rev, attempts, now), dropped: abandoned(attempts, payments, rev, now), lapsed: lapsedPlans(rev, payments, now), repeats: repeatGroups(rev, now),
   };

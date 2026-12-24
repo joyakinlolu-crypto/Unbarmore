@@ -7,6 +7,7 @@ import { isTestNumber } from '../lib/weekly.js';
 import { remindersOff } from './reminders.js';
 import { pendingSummary } from './pendingReminder.js';
 import { reply } from '../services/whatsapp.js';
+import { recordPrompt } from '../lib/limitHits.js';
 
 /**
  * Daily 10:00 job: tell owners their trial or plan is ending, or that a renewal did not go through. It sends ONLY inside the free 24-hour window (the same
@@ -59,6 +60,7 @@ export async function runRenewalReminders(now = Date.now(), adminPhone?: string 
         else if ((due.stage === 'renew_1' || (due.stage === 'renew_3' && !b.paystack_subscription_code)) && isPaidTierId(b.subscription_tier) && b.billing_cycle in PRICES_NGN[b.subscription_tier]) r.button(`PAY:${b.subscription_tier}:${b.billing_cycle}:transfer`, '🔄 Renew now').button('PLANS', BTN[due.stage]);   // one tap to the same plan, paid by transfer
         else r.button('PLANS', BTN[due.stage]);
         await r.send(); out.sent++;
+        if (due.stage === 'trial_3' || due.stage === 'trial_1') void recordPrompt(b, 'trial_ending');   // measurement only
       }
       catch (e) { await releaseOutbound(b.id, `renewal_${due.stage}`, key); throw e; }   // not sent: let tomorrow try again
     } catch (err) { console.error('[cron:renewal]', b.id, err); }

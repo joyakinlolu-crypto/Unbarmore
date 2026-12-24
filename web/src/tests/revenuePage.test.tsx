@@ -9,7 +9,7 @@ vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; chil
 import Revenue from '@/app/admin/(console)/revenue/page';
 
 const base = {
-  now: 0, trackingOn: true, mrr: 45000, paying: 3, byPlan: { lite: 1, starter_5k: 1, growth_15k: 1 }, income30: { ngn: 80000, payments: 4, shops: 3 },
+  now: 0, trackingOn: true, reasonsOn: true, reasons: { firstPayers: 3, explained: 2, days: 90, rows: [{ key: 'tx_logged_this_month', label: 'Reached the 60-entry limit', wall: true, shops: 9, opened: 4, paid: 2 }, { key: 'prompt:debts', label: 'Saw "Starter reminds everyone who owes you"', wall: false, shops: 6, opened: 1, paid: 0 }, { key: 'none', label: 'Nothing recorded: they went to Plans on their own', wall: false, shops: 0, opened: 1, paid: 1 }] }, mrr: 45000, paying: 3, byPlan: { lite: 1, starter_5k: 1, growth_15k: 1 }, income30: { ngn: 80000, payments: 4, shops: 3 },
   steps: [{ label: 'Signed up', n: 10, pctOfSignups: 100 }, { label: 'Recorded something', n: 7, pctOfSignups: 70 }, { label: 'In the habit now (4+ days of the last 7)', n: 3, pctOfSignups: 30 }, { label: 'Opened a payment link', n: 2, pctOfSignups: 20 }, { label: 'Paid for a plan', n: 1, pctOfSignups: 10 }],
   ways: { all: { opened: 5, paid: 3, ratePct: 75 }, card: { opened: 2, paid: 1, ratePct: 50 }, transfer: { opened: 3, paid: 2, ratePct: null }, whatsapp: { opened: 4, paid: 3, ratePct: 75 }, web: { opened: 1, paid: 0, ratePct: 0 } },
   ready: [{ id: 's1', name: 'Ada Fabrics', tier: 'trial', activeDays7: 6, entries7: 40, revenue30: 640000, trialDaysLeft: 2, lastLinkHoursAgo: null }],
@@ -44,5 +44,15 @@ describe('the admin Revenue page', () => {
   it('empty shop list: friendly empty lines, no crash', async () => {
     view.current = { ...base, mrr: 0, paying: 0, byPlan: {}, income30: { ngn: 0, payments: 0, shops: 0 }, ready: [], dropped: [], lapsed: { rows: [], monthlyLost: 0 }, steps: base.steps.map((s) => ({ ...s, n: 0, pctOfSignups: 0 })) };
     const h = renderToStaticMarkup(await Revenue()); expect(h).toContain('Nobody has lapsed.'); expect(h).toContain('no plans yet');
+  });
+  it('shows what led shops to pay: the plain-English reason, how many shops saw it, opened a link and paid, and says it is not proof', async () => {
+    view.current = base; const h = renderToStaticMarkup(await Revenue());
+    for (const w of ['What led them to pay?', '2 of 3 first payments came within 3 days', 'Reached the 60-entry limit', 'Saw &quot;Starter reminds everyone who owes you&quot;', 'Nothing recorded: they went to Plans on their own', 'not proof it caused the payment', 'wait for 20 or more']) expect(h, w).toContain(w);
+    expect(h).toContain('>limit<');
+  });
+  it('before migration 037 it says so, and with no data it says "nothing yet"; it never shows an empty table', async () => {
+    view.current = { ...base, reasonsOn: false }; const a = renderToStaticMarkup(await Revenue()); expect(a).toContain('migration 037'); expect(a).not.toContain('Shops that saw it');
+    view.current = { ...base, reasons: { ...base.reasons, rows: [] } }; const b = renderToStaticMarkup(await Revenue()); expect(b).toContain('Nothing yet. This fills in'); expect(b).not.toContain('Shops that saw it');
+    view.current = { ...base, reasons: { ...base.reasons, firstPayers: 0, explained: 0 } }; expect(renderToStaticMarkup(await Revenue())).toContain('No first payments in this period yet.');
   });
 });

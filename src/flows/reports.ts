@@ -1,4 +1,5 @@
 import { can, ownerOnlyReply } from '../lib/permissions.js';
+import { recordLimitHit } from '../lib/limitHits.js';
 import { isServiceShop } from '../lib/shopKind.js';
 import { PLANS } from '../config/plans.js';
 import { completenessFor } from './completeness.js';
@@ -189,6 +190,7 @@ export async function deadStockPromoReply(actor: Actor): Promise<Reply> {
 export async function statementReply(actor: Actor, span: StatementSpan = 'week'): Promise<Reply> {
   if (!can(actor, 'view_statement')) return ownerOnlyReply(actor, 'view_statement');   // revenue, expenses, profit, debtors: owner only
   if (!(await consumeQuota(actor.business, 'pdf_receipts_used_this_month'))) {
+    void recordLimitHit(actor.business, 'pdf_receipts_used_this_month');   // measurement only
     return reply(actor.phone).text('You\'ve used your free PDFs this month.').button('PLANS', '⭐ See plans');
   }
   // INTERIM (replaced by the usage ledger): a statement that could not be made must not use up the monthly allowance.
