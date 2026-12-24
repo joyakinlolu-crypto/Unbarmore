@@ -117,7 +117,7 @@ const BUTTON_CAPABILITY: Record<string, Capability> = {
   TABPM: 'tab_checkout',
   QPAID: 'invoice_mark_paid', QPM: 'invoice_mark_paid', QEXT: 'invoice_extend', QCAN: 'invoice_cancel',
   MSA: 'accept_margin_shield',
-  BOOST1: 'view_subscription', BOOST2: 'view_subscription', PLANS: 'view_subscription', PAY: 'view_subscription', STOPREN: 'change_plan',
+  BOOST1: 'view_subscription', BOOST2: 'view_subscription', PLANS: 'view_subscription', PAY: 'view_subscription', STOPREN: 'change_plan', TST: 'view_subscription',
   BUYV1: 'buy_credits', BUYV3: 'buy_credits', PAYOUT: 'view_wallet', WITHDRAW: 'view_wallet', SHARE: 'view_wallet',
   BTN_CHASE_DEBT: 'chase_debtors', WINBACK: 'customer_outreach', BTN_EXPORT_PDF: 'view_statement', DASHLINK: 'open_dashboard',
 };
@@ -126,7 +126,7 @@ export const buttonCapability = (id: string): Capability | 'unknown_button' => B
 /** Pending conversation states: what the person is allowed to be in the middle of. Unlisted states are refused to staff. */
 const STATE_CAPABILITY: Record<string, Capability> = {
   AWAITING_FLYER_INFO: 'make_flyer', AWAITING_VIDEO_DETAILS: 'make_video', AWAITING_TX_EDIT: 'record_sale', AWAITING_TX_CONFIRM: 'record_sale', AWAITING_BUYER: 'record_sale', AWAITING_DATE: 'backdate_entries',
-  AWAITING_PAYOUT_DETAILS: 'view_wallet', AWAITING_FEEDBACK: 'view_subscription', AWAITING_SHEET_LINK: 'business_settings', ONBOARDING_REFERRAL: 'business_settings', ONBOARDING_NAME: 'business_settings', ONBOARDING_KIND: 'business_settings', ONBOARDING_ABOUT: 'business_settings',
+  AWAITING_PAYOUT_DETAILS: 'view_wallet', AWAITING_FEEDBACK: 'view_subscription', AWAITING_TESTIMONIAL: 'view_subscription', AWAITING_SHEET_LINK: 'business_settings', ONBOARDING_REFERRAL: 'business_settings', ONBOARDING_NAME: 'business_settings', ONBOARDING_KIND: 'business_settings', ONBOARDING_ABOUT: 'business_settings',
 };
 export const stateCapability = (state: string): Capability | 'unknown_state' | null => (state === 'IDLE' ? null : STATE_CAPABILITY[state] ?? 'unknown_state');
 
