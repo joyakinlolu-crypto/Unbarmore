@@ -64,6 +64,17 @@ export function answerAtEnd(words: string[]): { key: ReplyKey; used: number } | 
 }
 const COMBO_DIGITS: Partial<Record<ReplyKey, ('1' | '2' | '3')[]>> = { both: ['1', '2'], '13': ['1', '3'], '23': ['2', '3'], '123': ['1', '2', '3'] };
 export const isComboKey = (k: ReplyKey): boolean => k in COMBO_DIGITS;
+const CONTENTS: readonly Content[] = ['profit', 'debts', 'alert', 'prices', 'balance', 'asked', 'receipt'];
+/** What this answer means as pains, for THIS lead (numbers mean different things by question): "1" → ['alert'], "both" → ['alert', 'prices'], "debts" → ['debts']. [] for yes / how / no and the like. */
+export function painsFor(key: ReplyKey, lead: Pick<Lead, 'search_query' | 'category' | 'sequence_step' | 'last_contacted_at'>): Content[] {
+  if (key === '1' || key === '2' || key === '3') return [contentFor(key, lead)];
+  if (isComboKey(key)) return [...new Set(COMBO_DIGITS[key]!.map((d) => contentFor(d, lead)))];
+  return (CONTENTS as readonly string[]).includes(key) ? [key as Content] : [];
+}
+export const PAIN_LABEL: Record<Content, string> = {
+  alert: 'Fake transfer alerts', prices: 'Prices going up', debts: 'Customers who owe', balance: 'Balances not paid', asked: 'Asked the price, never came back',
+  receipt: 'No proper receipt', profit: 'Not knowing the profit',
+};
 
 export const REPLY_MENU = [
   'REPLY 3 1 · REPLY 3 2 · REPLY 3 3: the number they chose (I use the question THIS shop was sent: for shops that sell all day it is 1 fake transfer alert, 2 prices rising, 3 customers who owe; for shops that work on orders it is 1 unpaid balances, 2 price asked and never came back, 3 no proper receipt)',

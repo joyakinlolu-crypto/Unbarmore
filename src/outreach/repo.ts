@@ -46,6 +46,10 @@ export interface OutreachRepo {
   convertByCode(code: string, businessId: string, userId: string | null): Promise<number>;
   convertedWithFirstEntry(): Promise<ConvertedLead[]>;
   purge(cutoffIso: string): Promise<number>;
+  /** Which pain(s) the lead picked (migration 056). Best effort: never throws. */
+  setPain?(id: string, pains: string[], nowIso: string): Promise<void>;
+  /** Every lead with a saved pain, for PAINS. */
+  painRows?(): Promise<{ pain_picked: string; search_query: string | null; category: string | null }[]>;
 }
 
 const CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -165,6 +169,15 @@ export function supabaseRepo(campaign: string = 'unbarmore', opts: { scoped?: bo
     async restoreUnsent(lead, nowIso) {
       const back = Math.max(0, lead.sequence_step - 1);
       await leads().update({ sequence_step: back, status: back === 0 ? 'queued' : 'active', last_contacted_at: null, next_followup_at: back === 0 ? null : nowIso, last_opened_at: null, dropped_on: null, dropped_step: null, drop_no: null, updated_at: nowIso }).eq('id', lead.id);
+    },
+    async setPain(id, pains, nowIso) {
+      if (!pains.length) return;
+      try { await leads().update({ pain_picked: pains.join(','), pain_at: nowIso }).eq('id', id); } catch { /* migration 056 not run yet */ }
+    },
+    async painRows() {
+      const { data, error } = await sel('pain_picked, search_query, category').not('pain_picked', 'is', null).limit(5000);
+      if (error) return [];
+      return (data ?? []) as { pain_picked: string; search_query: string | null; category: string | null }[];
     },
     async setStatus(ids, status, patch = {}) {
       if (!ids.length) return 0;

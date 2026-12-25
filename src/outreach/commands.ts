@@ -2,7 +2,8 @@ import { watDateKey } from '../lib/money.js';
 import type { OutreachConfig } from './config.js';
 import { buildDrop, dropPartFor, statsText, stepFor, summariseActivation } from './queue.js';
 import { replyFor } from './messages.js';
-import { answerAtEnd, NUDGE_AFTER, NUDGE_DAYS, parseReplyKey, REPLY_MENU, tapLink, type ReplyKey } from './replies.js';
+import { answerAtEnd, NUDGE_AFTER, NUDGE_DAYS, PAIN_LABEL, painsFor, parseReplyKey, REPLY_MENU, tapLink, type Content, type ReplyKey } from './replies.js';
+import { fitGroup, isOrderBased } from './segments.js';
 import { fitReply } from './fit.js';
 import { journeyReply } from './journey.js';
 import { matchByName, nameQueryOk } from './names.js';
@@ -22,7 +23,7 @@ export { dueMorning } from './time.js';
 import { dueMorning } from './time.js';
 
 export type OperatorCommand =
-  | { t: 'drop'; part?: '1' | '2' | 'all' } | { t: 'stats' } | { t: 'help' } | { t: 'run' } | { t: 'journey' } | { t: 'fit' }
+  | { t: 'drop'; part?: '1' | '2' | 'all' } | { t: 'stats' } | { t: 'help' } | { t: 'run' } | { t: 'journey' } | { t: 'fit' } | { t: 'pains' }
   | { t: 'sent'; mode: 'batch' | 'all' | 'targets'; targets: string[] }
   | { t: 'replied'; targets: string[] } | { t: 'nowa'; targets: string[] } | { t: 'reply'; target: string; key: ReplyKey | null; nameCheck?: string }
   | { t: 'stop'; targets: string[]; reason: string } | { t: 'bot'; targets: string[] } | { t: 'ordered'; targets: string[] } | { t: 'unsent'; targets: string[] };
@@ -36,6 +37,7 @@ function strictCommand(textRaw: string): OperatorCommand | null {
   if (words.length === 2 && head === 'drop' && ['1', '2', 'all'].includes(rest[0]!)) return { t: 'drop', part: rest[0] as '1' | '2' | 'all' };
   if (words.length === 1 && head === 'journey') return { t: 'journey' };
   if (words.length === 1 && head === 'fit') return { t: 'fit' };
+  if (words.length === 1 && (head === 'pains' || head === 'pain')) return { t: 'pains' };
   if (head === 'outreach' && rest[0] === 'stats' && words.length === 2) return { t: 'stats' };
   if (head === 'outreach' && rest[0] === 'help' && words.length === 2) return { t: 'help' };
   if (head === 'outreach' && rest[0] === 'run' && words.length === 2) return { t: 'run' };
@@ -142,6 +144,21 @@ export async function isForOutreach(cmd: OperatorCommand, repo: OutreachRepo): P
 /** The message was meant as an outreach command but is not understood (mentions a lead number and a command word). Used to answer with a hint instead of the normal bot chatting back. */
 export const looksLikeCommandAttempt = (text: string): boolean => /\b(replied|answered|responded|nowa|reply)\b/i.test(text) && /\b\d{1,3}\b/.test(text);
 
+/** PAINS: what leads picked, counted by meaning (a lead who picked two counts for both), for shops and for order-based work, and the top pain per kind of business. Pure. */
+export function painsText(rows: { pain_picked: string; search_query: string | null; category: string | null }[]): string {
+  if (!rows.length) return '🎯 *Which pain leads picked:* none saved yet. Record answers with REPLY (for example REPLY 31 1) and they are counted here. (Needs migration 056.)';
+  const tally = (rs: typeof rows) => { const m = new Map<Content, number>(); for (const r of rs) for (const p of r.pain_picked.split(',') as Content[]) if (p in PAIN_LABEL) m.set(p, (m.get(p) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
+  const pct = (n: number, of: number) => `${Math.round((n / of) * 100)}%`;
+  const block = (title: string, rs: typeof rows) => rs.length ? [`*${title}* (${rs.length} answered)`, ...tally(rs).map(([p, n]) => `• ${PAIN_LABEL[p]}: ${n} (${pct(n, rs.length)})`)] : [];
+  const orders = rows.filter((r) => isOrderBased(r.search_query, r.category)), shops = rows.filter((r) => !isOrderBased(r.search_query, r.category));
+  const groups = new Map<string, typeof rows>();
+  for (const r of rows) { const g = fitGroup(r.search_query, r.category); groups.set(g, [...(groups.get(g) ?? []), r]); }
+  const byGroup = [...groups].filter(([, rs]) => rs.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 8)
+    .map(([g, rs]) => { const [top] = tally(rs); return top ? `• ${g}: ${PAIN_LABEL[top[0]]} (${top[1]} of ${rs.length})` : ''; }).filter(Boolean);
+  return [`🎯 *Which pain leads picked* (${rows.length} answered)`, '', ...block('Shops', shops), ...(shops.length && orders.length ? [''] : []), ...block('Order-based work', orders),
+    ...(byGroup.length ? ['', '*Top pain by kind of business* (2+ answers)', ...byGroup] : []), '', '_A lead who picked two counts for both._'].join('\n');
+}
+
 export const COMMAND_HINT = 'I did not understand that. Try: REPLY 4 1 · REPLY Jady 1 · Jady replied · BOT Jady · STOP 4 · NOWA 4 · SENT BATCH. You can use the shop name or the number next to it in today\'s drop.';
 
 export const ACENOOK_HELP_TEXT = [
@@ -169,6 +186,7 @@ export const HELP_TEXT = [
   'NOWA 7: not on WhatsApp',
   'OUTREACH RUN: search now (one search, a few cents, then your list is ready)',
   'OUTREACH STATS: the funnel, and which searches work best',
+  'PAINS: which trouble leads picked when they answered 1, 2 or 3, for shops and for order-based work',
   'FIT: which kinds of shop actually use it (logged, steady on 3+ days, paying), so you aim at the right shops',
   'JOURNEY: Road to 1,000 (day count, new shops, where they came from) with a draft daily post and weekly recap',
 ].join('\n');
@@ -197,6 +215,7 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
   if (cmd.t === 'drop') return (await buildDrop(repo, cfg, now, cmd.part === '1' ? 'am' : cmd.part === '2' ? 'pm' : cmd.part === 'all' ? 'all' : dropPartFor(now))).text;
   if (cmd.t === 'ordered' && cfg.campaign !== 'acenook') return 'ORDERED is for the Acenook number. For Unbarmore, a signup is counted automatically.';
   if (cmd.t === 'help') return cfg.campaign === 'acenook' ? ACENOOK_HELP_TEXT : HELP_TEXT;
+  if (cmd.t === 'pains') return cfg.campaign === 'acenook' ? 'PAINS is about Unbarmore leads. Send it from the Unbarmore number.' : painsText((await repo.painRows?.()) ?? []);
   if (cmd.t === 'fit') return cfg.campaign === 'acenook' ? 'FIT is about Unbarmore shops. Send it from the Unbarmore number. For Acenook, send JOURNEY or OUTREACH STATS.' : fitReply();
   if (cmd.t === 'journey') return journeyReply(repo, cfg, now, ctx.env);
   if (cmd.t === 'run') return ctx.startSearch ? ctx.startSearch() : 'Searching is not available here.';
@@ -240,6 +259,7 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
     if (lead.status === 'opted_out') return `🛑 ${who} asked not to be messaged. Do not send them anything.`;
     if (lead.status === 'no_whatsapp') return `📵 ${who} is marked as not on WhatsApp.`;
     await repo.ensureSent([lead.id], now.toISOString());          // an answer means the first message was sent, even if SENT BATCH was forgotten
+    await repo.setPain?.(lead.id, painsFor(cmd.key, lead), now.toISOString()).catch(() => undefined);   // what they picked, by meaning (PAINS)
     const text = replyFor(cfg, cmd.key, lead);
     const nudgeAt = cmd.key !== 'nudge' && NUDGE_AFTER.has(cmd.key) ? dueMorning(now, NUDGE_DAYS) : null;
     const note = cmd.key === 'no' ? (await repo.setStatus([lead.id], 'opted_out', { opt_out_reason: 'not interested' }), 'Marked as opted out: they will never be messaged again.')
