@@ -46,6 +46,7 @@ const schema = z.object({
   OUTREACH_OPERATOR_PHONE: z.string().optional(),
   OUTREACH_SENDER_NAME: z.string().optional(),
   OUTREACH_QUESTION_FROM: z.string().optional(),
+  OUTREACH_CLARITY_FROM: z.string().optional(),
   /** The Acenook campaign (Oyin Ado honey, EPO palm oil) on its OWN number, searches and spending limit. Off unless ACENOOK_OUTREACH_ENABLED=true. Read by src/outreach/config.ts. */
   ACENOOK_OUTREACH_ENABLED: z.string().optional(),
   ACENOOK_OPERATOR_PHONE: z.string().optional(),

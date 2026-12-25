@@ -57,3 +57,11 @@ describe('the family testimonial is disclosed as family', () => {
   });
 });
 
+describe('the headline leads with money clarity (approved), and keeps the old headline as the line under it', () => {
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  it('h1 is "Stop guessing where your money went." and the losses line follows it', () => {
+    expect(page).toMatch(/<h1[^>]*>Stop guessing where your money went\.<\/h1>\s*<p[^>]*>Stop losing sales, uncollected debts and repeat customers\.<\/p>/);
+    expect(page.match(/<h1/g)).toHaveLength(1);
+  });
+});
+

@@ -119,7 +119,7 @@ const BUTTON_CAPABILITY: Record<string, Capability> = {
   MSA: 'accept_margin_shield',
   BOOST1: 'view_subscription', BOOST2: 'view_subscription', PLANS: 'view_subscription', PAY: 'view_subscription', STOPREN: 'change_plan', TST: 'view_subscription',
   BUYV1: 'buy_credits', BUYV3: 'buy_credits', PAYOUT: 'view_wallet', WITHDRAW: 'view_wallet', SHARE: 'view_wallet',
-  BTN_CHASE_DEBT: 'chase_debtors', WINBACK: 'customer_outreach', BTN_EXPORT_PDF: 'view_statement', DASHLINK: 'open_dashboard',
+  BTN_CHASE_DEBT: 'chase_debtors', MYMONEY: 'view_profit', WINBACK: 'customer_outreach', BTN_EXPORT_PDF: 'view_statement', DASHLINK: 'open_dashboard',
 };
 export const buttonCapability = (id: string): Capability | 'unknown_button' => BUTTON_CAPABILITY[id.split(':')[0] ?? ''] ?? 'unknown_button';
 
