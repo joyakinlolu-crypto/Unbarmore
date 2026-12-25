@@ -624,3 +624,41 @@ describe('"1 and 2" for the question each shop was really sent', () => {
   });
 });
 
+
+describe('which pain each lead picked is saved (PAINS)', () => {
+  const LATER = new Date('2026-12-21T08:00:00Z');          // after the three-pains question began
+  const runAt = (t: string, at = LATER) => runOperatorCommand(cmd(t), repo, CFG(), at);
+
+  it('saved by meaning, not by number: a pharmacy answering "1" picked fake transfer alerts; "1 and 3" keeps both, in order', async () => {
+    await seed(2); await buildDrop(repo, CFG(), LATER); const [a, b] = leads() as (Lead & { pain_picked?: string; pain_at?: string })[];
+    await runAt('REPLY 1 1'); expect(a!.pain_picked).toBe('alert'); expect(a!.pain_at).toBe(LATER.toISOString());
+    await runAt('REPLY 2 1 and 3'); expect(b!.pain_picked).toBe('alert,debts');
+  });
+  it('order-based work: the same "1" means balances not paid', async () => {
+    await seed(1); await buildDrop(repo, CFG(), LATER); const a = leads()[0] as Lead & { pain_picked?: string }; a.category = 'Tailor'; a.search_query = 'fashion designers in Bodija Ibadan';
+    await runAt('REPLY 1 1'); expect(a.pain_picked).toBe('balance');
+  });
+  it('a reply that is not a pain (yes, how, price, no) saves nothing', async () => {
+    await seed(1); await buildDrop(repo, CFG(), LATER); const a = leads()[0] as Lead & { pain_picked?: string };
+    for (const k of ['yes', 'how', 'price']) { await runAt(`REPLY 1 ${k}`); expect(a.pain_picked, k).toBeUndefined(); }
+  });
+  it('PAINS counts them for shops and order-based work, with percentages and the top pain by kind of business', async () => {
+    const { painsText } = await import('../outreach/commands.js');
+    const t = painsText([
+      { pain_picked: 'alert', search_query: 'pharmacies in Ibadan', category: 'Pharmacy' }, { pain_picked: 'alert,debts', search_query: 'pharmacies in Ibadan', category: 'Pharmacy' },
+      { pain_picked: 'prices', search_query: 'provision stores in Ibadan', category: null }, { pain_picked: 'balance', search_query: 'fashion designers in Bodija Ibadan', category: 'Tailor' },
+    ]);
+    expect(t).toContain('🎯 *Which pain leads picked* (4 answered)');
+    expect(t).toContain('*Shops* (3 answered)'); expect(t).toContain('• Fake transfer alerts: 2 (67%)'); expect(t).toContain('• Customers who owe: 1 (33%)');
+    expect(t).toContain('*Order-based work* (1 answered)'); expect(t).toContain('• Balances not paid: 1 (100%)');
+    expect(t).toContain('• pharmacy and health: Fake transfer alerts (2 of 2)');
+    expect(painsText([])).toContain('none saved yet');
+  });
+  it('PAINS is a command from the prospecting line; replies still work when the saved answer can not be written', async () => {
+    expect(parseOperatorCommand('PAINS')).toEqual({ t: 'pains' }); expect(parseOperatorCommand('pain')).toEqual({ t: 'pains' });
+    await seed(1); await buildDrop(repo, CFG(), LATER);
+    const broken = { ...repo, setPain: async () => { throw new Error('column pain_picked does not exist'); } };
+    const out = await runOperatorCommand(cmd('REPLY 1 2'), broken, CFG(), LATER);
+    expect(out).toContain('Marked as replied'); expect(leads()[0]!.status).toBe('replied');
+  });
+});
