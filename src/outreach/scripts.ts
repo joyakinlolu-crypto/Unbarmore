@@ -1,4 +1,5 @@
 import { TRIAL_DAYS } from '../config/plans.js';
+import { questionVersion } from './questionVersion.js';
 import type { OutreachConfig } from './config.js';
 import { isOrderBased } from './segments.js';
 import type { Lead, Step } from './types.js';
@@ -47,6 +48,11 @@ const fill = (t: string, l: Lead) => t.replace(/\{business_name\}/g, displayName
 
 /** Shops that sell over the counter all day get the daily troubles; shops that work on orders and balances (tailors, cake makers, print shops) get theirs. */
 export const questionKind = (lead: Pick<Lead, 'search_query' | 'category'>): 'orders' | 'retail' => (isOrderBased(lead.search_query, lead.category) ? 'orders' : 'retail');
+/** From OUTREACH_CLARITY_FROM: lead with the money clarity our own customers describe, then one trouble, and debt last (approved wording). */
+export const CLARITY_OPTIONS = {
+  retail: ['You sell all day but cannot tell what you actually made', 'A customer shows a transfer alert that turns out to be fake', 'Customers who owe you and are slow to pay'],
+  orders: ['You are busy all day but cannot tell what you actually made', 'Customers who ask your price and never come back', 'Customers who take their work and do not pay the balance'],
+} as const;
 export const QUESTION_OPTIONS = {
   retail: ['A customer shows a transfer alert that turns out to be fake', 'Prices keep going up and you only notice after you sold at the old price', 'Customers who owe you and are slow to pay'],
   orders: ['Customers who take their work and do not pay the balance', 'Customers who ask your price and never come back', 'No proper receipt or invoice to give a customer'],
@@ -81,7 +87,7 @@ export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 
       `${hello} ${name}!`,
       `This is ${cfg.senderName || 'Joy'} from Unbarmore. I found your business on Google Maps${area ? ` in ${area}` : ''}. Quick question, from one business builder to another:`,
       'In this economy, what is the bigger headache right now?',
-      QUESTION_OPTIONS[questionKind(lead)].map((o, i) => `${i + 1}) ${o}`).join('\n'),
+      (questionVersion(lead) === 'clarity' ? CLARITY_OPTIONS : QUESTION_OPTIONS)[questionKind(lead)].map((o, i) => `${i + 1}) ${o}`).join('\n'),
       ask,
     );
   }

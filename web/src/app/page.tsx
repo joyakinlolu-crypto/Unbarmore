@@ -69,7 +69,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 lg:grid-cols-12">
           <div className="space-y-5 text-center lg:col-span-7 lg:text-left">
             <p className="inline-block rounded-full bg-blue-50 px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-royal">For Nigerian business owners tired of being busy with nothing to show</p>
-            <h1 className="text-3xl font-extrabold leading-tight sm:text-4xl lg:text-5xl">Stop losing sales, uncollected debts and repeat customers.</h1>
+            <h1 className="text-3xl font-extrabold leading-tight sm:text-4xl lg:text-5xl">Stop guessing where your money went.</h1>
+            <p className="text-lg font-bold text-ink sm:text-xl">Stop losing sales, uncollected debts and repeat customers.</p>
             <p className="mx-auto max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg lg:mx-0">Send a quick voice note in <b className="text-ink">English, Pidgin or Yoruba</b>. Unbarmore records every sale and counts the money in your hand, checks transfer screenshots for warning signs, writes a polite reminder for everyone who owes you (you review it and press send), shows who pays you most, and tells you when a regular customer stops buying.</p>
             <div className="flex flex-col items-center gap-2.5 pt-1 lg:items-start">
               <a href={go} className={cta}>💬 Start my {P.trialDays}-day free trial on WhatsApp →</a>

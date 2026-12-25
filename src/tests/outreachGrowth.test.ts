@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// These tests describe the three-troubles question; the clarity question (from OUTREACH_CLARITY_FROM) has its own tests below, with fixed dates.
+process.env.OUTREACH_CLARITY_FROM = '2099-01-01';
 
 vi.hoisted(() => { Object.assign(process.env, { SUPABASE_URL: 'http://x.co', SUPABASE_SERVICE_ROLE_KEY: 'x', WHATSAPP_ACCESS_TOKEN: 'x', WHATSAPP_PHONE_NUMBER_ID: 'x', WHATSAPP_DISPLAY_NUMBER: '2348000000000', WHATSAPP_APP_SECRET: 's', WHATSAPP_VERIFY_TOKEN: 'verify-token-123', GEMINI_API_KEY: 'x' }); });
 vi.mock('@supabase/supabase-js', async () => { const { mem } = await import('./helpers/memDbSingleton.js'); return { createClient: () => mem }; });
@@ -662,3 +664,49 @@ describe('which pain each lead picked is saved (PAINS)', () => {
     expect(out).toContain('Marked as replied'); expect(leads()[0]!.status).toBe('replied');
   });
 });
+
+describe('the clarity question (from 26 Dec 2026): money clarity first, debt last', () => {
+  beforeEach(() => { process.env.OUTREACH_CLARITY_FROM = '2026-12-26'; });
+  afterEach(() => { process.env.OUTREACH_CLARITY_FROM = '2099-01-01'; });
+  const AFTER = new Date('2026-12-27T08:00:00Z');
+  const shop = { code: 'k7m2p9xa', business_name: 'Ade Pharmacy', phone_e164: '2348031234567', city_area: 'Bodija', category: 'Pharmacy', search_query: 'pharmacies in Ibadan', sequence_step: 1, last_contacted_at: AFTER.toISOString() } as Lead;
+  const tailor = { ...shop, business_name: 'Woman Eleganté', category: 'Tailor', search_query: 'fashion designers in Bodija Ibadan' } as Lead;
+
+  it('the first message asks the approved options, for shops and for order-based work', async () => {
+    const { renderMessage } = await import('../outreach/scripts.js');
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(AFTER);
+    const fresh = { ...shop, sequence_step: 0, last_contacted_at: null } as Lead;
+    const s = renderMessage(fresh, 1, { verifiedWinClaim: '', batchDeadlineClaim: '' });
+    expect(s).toContain('1) You sell all day but cannot tell what you actually made\n2) A customer shows a transfer alert that turns out to be fake\n3) Customers who owe you and are slow to pay');
+    const o = renderMessage({ ...fresh, category: 'Tailor', search_query: 'fashion designers in Bodija Ibadan' } as Lead, 1, { verifiedWinClaim: '', batchDeadlineClaim: '' });
+    expect(o).toContain('1) You are busy all day but cannot tell what you actually made\n2) Customers who ask your price and never come back\n3) Customers who take their work and do not pay the balance');
+    vi.useRealTimers();
+  });
+  it('"1" is now money clarity (the "what you really made" answer and setup link); 2 and 3 follow the new order', async () => {
+    const { contentFor, replyText, setupLinkFor } = await import('../outreach/replies.js');
+    expect(contentFor('1', shop)).toBe('profit'); expect(contentFor('2', shop)).toBe('alert'); expect(contentFor('3', shop)).toBe('debts');
+    expect(contentFor('1', tailor)).toBe('profit'); expect(contentFor('2', tailor)).toBe('asked'); expect(contentFor('3', tailor)).toBe('balance');
+    expect(replyText('1', shop, '2348000000000')).toContain('money comes in and you cannot tell what is left');
+    expect(decodeURIComponent(setupLinkFor(shop, '2348000000000', '1')!)).toContain('Help me see what I really made');
+    expect(replyText('13', shop, null)).toMatch(/Start with this one: send Unbarmore one sale and one expense.*It also keeps the list of who owes you/);
+  });
+  it('a lead messaged BEFORE 26 Dec keeps the meaning of the question it was sent (1 = fake alerts)', async () => {
+    const { contentFor } = await import('../outreach/replies.js');
+    const before = { ...shop, last_contacted_at: '2026-12-20T09:00:00Z' } as Lead;
+    expect(contentFor('1', before)).toBe('alert'); expect(contentFor('2', before)).toBe('prices');
+  });
+  it('PAINS counts "1" from the new question as Not knowing the profit', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(AFTER);
+    await seed(1); await buildDrop(repo, CFG(), AFTER);
+    await runOperatorCommand(cmd('REPLY 1 1'), repo, CFG(), AFTER);
+    expect((leads()[0] as Lead & { pain_picked?: string }).pain_picked).toBe('profit');
+    vi.useRealTimers();
+  });
+  it('the date can be moved in Railway (OUTREACH_CLARITY_FROM), a bad value falls back to 26 Dec', async () => {
+    const { clarityFromIso } = await import('../outreach/replies.js');
+    expect(clarityFromIso({})).toBe(new Date('2026-12-26T00:00:00+01:00').toISOString());
+    expect(clarityFromIso({ OUTREACH_CLARITY_FROM: '2027-01-05' })).toBe(new Date('2027-01-05T00:00:00+01:00').toISOString());
+    expect(clarityFromIso({ OUTREACH_CLARITY_FROM: 'soon' })).toBe(new Date('2026-12-26T00:00:00+01:00').toISOString());
+  });
+});
+

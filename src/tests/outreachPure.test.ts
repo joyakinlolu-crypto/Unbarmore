@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+// These tests describe the three-troubles question; the clarity question (from OUTREACH_CLARITY_FROM) has its own tests below, with fixed dates.
+process.env.OUTREACH_CLARITY_FROM = '2099-01-01';
 import { firstNgMobile, normaliseNgMobile } from '../outreach/phone.js';
 import { linkBaseFrom, loadOutreachConfig } from '../outreach/config.js';
 import { cleanArea, displayName, OPT_OUT_LINE, renderMessage, stripUrls, TIPS, waMeUrl } from '../outreach/scripts.js';

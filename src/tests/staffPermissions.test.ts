@@ -1052,9 +1052,18 @@ describe('staff-accessible handlers: the menu and welcome do not offer owner thi
     const staff = as('staff');
     expect(await say(staff, 'MENU')).not.toMatch(/plan: /);
     const hello = await say(staff, 'hi');
-    expect(hello).not.toContain('BTN_CHASE_DEBT'); expect(hello).toContain('HELP:more');
+    expect(hello).not.toContain('BTN_CHASE_DEBT'); expect(hello).not.toContain('MYMONEY'); expect(hello).toContain('HELP:more');
     expect(await say(as('owner'), 'MENU')).toMatch(/plan: /);
-    expect(await say(as('owner'), 'hi')).toContain('BTN_CHASE_DEBT');
+    const ownerHi = await say(as('owner'), 'hi');
+    expect(ownerHi).toContain('"MYMONEY"'); expect(ownerHi).toContain('📊 My money today'); expect(ownerHi).not.toContain('BTN_CHASE_DEBT');
+    expect(ownerHi).toContain('Ask me: _how much did I make today?_ Or tap *My money today*');
+  });
+  it('"My money today" gives the owner today\'s money (the same answer as asking), and staff get nothing from it', async () => {
+    const mine = await press(as('owner'), 'MYMONEY');
+    expect(rpcCalled('ledger_summary')).toBe(true); expect(mine).toMatch(/987,654/);
+    h.state.log = [];
+    const staff = await press(as('staff'), 'MYMONEY');
+    expect(rpcCalled('ledger_summary')).toBe(false); expect(staff).not.toMatch(/987,654/);
   });
 });
 

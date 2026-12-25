@@ -1182,7 +1182,7 @@ function helpMenu(actor: Actor): Reply {
 /** The reply to "hi" and to "what can you do": short, the same for everyone, free to produce. */
 function welcomeReply(actor: Actor): Reply {
   const r = reply(actor.phone).text(...welcomeLines(actor.business.name)).button('LOGHOW', '📝 Log a sale');
-  if (can(actor, 'chase_debtors')) r.button('BTN_CHASE_DEBT', '💬 Ask for my money');       // staff are not offered a button they cannot use
+  if (can(actor, 'view_profit')) r.button('MYMONEY', '📊 My money today');       // staff are not offered a button they cannot use; ASK FOR MONEY stays in the menu
   return r.button('HELP:more', '🆘 Help');
 }
 
@@ -1402,6 +1402,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     }
     case 'PAIN_OWE': case 'PAIN_STOCK': case 'PAIN_FOLLOW': case 'PAIN_PROFIT': case 'PAIN_START': return painReply(actor, kind as PainKind);
     case 'BTN_CHASE_DEBT': return chaseDebtsReply(actor);
+    case 'MYMONEY': return reply(actor.phone).text(await answerQuery(actor, { kind: 'profit', period: 'today' }));   // the same answer as asking "how much did I make today?"
     case 'WINBACK': return customerMessagesReply(actor, 'winback');
     case 'DASHLINK': return dashboardReply(actor);
     case 'LOGHOW': return reply(actor.phone).text('📝 Send a voice note or type it, like: _sold 2 lace 50k cash_ or _paid rent 150k_. I\'ll show it back for you to confirm.');

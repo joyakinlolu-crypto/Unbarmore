@@ -12,20 +12,15 @@ export type Content = 'profit' | 'debts' | 'alert' | 'prices' | 'balance' | 'ask
 /** 'both' = they chose 1 and 2; '13', '23' and '123' = the other combinations. */
 export type ReplyKey = '1' | '2' | '3' | Content | 'both' | '13' | '23' | '123' | 'customers' | 'none' | 'fine' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge';
 
-/**
- * Which first question a lead was sent decides what "1", "2" and "3" mean. Leads messaged BEFORE the three-pains question (profit / customers who owe) keep their old
- * meaning; the date it began is OUTREACH_QUESTION_FROM (default 2026-12-16). From then on a shop is asked the daily troubles (transfer alert, prices rising, debts), or, for
- * shops that work on orders, balances, price questions and receipts.
- */
-export const questionFromIso = (e: Record<string, string | undefined> = process.env): string => {
-  const raw = (e.OUTREACH_QUESTION_FROM ?? '').trim();
-  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00+01:00` : '2026-12-16T00:00:00+01:00').toISOString();
-};
-export const questionVersion = (lead: Pick<Lead, 'sequence_step' | 'last_contacted_at'>, from: string = questionFromIso()): 'old' | 'three' => ((lead.sequence_step ?? 0) >= 1 && !!lead.last_contacted_at && lead.last_contacted_at < from ? 'old' : 'three');
+export { clarityFromIso, questionFromIso, questionVersion, type QuestionVersion } from './questionVersion.js';
+import { questionVersion } from './questionVersion.js';
+
 /** What the number they replied means for THIS lead. */
 export function contentFor(key: '1' | '2' | '3', lead: Pick<Lead, 'search_query' | 'category' | 'sequence_step' | 'last_contacted_at'>): Content {
   if (questionVersion(lead) === 'old') return key === '1' ? 'profit' : 'debts';
-  return (questionKind(lead) === 'orders' ? (['balance', 'asked', 'receipt'] as const) : (['alert', 'prices', 'debts'] as const))[Number(key) - 1]!;
+  const orders = questionKind(lead) === 'orders';
+  if (questionVersion(lead) === 'clarity') return (orders ? (['profit', 'asked', 'balance'] as const) : (['profit', 'alert', 'debts'] as const))[Number(key) - 1]!;
+  return (orders ? (['balance', 'asked', 'receipt'] as const) : (['alert', 'prices', 'debts'] as const))[Number(key) - 1]!;
 }
 
 const ALIASES: Record<string, ReplyKey> = {
