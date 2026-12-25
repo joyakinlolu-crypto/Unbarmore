@@ -2,6 +2,7 @@
 import { redirect } from 'next/navigation';
 import { audit, endAdminSession, endViewAs, requireAdmin, startViewAs } from '@/lib/admin';
 import { db } from '@/lib/supabase';
+import { callBot } from '@/lib/botApi';
 
 export async function endSessionAction() { await endAdminSession(); redirect('/admin/login'); }
 
@@ -21,4 +22,18 @@ export async function exitViewAs(id: string) {
   await requireAdmin();
   await endViewAs();
   redirect(/^[0-9a-f-]{36}$/.test(id) ? `/admin/shops/${id}` : '/admin/shops');
+}
+
+/** Send the (edited) check-in message to the PROSPECTING line, so the chat opens from that line. The bot picks the recipient from the shop's record. Logged. */
+export async function sendCheckIn(id: string, message: string): Promise<{ ok: true; to_tail: string } | { ok: false; reason: string }> {
+  await requireAdmin();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, reason: 'not_found' };
+  const text = String(message ?? '').trim();
+  if (text.length < 10 || text.length > 700) return { ok: false, reason: 'bad_request' };
+  const { data } = await db.from('businesses').select('id, name').eq('id', id).maybeSingle();
+  if (!data) return { ok: false, reason: 'not_found' };
+  const { status, json } = await callBot<{ ok: true; to_tail: string } | { ok: false; reason: string }>('/internal/handoff', { business_id: id, message: text });
+  const out = json && typeof json === 'object' && 'ok' in json ? json : { ok: false as const, reason: status >= 500 || status === 503 ? 'unavailable' : 'send_failed' };
+  await audit('check_in', data as { id: string; name: string }, { sent: out.ok, ...(out.ok ? {} : { reason: out.reason }) });
+  return out;
 }

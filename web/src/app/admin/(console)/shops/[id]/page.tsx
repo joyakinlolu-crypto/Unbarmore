@@ -3,10 +3,12 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { loadShopDetail } from '@/lib/adminData';
 import { STATUS_ICON, STATUS_LABEL } from '@/lib/adminMetrics';
-import { ngn, waLink, waNumber, watDate } from '@/lib/format';
+import { ngn, waNumber, watDate } from '@/lib/format';
 import { profitLabel, profitPhrase, type ProfitView } from '@/lib/profit';
 import { viewAsShop } from '../../actions';
 import ShopActions from './ShopActions';
+import CheckIn from '@/components/CheckIn';
+import { checkInMessage, checkInSender } from '@/lib/checkIn';
 
 export const metadata = { title: 'Shop' };
 const TIER: Record<string, string> = { trial: 'Free trial', free_limited: 'Free plan', lite: 'Lite', starter_5k: 'Starter', growth_15k: 'Growth' };
@@ -51,8 +53,11 @@ export default async function ShopPage({ params }: { params: Promise<{ id: strin
         </div>
         <div className="flex flex-wrap gap-2">
           <form action={viewAsShop.bind(null, id)}><button className="rounded-xl bg-royal px-4 py-2 text-sm font-semibold text-white">👁 View as owner</button></form>
-          {wa && <a href={waLink(wa, `Hi ${s.name}, it's Unbarmore. `)} target="_blank" rel="noopener" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold">💬 WhatsApp them</a>}
         </div>
+      </section>
+
+      <section className="rounded-2xl bg-white p-4 shadow-sm"><h2 className="mb-2 font-semibold">💬 Message them</h2>
+        <CheckIn id={id} phone={wa} initial={checkInMessage({ name: s.name, status: s.status, ageDays: s.ageDays }, checkInSender())} />
       </section>
 
       {d.gaps.length > 0 && (
