@@ -80,3 +80,22 @@ describe('the FIT command', () => {
     expect(await maybeOperatorCommand('2348090000001', 'FIT', ENV, async () => undefined)).toMatch(/no shops yet|could not read/);
   });
 });
+
+describe('electricians, plumbers and contractors are order-based (jobs, deposits, balances)', () => {
+  it('the people who do the job get the orders question; the shops that sell the materials keep the retail one', async () => {
+    const { isOrderBased } = await import('../outreach/segments.js');
+    const { questionKind } = await import('../outreach/scripts.js');
+    for (const q of ['electricians in Ibadan', 'plumbers in Ikeja', 'building contractors in Ibadan', 'carpenters in Lagos', 'welders in Ibadan', 'painters in Lekki', 'aluminium fabricators in Ibadan', 'interior designers in Lagos']) {
+      expect(fitGroup(null, q, null), q).toBe('artisans and contractors'); expect(isOrderBased(q), q).toBe(true); expect(questionKind({ search_query: q, category: null }), q).toBe('orders');
+    }
+    expect(fitGroup(null, 'Electrician', 'Electrician')).toBe('artisans and contractors');
+    for (const q of ['building materials shops in Ibadan', 'electrical stores in Ibadan', 'plumbing materials in Ibadan', 'cement dealers in Ibadan', 'paint shops in Ibadan']) {
+      expect(fitGroup(null, q, null), q).toBe('building and hardware'); expect(questionKind({ search_query: q, category: null }), q).toBe('retail');
+    }
+    // a trade word AND a shop word: it sells to the trade, so it is a shop (retail question), not an artisan
+    for (const q of ['builders market in Ibadan', 'electrician tools store in Ibadan', 'plumbing service and supplies in Ibadan']) {
+      expect(fitGroup(null, q, null), q).not.toBe('artisans and contractors'); expect(questionKind({ search_query: q, category: null }), q).toBe('retail');
+    }
+  });
+});
+
