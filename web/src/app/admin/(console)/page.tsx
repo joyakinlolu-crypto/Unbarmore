@@ -19,7 +19,7 @@ export default async function Overview() {
   const a = o.attention;
   const sender = checkInSender();
   const byId = new Map(o.shops.map((s) => [s.id, s]));
-  const withMessage = (s: { id: string; name: string; status: ShopStatus; ageDays: number; lastMessagedAt?: string | null; timesMessaged?: number }, note: string): Item => ({ id: s.id, name: s.name, note, message: checkInMessage(s, sender), phone: waNumber(byId.get(s.id)?.phone ?? null), lastMessagedAt: s.lastMessagedAt ?? null, timesMessaged: s.timesMessaged ?? 0 });
+  const withMessage = (s: { id: string; name: string; status: ShopStatus; ageDays: number; lastMessagedAt?: string | null; timesMessaged?: number; repliedAt?: string | null }, note: string): Item => ({ id: s.id, name: s.name, note, message: checkInMessage(s, sender), phone: waNumber(byId.get(s.id)?.phone ?? null), lastMessagedAt: s.lastMessagedAt ?? null, timesMessaged: s.timesMessaged ?? 0, repliedAt: s.repliedAt ?? null });
   const all = [...a.neverStarted, ...a.wentQuiet, ...a.trialsEnding, ...a.paidExpiring];
   const need = new Set(all.filter((s) => checkInState(s.lastMessagedAt ?? null) !== 'waiting').map((s) => s.id)).size;
   const waitingN = new Set(all.filter((s) => checkInState(s.lastMessagedAt ?? null) === 'waiting').map((s) => s.id)).size;

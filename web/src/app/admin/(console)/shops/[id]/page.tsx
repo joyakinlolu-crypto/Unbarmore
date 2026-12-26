@@ -8,6 +8,7 @@ import { profitLabel, profitPhrase, type ProfitView } from '@/lib/profit';
 import { viewAsShop } from '../../actions';
 import ShopActions from './ShopActions';
 import CheckIn from '@/components/CheckIn';
+import RepliedButton from '@/components/RepliedButton';
 import { checkInMessage, checkInSender } from '@/lib/checkIn';
 
 export const metadata = { title: 'Shop' };
@@ -57,7 +58,7 @@ export default async function ShopPage({ params }: { params: Promise<{ id: strin
       </section>
 
       <section className="rounded-2xl bg-white p-4 shadow-sm"><h2 className="font-semibold">💬 Message them</h2>
-        <p className={`mb-2 text-sm ${s.lastMessagedAt ? 'text-emerald-700' : 'text-slate-500'}`}>{s.lastMessagedAt ? `Last messaged ${daysAgo(s.lastMessagedAt)}${s.timesMessaged > 1 ? ` (${s.timesMessaged} times in 60 days)` : ''}.` : 'Not messaged from the admin yet.'}</p>
+        <p className={`mb-2 text-sm ${s.lastMessagedAt ? 'text-emerald-700' : 'text-slate-500'}`}>{s.lastMessagedAt ? `Last messaged ${daysAgo(s.lastMessagedAt)}${s.timesMessaged > 1 ? ` (${s.timesMessaged} times in 60 days)` : ''}.` : 'Not messaged from the admin yet.'}{s.repliedAt ? ` They replied ${daysAgo(s.repliedAt)}.` : ''} {s.lastMessagedAt && !s.repliedAt && <RepliedButton id={id} />}</p>
         <CheckIn id={id} phone={wa} initial={checkInMessage({ name: s.name, status: s.status, ageDays: s.ageDays }, checkInSender())} />
       </section>
 

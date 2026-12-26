@@ -40,7 +40,7 @@ export default async function Shops({ searchParams }: { searchParams: Promise<{ 
             <div className="flex items-start justify-between gap-3"><span className="font-semibold text-royal">{s.name}</span><span className="whitespace-nowrap text-xs">{STATUS_ICON[s.status]} {STATUS_LABEL[s.status]}</span></div>
             <div className="mt-1 text-xs text-slate-500">{TIER[s.tier] ?? s.tier} · {s.activeDays7}/7 active days · last seen {ago(s.lastSeen)}</div>
             <div className="mt-1 text-xs text-slate-500">Sales 30d {ngn(s.revenue30)}{s.owed ? ` · owed ${ngn(s.owed)}` : ''}</div>
-            <div className={`mt-1 text-xs ${s.lastMessagedAt ? 'text-emerald-700' : 'text-slate-400'}`}>{s.lastMessagedAt ? `💬 Messaged ${messaged(s.lastMessagedAt, s.timesMessaged)}` : 'Not messaged yet'}</div>
+            <div className={`mt-1 text-xs ${s.lastMessagedAt ? 'text-emerald-700' : 'text-slate-400'}`}>{s.lastMessagedAt ? `💬 Messaged ${messaged(s.lastMessagedAt, s.timesMessaged)}${s.repliedAt ? ' · replied' : ''}` : 'Not messaged yet'}</div>
           </Link></li>
         ))}
         {!shops.length && <li className="rounded-2xl bg-white p-6 text-center text-sm text-slate-400">No shops match.</li>}
@@ -59,7 +59,7 @@ export default async function Shops({ searchParams }: { searchParams: Promise<{ 
                 <td className="p-3 text-right">{ngn(s.revenue30)}</td>
                 <td className="p-3 text-right">{s.owed ? ngn(s.owed) : '—'}</td>
                 <td className="p-3 whitespace-nowrap text-slate-500">{ago(s.lastSeen)}</td>
-                <td className="p-3 whitespace-nowrap text-slate-500">{messaged(s.lastMessagedAt, s.timesMessaged)}</td>
+                <td className="p-3 whitespace-nowrap text-slate-500">{messaged(s.lastMessagedAt, s.timesMessaged)}{s.repliedAt ? ' · replied' : ''}</td>
               </tr>
             ))}
             {!shops.length && <tr><td colSpan={8} className="p-6 text-center text-slate-400">No shops match.</td></tr>}
