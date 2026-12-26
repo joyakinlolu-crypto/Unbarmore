@@ -504,3 +504,59 @@ describe('owner-sent follow-ups (V1): the tap link', () => {
     expect(await tapFollowUp('../etc', true)).toBeNull();
   });
 });
+
+describe('aftercare: thank them 3 days after they buy, then ask for a referral only after a happy reply', () => {
+  const NOW = Date.parse('2026-12-07T20:30:00Z'), at = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
+  beforeEach(() => { as('owner'); session('IDLE', {}, OWNER); });
+
+  it('the two messages are short and fixed (no AI), and change with the item', async () => {
+    const { aftercareText, referralText } = await import('../flows/followUps.js');
+    expect(aftercareText('Ada Bello', 'Ankara gown', 'Kemi Styles')).toBe("Hello Ada, it's Kemi Styles. Thank you for buying the Ankara gown from us. We hope you are enjoying it! Is there anything we can do better?");
+    expect(referralText('Ada Bello', 'Ankara gown', 'Kemi Styles')).toBe('So glad you love it, Ada! If a friend needs Ankara gown, please send them to Kemi Styles. Thank you!');
+    expect(referralText('Ada', null, 'Kemi Styles')).toContain('If a friend needs anything we sell');
+  });
+  it('who is due: named, with a number, owes nothing, bought 3 to 5 days ago, not thanked in 60 days; one per person (their latest purchase)', async () => {
+    const { aftercareDue } = await import('../flows/followUps.js');
+    const c = (name: string, phone: string | null, owes = 0) => ({ name, phone_number: phone, outstanding_debt_ngn: owes });
+    h.state.tables.transactions = [
+      { business_id: BID, status: 'confirmed', tx_type: 'sale', customer_id: 'a', description: '1 × Ankara gown', transaction_date: at(3), customers: c('Ada Bello', '2348031111111') },
+      { business_id: BID, status: 'confirmed', tx_type: 'sale', customer_id: 'a', description: '2 × Lace', transaction_date: at(4), customers: c('Ada Bello', '2348031111111') },
+      { business_id: BID, status: 'confirmed', tx_type: 'sale', customer_id: 'b', description: 'Wig', transaction_date: at(3), customers: c('Bisi', null) },
+      { business_id: BID, status: 'confirmed', tx_type: 'sale', customer_id: 'd', description: 'Shoes', transaction_date: at(3), customers: c('Dayo', '2348032222222', 5000) },
+      { business_id: BID, status: 'confirmed', tx_type: 'sale', customer_id: 'e', description: 'Bag', transaction_date: at(4), customers: c('Efe', '2348033333333') },
+    ];
+    const due = await aftercareDue(BID, new Set(['e']), NOW);
+    expect(due).toEqual([{ id: 'a', name: 'Ada Bello', phone: '2348031111111', item: 'Ankara gown', days: 3 }]);
+  });
+  it('in the morning note, with its own link and the reason to do it', async () => {
+    const { composeMorning } = await import('../flows/morning.js');
+    const m = composeMorning({ businessName: 'Kemi Styles', yesterday: null, isMonday: false, lowStock: [], debts: [], quiet: [],
+      aftercare: [{ name: 'Ada Bello', item: 'Ankara gown', days: 3, link: 'https://bot.example/f/abcdefghjk' }] });
+    const t = m.lines.join('\n');
+    expect(t).toContain('• Thank Ada Bello for the Ankara gown (bought 3 days ago) and check they are happy'); expect(t).toContain('   👉 Send: https://bot.example/f/abcdefghjk');
+    expect(t).toContain('Thank Ada Bello today.* A customer who feels cared for comes back, and tells a friend.');
+  });
+  it('a happy reply is not a complaint, a question or a payment message', async () => {
+    const { isHappyReply } = await import('../flows/followUps.js');
+    for (const s of ['I love it, thank you!', 'E sweet well done', 'It fits perfectly, God bless you', 'Very beautiful, my husband loved it']) expect(isHappyReply(s), s).toBe(true);
+    for (const s of ['I love it but it is too tight', 'Thank you, how much is the red one?', 'Thank you, I will pay Friday', 'It spoilt after one day', 'ok']) expect(isHappyReply(s), s).toBe(false);
+  });
+  it('a forwarded happy reply asks who it is from (people thanked lately first); the tap gives the referral message with its link', async () => {
+    h.state.tables.follow_ups = [{ business_id: BID, kind: 'aftercare', customer_id: 'a', tapped_at: at(1), customers: { name: 'Ada Bello' } }];
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    const r = await forward(OWNER, 'I love it, thank you!');
+    expect(r).toContain('A happy customer!'); expect(buttons(r)).toEqual(['HAP:a', 'HAP:other']);
+    h.state.tables.customers = [{ id: 'a', business_id: BID, name: 'Ada Bello', phone_number: '2348031111111' }];
+    h.state.tables.transactions = [{ business_id: BID, customer_id: 'a', status: 'confirmed', tx_type: 'sale', description: '1 × Ankara gown' }];
+    const p = await press(OWNER, 'HAP:a');
+    expect(p).toContain('Ask Ada for a referral.'); expect(p).toContain('So glad you love it, Ada! If a friend needs Ankara gown, please send them to');
+    expect(p).toMatch(/👉 Send: https:\/\/wa\.me\/2348031111111\?text=|👉 Send: https?:\/\/.+\/f\/[a-z2-9]{10}/);
+  });
+  it('nobody was thanked lately: a happy forward is not guessed at (the usual question); staff never get it', async () => {
+    h.state.tables.follow_ups = []; brain({ intent: 'UNCLEAR_FORWARD' });
+    expect(await forward(OWNER, 'I love it, thank you!')).toMatch(/Is this from a customer asking about something you sell/);
+    h.state.tables.follow_ups = [{ business_id: BID, kind: 'aftercare', customer_id: 'a', tapped_at: at(1), customers: { name: 'Ada Bello' } }];
+    as('staff'); session('IDLE', {}, STAFF); brain({ intent: 'UNCLEAR_FORWARD' });
+    expect(await forward(STAFF, 'I love it, thank you!')).not.toContain('A happy customer');
+  });
+});
