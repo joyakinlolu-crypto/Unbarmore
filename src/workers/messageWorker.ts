@@ -37,6 +37,7 @@ import { askedAbout } from '../lib/inquiry.js';
 import { askIsInquiry, contactCardReply, forwardButton, isForwarded } from '../flows/forwardInquiry.js';
 import { askFeedback, feedbackButton, saveFeedbackText } from '../flows/feedback.js';
 import { testimonialButton, testimonialWords } from '../flows/testimonial.js';
+import { askWhoPromised, isPaymentPromise, promiseFrom } from '../flows/followUps.js';
 import { answerStaffQuestion, staffInfoReply } from '../flows/staffQuestion.js';
 import { voiceCommand } from '../lib/voiceCommand.js';
 import { isPaidTier, planCard } from '../lib/planCard.js';
@@ -1297,6 +1298,7 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
       return reply(actor.phone).text('✏️ Send the correct version (text or voice note) and I\'ll replace it.');
     case 'TXP': return eachNotTotal(actor, a ?? '');
     case 'TXF': return pendingPaidInFull(actor, a ?? '');
+    case 'PRM': return promiseFrom(actor, a);
     case 'TXV': return customerPaidDelivery(actor, a ?? '');
     case 'TXD': return startChangeDate(actor, a ?? null);
     case 'TXB': return startAddBuyer(actor, a ?? null);
@@ -1481,6 +1483,8 @@ async function runBrain(
     const kind = input.audio ? 'voice' : input.image ? 'image' : 'text';
     if (brain.intent === 'RECORD_INQUIRY') return recordInquiry(actor, { ...(brain.inquiry ?? {}), customer_message: brain.inquiry?.customer_message ?? snippet }, input.audio ? 'voice' : 'text', { forwarded: true, snippet });
     const keepsNormal = ['VERIFY_BANK_ALERT', 'UNDO_LAST', 'CORRECT_LAST', 'QUERY_BUSINESS', 'CHASE_DEBTS', 'CREATE_QUOTE', 'CREATE_VIDEO_SCRIPT', 'SAVE_LOGO', 'CUSTOMER_OUTREACH', 'BUSINESS_ADVICE'];
+    // A customer's answer to a follow-up ("I'll pay Friday", "I'm travelling, I go send am next week"): keep the day with THEIR debt, not as a price inquiry.
+    if (!keepsNormal.includes(brain.intent) && kind !== 'image' && isPaymentPromise(snippet)) { const who = await askWhoPromised(actor, snippet); if (who) return who; }
     if (!keepsNormal.includes(brain.intent)) return askIsInquiry(actor, snippet, kind);
   }
 
