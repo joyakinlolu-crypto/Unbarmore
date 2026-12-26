@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({ admin: true, shop: { id: '11111111-1111-4111-8111-
 vi.mock('@/lib/admin', () => ({ requireAdmin: async () => { if (!h.admin) throw new Error('REDIRECT:/admin/login'); }, audit: async (...a: unknown[]) => { h.audits.push(a); }, endAdminSession: async () => undefined, endViewAs: async () => undefined, startViewAs: async () => undefined }));
 vi.mock('@/lib/supabase', () => ({ db: { from: () => { const q: any = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: h.shop, error: null }) }; return q; } } }));
 vi.mock('@/lib/botApi', () => ({ callBot: async (path: string, body: unknown) => { h.calls.push({ path, body }); return h.bot; } }));
+vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 vi.mock('next/navigation', () => ({ redirect: (to: string) => { throw new Error(`REDIRECT:${to}`); }, usePathname: () => h.path }));
 
 import { checkInMessage, handoffNote } from '@/lib/checkIn';

@@ -6,7 +6,7 @@ import { watDate } from './format';
 import { profitFromRow, type ProfitView } from './profit';
 import { liability, referredNotPaying, referrers, results, type LedgerRow, type RefShop } from './referralMetrics';
 import { abandoned, attemptStats, funnel, lapsedPlans, paymentReasons, planIncome, readyToPay, repeatGroups, type Attempt, type PlanPayment, type PromptHit, type RevShop } from './revenueMetrics';
-import { attention, mrrNgn, shopGaps, shopStatus, type Attention, type Gap, type ShopStatus } from './adminMetrics';
+import { attention, isCheckIn, mrrNgn, shopGaps, shopStatus, type Attention, type Gap, type ShopStatus } from './adminMetrics';
 
 const DAY = 86_400_000;
 const isTestPhone = (p: string) => /^2349000000\d{3}$/.test(p);   // the automated live test's accounts never count
@@ -16,6 +16,8 @@ export interface ShopRow {
   trialEndsAt: string; expiresAt: string; videoCredits: number;
   entries7: number; activeDays7: number; revenue30: number; owed: number; hasEntries: boolean; costPrices: boolean;
   lastSeen: string | null; aiCost7: number; status: ShopStatus;
+  /** The last check-in sent from the admin (prospecting line, this phone, or marked by hand), and how many in 60 days. */
+  lastMessagedAt: string | null; timesMessaged: number;
 }
 
 type B = { id: string; name: string; owner_phone: string; subscription_tier: string; billing_cycle: string; created_at: string; trial_ends_at: string; subscription_expires_at: string; video_credits?: number };
@@ -29,13 +31,14 @@ export async function loadShops(): Promise<ShopRow[]> {
   const shops = (bs.data as B[]).filter((b) => !isTestPhone(b.owner_phone));
   if (!shops.length) return [];
   const ids = shops.map((s) => s.id);
-  const [tx, debts, costed, sessions, usage, first] = await Promise.all([
+  const [tx, debts, costed, sessions, usage, first, checks] = await Promise.all([
     db.from('transactions').select('business_id, tx_type, transaction_date, total_amount_ngn').eq('status', 'confirmed').in('business_id', ids).gte('transaction_date', since30).limit(100000),
     db.from('customers').select('business_id, outstanding_debt_ngn').in('business_id', ids).gt('outstanding_debt_ngn', 0).limit(50000),
     db.from('products').select('business_id').in('business_id', ids).gt('cost_price_ngn', 0).limit(50000),
     db.from('whatsapp_sessions').select('business_id, last_inbound_at').in('business_id', ids).limit(10000),
     db.from('ai_usage').select('business_id, est_cost_ngn').in('business_id', ids).gte('day', since7.slice(0, 10)).limit(50000),
     db.from('transactions').select('business_id').eq('status', 'confirmed').in('business_id', ids).limit(100000),
+    db.from('admin_audit').select('business_id, at, action, detail').in('action', ['check_in', 'check_in_opened', 'check_in_marked']).gte('at', new Date(Date.now() - 60 * DAY).toISOString()).limit(5000),
   ]);
   const group = <T extends { business_id: string }>(rows: T[] | null) => { const m = new Map<string, T[]>(); for (const r of rows ?? []) { const a = m.get(r.business_id); if (a) a.push(r); else m.set(r.business_id, [r]); } return m; };
   const txBy = group(tx.data as { business_id: string; tx_type: string; transaction_date: string; total_amount_ngn: string }[]);
@@ -43,6 +46,11 @@ export async function loadShops(): Promise<ShopRow[]> {
   const aiBy = group(usage.data as { business_id: string; est_cost_ngn: string }[]);
   const costedSet = new Set((costed.data ?? []).map((r) => r.business_id as string));
   const everSet = new Set((first.data ?? []).map((r) => r.business_id as string));
+  const msgd = new Map<string, { last: string; n: number }>();
+  for (const r of ((checks.data ?? []) as { business_id: string | null; at: string; action: string; detail: Record<string, unknown> | null }[])) {
+    if (!r.business_id || !isCheckIn(r)) continue;
+    const m = msgd.get(r.business_id); if (!m) msgd.set(r.business_id, { last: r.at, n: 1 }); else { m.n += 1; if (r.at > m.last) m.last = r.at; }
+  }
   const seen = new Map<string, string>();
   for (const x of sessions.data ?? []) { const id = x.business_id as string, t = x.last_inbound_at as string | null; if (t && (!seen.get(id) || t > seen.get(id)!)) seen.set(id, t); }
 
@@ -59,6 +67,7 @@ export async function loadShops(): Promise<ShopRow[]> {
       owed: (owedBy.get(b.id) ?? []).reduce((a, r) => a + Number(r.outstanding_debt_ngn), 0), hasEntries, costPrices: costedSet.has(b.id),
       lastSeen: seen.get(b.id) ?? null, aiCost7: Math.round((aiBy.get(b.id) ?? []).reduce((a, r) => a + Number(r.est_cost_ngn), 0)),
       status: shopStatus({ ageDays, hasEntries, activeDays7 }),
+      lastMessagedAt: msgd.get(b.id)?.last ?? null, timesMessaged: msgd.get(b.id)?.n ?? 0,
     };
   });
 }
@@ -91,7 +100,7 @@ export async function loadOverview(): Promise<Overview> {
     failedVideos7: vids.count ?? 0,
     payoutsPending: { n: (pay.data ?? []).length, ngn: (pay.data ?? []).reduce((a, r) => a + Number(r.amount_ngn), 0) },
     walletsOwed: (wallets.data ?? []).reduce((a, r) => a + Number(r.referral_wallet_ngn), 0),
-    attention: attention(shops.map((s) => ({ id: s.id, name: s.name, tier: s.tier, status: s.status, ageDays: s.ageDays, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, activeDays7: s.activeDays7 }))),
+    attention: attention(shops.map((s) => ({ id: s.id, name: s.name, tier: s.tier, status: s.status, ageDays: s.ageDays, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, activeDays7: s.activeDays7, lastMessagedAt: s.lastMessagedAt, timesMessaged: s.timesMessaged }))),
   };
 }
 
