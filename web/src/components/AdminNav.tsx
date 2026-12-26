@@ -9,8 +9,8 @@ export function adminTab(path: string | null): 'today' | 'shops' | 'money' | 'mo
   const under = (x: string) => p === x || p.startsWith(`${x}/`);
   if (p === '/admin') return 'today';
   if (under('/admin/shops')) return 'shops';
-  if (under('/admin/revenue')) return 'money';
-  if (['/admin/more', '/admin/referrals', '/admin/payouts', '/admin/audit'].some(under)) return 'more';
+  if (under('/admin/revenue') || under('/admin/payouts')) return 'money';
+  if (['/admin/more', '/admin/referrals', '/admin/audit'].some(under)) return 'more';
   return null;
 }
 

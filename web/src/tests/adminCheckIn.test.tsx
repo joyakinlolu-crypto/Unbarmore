@@ -77,10 +77,10 @@ describe('the check-in box', () => {
 });
 
 describe('the new admin layout', () => {
-  it('four places: Today, Shops, Money, More; pages reached from More light up More', () => {
-    expect(adminTab('/admin')).toBe('today'); expect(adminTab('/admin/shops/abc')).toBe('shops'); expect(adminTab('/admin/revenue')).toBe('money');
-    for (const p of ['/admin/more', '/admin/payouts', '/admin/referrals', '/admin/audit']) expect(adminTab(p)).toBe('more');
-    h.path = '/admin/payouts'; const html = renderToStaticMarkup(<AdminNav />);
+  it('four places: Today, Shops, Money (revenue and payouts), More; pages reached from More light up More', () => {
+    expect(adminTab('/admin')).toBe('today'); expect(adminTab('/admin/shops/abc')).toBe('shops'); expect(adminTab('/admin/revenue')).toBe('money'); expect(adminTab('/admin/payouts')).toBe('money');
+    for (const p of ['/admin/more', '/admin/referrals', '/admin/audit']) expect(adminTab(p)).toBe('more');
+    h.path = '/admin/audit'; const html = renderToStaticMarkup(<AdminNav />);
     for (const l of ['Today', 'Shops', 'Money', 'More']) expect(html).toContain(`>${l}</a>`);
     expect(html.match(/aria-current="page"/g)).toHaveLength(2);           // the top tabs and the bottom bar, both on More
   });
