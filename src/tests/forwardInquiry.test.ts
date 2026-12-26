@@ -414,3 +414,93 @@ describe('"All saved": the one closing summary, and "anything else?"', () => {
   });
 });
 
+
+describe('owner-sent follow-ups (V1): a customer answers about paying', () => {
+  // Monday 7 Dec 2026, 21:30 in Lagos (the file's clock)
+  const DEBTORS = () => [
+    { id: 'c1', business_id: BID, name: 'Femi Ade', outstanding_debt_ngn: 14000, last_reminder_sent_at: '2026-12-07T08:00:00Z', debt_due_date: null },
+    { id: 'c2', business_id: BID, name: 'Kalu Obi', outstanding_debt_ngn: 28000, last_reminder_sent_at: null, debt_due_date: null },
+  ];
+  beforeEach(() => { as('owner'); session('IDLE', {}, OWNER); h.state.tables.customers = DEBTORS(); });
+
+  it('knows a promise to pay later from "I have sent it" and from a price question', async () => {
+    const { isPaymentPromise } = await import('../flows/followUps.js');
+    for (const t of ['I will pay on Friday', 'I go send am next week', "I'm travelling, I will transfer when I'm back", 'Sorry, I will settle the balance at month end', 'I will pay you on 15 December'])
+      expect(isPaymentPromise(t, '2026-12-07'), t).toBe(true);
+    for (const t of ['I have sent the 50k for the lace', 'I already sent the money, sorry for the delay', 'How much is the lace?', 'Thank you so much', 'pay']) expect(isPaymentPromise(t, '2026-12-07'), t).toBe(false);
+  });
+
+  it('a forwarded "I will pay on Friday" asks WHO it is from (the person reminded most recently first), not "is this a price question?"', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' });
+    const r = await forward(OWNER, 'I will pay on Friday');
+    expect(r).toContain('A customer\'s answer about paying.'); expect(r).toContain('They said *Friday 11 Dec*');
+    expect(buttons(r)).toEqual(['PRM:c1', 'PRM:c2', 'PRM:other']); expect(r).toContain('Femi ₦14,000');
+    expect(r).not.toMatch(/Is this from a customer asking about something you sell/); expect(insertArgs()).toBeUndefined();
+  });
+  it('tapping the name keeps Friday with THAT debt, and says the reminder comes that morning', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' }); await forward(OWNER, 'I will pay on Friday'); h.state.log = [];
+    const r = await press(OWNER, 'PRM:c1');
+    expect(writes('customers').find((w) => w.op === 'update')).toMatchObject({ args: { debt_due_date: '2026-12-11' }, eq: { id: 'c1', business_id: BID } });
+    expect(r).toContain('*Femi Ade* (₦14,000) will pay on *Friday 11 Dec*'); expect(r).toContain('7 AM');
+  });
+  it('no day in their message ("I am travelling"): reminded again in 3 days', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' }); await forward(OWNER, "Sorry I'm travelling, I will transfer when I'm back"); h.state.log = [];
+    const r = await press(OWNER, 'PRM:c2');
+    expect(writes('customers').find((w) => w.op === 'update')?.args).toEqual({ debt_due_date: '2026-12-10' }); expect(r).toContain('has no day, so I\'ll remind you again on *Thursday 10 Dec*');
+  });
+  it('"Someone else" asks for the name; nobody owes anything: the usual question; staff: never asked', async () => {
+    brain({ intent: 'UNCLEAR_FORWARD' }); await forward(OWNER, 'I will pay on Friday');
+    expect(await press(OWNER, 'PRM:other')).toContain('Femi will pay Friday');
+    h.state.tables.customers = []; brain({ intent: 'UNCLEAR_FORWARD' });
+    expect(await forward(OWNER, 'I will pay on Friday')).toMatch(/Is this from a customer asking about something you sell/);
+    h.state.tables.customers = DEBTORS(); as('staff'); session('IDLE', {}, STAFF); brain({ intent: 'UNCLEAR_FORWARD' });
+    expect(await forward(STAFF, 'I will pay on Friday')).not.toContain('answer about paying');
+  });
+});
+
+describe('owner-sent follow-ups (V1): the morning note', () => {
+  it('each person gets their own link; no number says so; one line explains, and the old single link is gone', async () => {
+    const { composeMorning } = await import('../flows/morning.js');
+    const m = composeMorning({ businessName: 'Ada Fabrics', yesterday: null, isMonday: false, lowStock: [],
+      debts: [{ id: 'c1', name: 'Femi Ade', amount: 14000, late: 2, age: 10, link: 'https://bot.example/f/abcdefghjk' }, { id: 'c2', name: 'Kalu Obi', amount: 28000, late: null, age: 20, link: null }],
+      quiet: [{ name: 'Mama Tunde', days: 41, spent: 90000, link: 'https://bot.example/f/mnpqrstuvw' }] });
+    const t = m.lines.join('\n');
+    expect(t).toContain('• Femi Ade owes you ₦14,000'); expect(t).toContain('   👉 Send: https://bot.example/f/abcdefghjk');
+    expect(t).toContain('   _(no number saved)_'); expect(t).toContain('   👉 Send: https://bot.example/f/mnpqrstuvw');
+    expect(t).toContain('Each link opens your WhatsApp with the message typed. Check it, then send. Someone answers? Forward me their reply.');
+    expect(t).not.toContain('Tap to send Femi');
+  });
+  it('the come-back message is short, warm and the owner\'s own', async () => {
+    const { winbackText } = await import('../flows/followUps.js');
+    expect(winbackText('Mama Tunde', 'Ada Fabrics')).toBe("Hello Mama, it's Ada Fabrics. We have not seen you in a while and we miss you. Is there anything you need this week? We would be happy to help.");
+  });
+  it('someone messaged from a link in the last 3 days is left out (unless due today); quiet means 30 to 60 days and not messaged in 14', async () => {
+    const { recentlyFollowed } = await import('../flows/followUps.js');
+    const now = Date.parse('2026-12-07T20:30:00Z'), at = (d: number) => new Date(now - d * 86_400_000).toISOString();
+    h.state.tables.follow_ups = [
+      { business_id: BID, customer_id: 'c1', kind: 'debt', tapped_at: at(1) }, { business_id: BID, customer_id: 'c2', kind: 'debt', tapped_at: at(5) },
+      { business_id: BID, customer_id: 'q1', kind: 'winback', tapped_at: at(10) }, { business_id: BID, customer_id: 'q2', kind: 'winback', tapped_at: at(20) },
+    ];
+    const r = await recentlyFollowed(BID, now);
+    expect([...r.debt]).toEqual(['c1']); expect([...r.winback]).toEqual(['q1']);
+  });
+});
+
+describe('owner-sent follow-ups (V1): the tap link', () => {
+  const ROW = (over: Record<string, unknown> = {}) => ({ id: 'f1', business_id: BID, customer_id: 'c1', kind: 'debt', token: 'abcdefghjk', phone: '2348031234567', message: 'Hello Femi, a gentle reminder', created_at: '2026-12-07T06:00:00Z', tapped_at: null, ...over });
+  it('a real tap is remembered (and the reminder date on the debt), then WhatsApp opens with the message', async () => {
+    const { tapFollowUp } = await import('../flows/followUps.js');
+    h.state.tables.follow_ups = [ROW()];
+    const to = await tapFollowUp('abcdefghjk', true, new Date('2026-12-07T09:00:00Z'));
+    expect(to).toBe(`https://wa.me/2348031234567?text=${encodeURIComponent('Hello Femi, a gentle reminder')}`);
+    expect(writes('follow_ups').find((w) => w.op === 'update')?.args).toEqual({ tapped_at: '2026-12-07T09:00:00.000Z' });
+    expect(writes('customers').find((w) => w.op === 'update')).toMatchObject({ args: { last_reminder_sent_at: '2026-12-07T09:00:00.000Z' }, eq: { id: 'c1', business_id: BID } });
+  });
+  it('a link preview opens nothing new: not remembered; a come-back link does not touch the debt; old or wrong links do nothing', async () => {
+    const { tapFollowUp } = await import('../flows/followUps.js');
+    h.state.tables.follow_ups = [ROW()]; await tapFollowUp('abcdefghjk', false, new Date('2026-12-07T09:00:00Z')); expect(writes('follow_ups')).toHaveLength(0);
+    h.state.tables.follow_ups = [ROW({ kind: 'winback' })]; h.state.log = []; await tapFollowUp('abcdefghjk', true, new Date('2026-12-07T09:00:00Z')); expect(writes('customers')).toHaveLength(0);
+    h.state.tables.follow_ups = [ROW()]; expect(await tapFollowUp('abcdefghjk', true, new Date('2026-12-20T09:00:00Z'))).toBeNull();
+    expect(await tapFollowUp('../etc', true)).toBeNull();
+  });
+});

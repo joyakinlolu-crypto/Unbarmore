@@ -4,6 +4,8 @@ import { internalImport } from './flows/appImport.js';
 import { internalTabs } from './flows/appTabs.js';
 import { internalInvoices } from './flows/appInvoices.js';
 import { internalHandoff } from './flows/appHandoff.js';
+import { tapFollowUp } from './flows/followUps.js';
+import { looksHuman } from './outreach/routes.js';
 import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { env } from './config/env.js';
@@ -48,7 +50,13 @@ await app.register(rateLimit, { global: false });
 // Liveness only (Railway restarts the container if this stops answering). Deliberately does NOT touch the database:
 // a database outage can't be fixed by restarting the bot, and restart loops would only make it worse.
 app.get('/healthz', async () => ({ ok: true }));
-registerOutreachRoutes(app);   // GET /o/:code, the short tap-to-send links of the internal outreach drop (404 unless OUTREACH_ENABLED=true)
+registerOutreachRoutes(app);
+// GET /f/<token>: a follow-up link from the morning note. Remembers that the OWNER sent it (a real tap, not a link preview), then opens their WhatsApp on that customer.
+app.get('/f/:token', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, res) => {
+  res.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow');
+  const to = await tapFollowUp(String((req.params as { token?: string }).token ?? ''), looksHuman(req.headers['user-agent'])).catch(() => null);
+  return to ? res.redirect(to, 302) : res.code(404).type('text/plain').send('This link has expired. Open your Unbarmore morning note for a fresh one.');
+});   // GET /o/:code, the short tap-to-send links of the internal outreach drop (404 unless OUTREACH_ENABLED=true)
 
 const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
