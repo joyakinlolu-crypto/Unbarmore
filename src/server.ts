@@ -4,6 +4,7 @@ import { internalImport } from './flows/appImport.js';
 import { internalTabs } from './flows/appTabs.js';
 import { internalInvoices } from './flows/appInvoices.js';
 import { internalHandoff } from './flows/appHandoff.js';
+import { internalReward } from './flows/appReward.js';
 import { tapFollowUp } from './flows/followUps.js';
 import { looksHuman } from './outreach/routes.js';
 import Fastify from 'fastify';
@@ -80,6 +81,12 @@ app.post('/internal/alert', { config: { rateLimit: { max: 30, timeWindow: '1 min
   if (/gemini|generativelanguage|prepayment|RESOURCE_EXHAUSTED|UNAVAILABLE|\b(401|402|403|429|500|503)\b/i.test(m)) await noteGeminiError(String(source).slice(0, 30), new Error(m));
   else await alertAdmin('system', `Website problem (${String(source).slice(0, 30)})`, m, { key: m.slice(0, 50), cooldownS: 900 });
   return res.code(200).send('ok');
+});
+
+// Admin console: give an approved milestone reward and thank the owner (src/flows/appReward.ts). Same shared key.
+app.post('/internal/reward', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, res) => {
+  const out = await internalReward(req.headers['x-internal-key'], env.INTERNAL_ALERT_KEY, req.body);
+  return res.code(out.status).send(out.body);
 });
 
 // Admin console: send a ready check-in message to the PROSPECTING line, so the chat opens from that line (src/flows/appHandoff.ts). Same shared key.
