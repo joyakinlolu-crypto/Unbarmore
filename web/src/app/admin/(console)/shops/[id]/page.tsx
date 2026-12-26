@@ -2,7 +2,7 @@ import { isPaidTier } from '@/lib/tiers';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { loadShopDetail } from '@/lib/adminData';
-import { STATUS_ICON, STATUS_LABEL } from '@/lib/adminMetrics';
+import { daysAgo, STATUS_ICON, STATUS_LABEL } from '@/lib/adminMetrics';
 import { ngn, waNumber, watDate } from '@/lib/format';
 import { profitLabel, profitPhrase, type ProfitView } from '@/lib/profit';
 import { viewAsShop } from '../../actions';
@@ -56,7 +56,8 @@ export default async function ShopPage({ params }: { params: Promise<{ id: strin
         </div>
       </section>
 
-      <section className="rounded-2xl bg-white p-4 shadow-sm"><h2 className="mb-2 font-semibold">💬 Message them</h2>
+      <section className="rounded-2xl bg-white p-4 shadow-sm"><h2 className="font-semibold">💬 Message them</h2>
+        <p className={`mb-2 text-sm ${s.lastMessagedAt ? 'text-emerald-700' : 'text-slate-500'}`}>{s.lastMessagedAt ? `Last messaged ${daysAgo(s.lastMessagedAt)}${s.timesMessaged > 1 ? ` (${s.timesMessaged} times in 60 days)` : ''}.` : 'Not messaged from the admin yet.'}</p>
         <CheckIn id={id} phone={wa} initial={checkInMessage({ name: s.name, status: s.status, ageDays: s.ageDays }, checkInSender())} />
       </section>
 

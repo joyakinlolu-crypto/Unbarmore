@@ -15,6 +15,14 @@ export function shopStatus(s: { ageDays: number; hasEntries: boolean; activeDays
 }
 export const STATUS_LABEL: Record<ShopStatus, string> = { habit: 'Habit', trying: 'Trying', stalled: 'Went quiet', never_started: 'Never started', new: 'New today' };
 export const STATUS_ICON: Record<ShopStatus, string> = { habit: '🟢', trying: '🟡', stalled: '🟠', never_started: '🔴', new: '⚪' };
+/** What each status means, in one line, so a number like "Trying: 3" can be read without guessing. */
+export const STATUS_MEANS: Record<ShopStatus, string> = {
+  habit: 'Recorded on 4 or more of the last 7 days',
+  trying: 'Recorded on 1 to 3 of the last 7 days',
+  stalled: 'Recorded before, but nothing in the last 7 days',
+  never_started: 'Signed up, never recorded anything',
+  new: 'Signed up today',
+};
 
 import { isPaidTier } from './tiers';
 /** Mirrors PRICES_NGN in the bot (src/config/plans.ts); a test in the bot's suite fails if these drift. Annual is spread over 12 months. */
@@ -57,6 +65,7 @@ export function shopGaps(g: GapInput): Gap[] {
 
 export interface AttentionInput {
   id: string; name: string; tier: string; status: ShopStatus; ageDays: number; trialEndsAt: string; expiresAt: string; activeDays7: number;
+  lastMessagedAt?: string | null; timesMessaged?: number;
 }
 export interface Attention { trialsEnding: AttentionInput[]; paidExpiring: AttentionInput[]; neverStarted: AttentionInput[]; wentQuiet: AttentionInput[] }
 
@@ -85,3 +94,22 @@ export const boundedInt = (v: unknown, min: number, max: number): number | null 
 
 /** New trial end: extends from whichever is later, now or the current end (so extending an expired trial never lands in the past). */
 export const extendedTrialEnd = (currentIso: string, days: number, now = Date.now()) => new Date(Math.max(now, new Date(currentIso).getTime()) + days * 86_400_000).toISOString();
+
+// ───────────── Check-ins: who was messaged, so nobody is messaged twice by mistake ─────────────
+/** A check-in counts when it went to the prospecting line, when "Open on this phone" was tapped, or when the admin marked it by hand. */
+export const CHECK_IN_ACTIONS = ['check_in', 'check_in_opened', 'check_in_marked'] as const;
+export const isCheckIn = (r: { action: string; detail?: Record<string, unknown> | null }) =>
+  (CHECK_IN_ACTIONS as readonly string[]).includes(r.action) && !(r.action === 'check_in' && r.detail?.sent === false);
+/** Messaged in the last 7 days: wait for them. After that, with no change, they come back to message again. */
+export const CHECK_IN_WAIT_DAYS = 7;
+export type CheckInState = 'none' | 'waiting' | 'again';
+export function checkInState(lastMessagedAt: string | null, now = Date.now()): CheckInState {
+  if (!lastMessagedAt) return 'none';
+  return now - new Date(lastMessagedAt).getTime() < CHECK_IN_WAIT_DAYS * 86_400_000 ? 'waiting' : 'again';
+}
+/** "today", "yesterday", "3 days ago". */
+export function daysAgo(iso: string, now = Date.now()): string {
+  const d = Math.floor((now - new Date(iso).getTime()) / 86_400_000);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+}
+
