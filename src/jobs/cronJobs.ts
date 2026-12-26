@@ -1,4 +1,5 @@
 import { tabsMorningLines } from '../flows/tabs.js';
+import { isFirstSundayOfMonth, topCustomersLastMonth, topCustomersLines } from '../flows/topCustomers.js';
 import { ASK_BUTTON as TESTIMONIAL_ASK_BUTTON, ASK_LINES as TESTIMONIAL_ASK_LINES, claimTestimonialAsk } from '../flows/testimonial.js';
 import { firstDaysLines } from '../lib/upgradeMoments.js';
 import { recordPrompt } from '../lib/limitHits.js';
@@ -274,6 +275,12 @@ async function sendCeoReport(biz: Business): Promise<void> {
     const wk = periodRange('this_week');
     const billsNote = await billsProfitNote(biz.id, wk.from, wk.to);                    // bills that fell due this week and are not recorded as paid
     if (billsNote.length) r.text('', ...billsNote);
+    // First Sunday of the month: last month's best customers, so the owner thanks them (THANK writes the messages). In this same message, never a separate one.
+    if (isFirstSundayOfMonth()) {
+      const best = await topCustomersLastMonth(biz.id).catch(() => null);
+      const lines = best ? topCustomersLines(best.label, best.top) : [];
+      if (lines.length) r.text('', ...lines);
+    }
     if (rep.debtors.length) r.button('BTN_CHASE_DEBT', '💬 Ask for my money');
     if (rep.deadStock.length) r.button('BTN_DEADSTOCK_PROMO', '🎬 Sell slow goods');
     // Free-window version carries a 1-tap login link to the full dashboard (templates can't carry a per-user token).
