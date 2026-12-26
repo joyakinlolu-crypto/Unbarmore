@@ -80,3 +80,16 @@ describe('what each status means is written down', () => {
     expect(Object.keys(STATUS_MEANS).sort()).toEqual(['habit', 'never_started', 'new', 'stalled', 'trying']);
   });
 });
+
+describe('"They replied"', () => {
+  it('is saved as a reply (not a new message), and the waiting list shows it instead of the button', async () => {
+    expect(await noteCheckIn(ID, 'replied')).toEqual({ ok: true }); expect(h.audits[0]?.[0]).toBe('check_in_replied');
+    expect(isCheckIn({ action: 'check_in_replied', detail: {} })).toBe(true);
+    const item = { id: 'b2', name: 'Bayo Phones', note: '2d old', message: 'Hi', phone: null, lastMessagedAt: ago(2), timesMessaged: 1 };
+    const before = renderToStaticMarkup(<AttentionList title="x" empty="none" items={[item]} />);
+    expect(before).toContain('They replied</button>');
+    const after = renderToStaticMarkup(<AttentionList title="x" empty="none" items={[{ ...item, repliedAt: ago(1) }]} />);
+    expect(after).toContain('💬 replied yesterday'); expect(after).not.toContain('They replied</button>');
+  });
+});
+

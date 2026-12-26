@@ -41,12 +41,12 @@ export async function sendCheckIn(id: string, message: string): Promise<{ ok: tr
 }
 
 /** The admin tapped "Open on this phone", or marked a shop as messaged by hand (sent from their own phone): remembered so nobody is messaged twice by mistake. */
-export async function noteCheckIn(id: string, how: 'opened' | 'marked'): Promise<{ ok: boolean }> {
+export async function noteCheckIn(id: string, how: 'opened' | 'marked' | 'replied'): Promise<{ ok: boolean }> {
   await requireAdmin();
-  if (!/^[0-9a-f-]{36}$/.test(id) || (how !== 'opened' && how !== 'marked')) return { ok: false };
+  if (!/^[0-9a-f-]{36}$/.test(id) || !['opened', 'marked', 'replied'].includes(how)) return { ok: false };
   const { data } = await db.from('businesses').select('id, name').eq('id', id).maybeSingle();
   if (!data) return { ok: false };
-  await audit(how === 'opened' ? 'check_in_opened' : 'check_in_marked', data as { id: string; name: string });
+  await audit(how === 'opened' ? 'check_in_opened' : how === 'replied' ? 'check_in_replied' : 'check_in_marked', data as { id: string; name: string });
   revalidatePath('/admin');
   return { ok: true };
 }

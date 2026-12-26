@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import CheckIn from '@/components/CheckIn';
+import RepliedButton from '@/components/RepliedButton';
 import { checkInState, daysAgo } from '@/lib/adminMetrics';
 
-export type Item = { id: string; name: string; note: string; message?: string; phone?: string | null; lastMessagedAt?: string | null; timesMessaged?: number };
+export type Item = { id: string; name: string; note: string; message?: string; phone?: string | null; lastMessagedAt?: string | null; timesMessaged?: number; repliedAt?: string | null };
 /**
  * One list of shops that need you. Shops messaged in the last 7 days move to "Messaged, waiting" (no Message button), so nobody is messaged twice by mistake.
  * After 7 days with no change they come back up, marked "messaged 9 days ago", with "Message again".
@@ -28,7 +29,7 @@ export default function AttentionList({ title, empty, items }: { title: string; 
           <summary className="cursor-pointer font-semibold text-slate-600">⏳ Messaged, waiting ({waiting.length})</summary>
           <ul className="mt-2 space-y-1.5">{waiting.map((s) => (
             <li key={s.id} className="flex justify-between gap-3"><Link href={`/admin/shops/${s.id}`} className="text-royal hover:underline">{s.name}</Link>
-              <span className="text-right text-xs text-slate-500">messaged {daysAgo(s.lastMessagedAt!)}{(s.timesMessaged ?? 0) > 1 ? ` · ${s.timesMessaged} times` : ''}</span></li>
+              <span className="flex items-center gap-2 text-right text-xs text-slate-500">{s.repliedAt ? <span className="font-semibold text-emerald-700">💬 replied {daysAgo(s.repliedAt)}</span> : <>messaged {daysAgo(s.lastMessagedAt!)}{(s.timesMessaged ?? 0) > 1 ? ` · ${s.timesMessaged} times` : ''} <RepliedButton id={s.id} /></>}</span></li>
           ))}</ul>
           <p className="mt-2 text-xs text-slate-400">They come back up after 7 days if nothing changes. If they start recording, they leave this list by themselves.</p>
         </details>

@@ -18,6 +18,8 @@ export interface ShopRow {
   lastSeen: string | null; aiCost7: number; status: ShopStatus;
   /** The last check-in sent from the admin (prospecting line, this phone, or marked by hand), and how many in 60 days. */
   lastMessagedAt: string | null; timesMessaged: number;
+  /** When the admin noted that they replied (after the last check-in it counts as the latest news). */
+  repliedAt: string | null;
 }
 
 type B = { id: string; name: string; owner_phone: string; subscription_tier: string; billing_cycle: string; created_at: string; trial_ends_at: string; subscription_expires_at: string; video_credits?: number };
@@ -38,7 +40,7 @@ export async function loadShops(): Promise<ShopRow[]> {
     db.from('whatsapp_sessions').select('business_id, last_inbound_at').in('business_id', ids).limit(10000),
     db.from('ai_usage').select('business_id, est_cost_ngn').in('business_id', ids).gte('day', since7.slice(0, 10)).limit(50000),
     db.from('transactions').select('business_id').eq('status', 'confirmed').in('business_id', ids).limit(100000),
-    db.from('admin_audit').select('business_id, at, action, detail').in('action', ['check_in', 'check_in_opened', 'check_in_marked']).gte('at', new Date(Date.now() - 60 * DAY).toISOString()).limit(5000),
+    db.from('admin_audit').select('business_id, at, action, detail').in('action', ['check_in', 'check_in_opened', 'check_in_marked', 'check_in_replied']).gte('at', new Date(Date.now() - 60 * DAY).toISOString()).limit(5000),
   ]);
   const group = <T extends { business_id: string }>(rows: T[] | null) => { const m = new Map<string, T[]>(); for (const r of rows ?? []) { const a = m.get(r.business_id); if (a) a.push(r); else m.set(r.business_id, [r]); } return m; };
   const txBy = group(tx.data as { business_id: string; tx_type: string; transaction_date: string; total_amount_ngn: string }[]);
@@ -47,8 +49,10 @@ export async function loadShops(): Promise<ShopRow[]> {
   const costedSet = new Set((costed.data ?? []).map((r) => r.business_id as string));
   const everSet = new Set((first.data ?? []).map((r) => r.business_id as string));
   const msgd = new Map<string, { last: string; n: number }>();
+  const replied = new Map<string, string>();
   for (const r of ((checks.data ?? []) as { business_id: string | null; at: string; action: string; detail: Record<string, unknown> | null }[])) {
     if (!r.business_id || !isCheckIn(r)) continue;
+    if (r.action === 'check_in_replied') { const prev = replied.get(r.business_id); if (!prev || r.at > prev) replied.set(r.business_id, r.at); continue; }
     const m = msgd.get(r.business_id); if (!m) msgd.set(r.business_id, { last: r.at, n: 1 }); else { m.n += 1; if (r.at > m.last) m.last = r.at; }
   }
   const seen = new Map<string, string>();
@@ -67,7 +71,8 @@ export async function loadShops(): Promise<ShopRow[]> {
       owed: (owedBy.get(b.id) ?? []).reduce((a, r) => a + Number(r.outstanding_debt_ngn), 0), hasEntries, costPrices: costedSet.has(b.id),
       lastSeen: seen.get(b.id) ?? null, aiCost7: Math.round((aiBy.get(b.id) ?? []).reduce((a, r) => a + Number(r.est_cost_ngn), 0)),
       status: shopStatus({ ageDays, hasEntries, activeDays7 }),
-      lastMessagedAt: msgd.get(b.id)?.last ?? null, timesMessaged: msgd.get(b.id)?.n ?? 0,
+      lastMessagedAt: msgd.get(b.id)?.last ?? replied.get(b.id) ?? null, timesMessaged: msgd.get(b.id)?.n ?? 0,
+      repliedAt: replied.get(b.id) && (!msgd.get(b.id) || replied.get(b.id)! >= msgd.get(b.id)!.last) ? replied.get(b.id)! : null,
     };
   });
 }
@@ -100,7 +105,7 @@ export async function loadOverview(): Promise<Overview> {
     failedVideos7: vids.count ?? 0,
     payoutsPending: { n: (pay.data ?? []).length, ngn: (pay.data ?? []).reduce((a, r) => a + Number(r.amount_ngn), 0) },
     walletsOwed: (wallets.data ?? []).reduce((a, r) => a + Number(r.referral_wallet_ngn), 0),
-    attention: attention(shops.map((s) => ({ id: s.id, name: s.name, tier: s.tier, status: s.status, ageDays: s.ageDays, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, activeDays7: s.activeDays7, lastMessagedAt: s.lastMessagedAt, timesMessaged: s.timesMessaged }))),
+    attention: attention(shops.map((s) => ({ id: s.id, name: s.name, tier: s.tier, status: s.status, ageDays: s.ageDays, trialEndsAt: s.trialEndsAt, expiresAt: s.expiresAt, activeDays7: s.activeDays7, lastMessagedAt: s.lastMessagedAt, timesMessaged: s.timesMessaged, repliedAt: s.repliedAt }))),
   };
 }
 

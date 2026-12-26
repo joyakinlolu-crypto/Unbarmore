@@ -65,7 +65,7 @@ export function shopGaps(g: GapInput): Gap[] {
 
 export interface AttentionInput {
   id: string; name: string; tier: string; status: ShopStatus; ageDays: number; trialEndsAt: string; expiresAt: string; activeDays7: number;
-  lastMessagedAt?: string | null; timesMessaged?: number;
+  lastMessagedAt?: string | null; timesMessaged?: number; repliedAt?: string | null;
 }
 export interface Attention { trialsEnding: AttentionInput[]; paidExpiring: AttentionInput[]; neverStarted: AttentionInput[]; wentQuiet: AttentionInput[] }
 
@@ -97,7 +97,7 @@ export const extendedTrialEnd = (currentIso: string, days: number, now = Date.no
 
 // ───────────── Check-ins: who was messaged, so nobody is messaged twice by mistake ─────────────
 /** A check-in counts when it went to the prospecting line, when "Open on this phone" was tapped, or when the admin marked it by hand. */
-export const CHECK_IN_ACTIONS = ['check_in', 'check_in_opened', 'check_in_marked'] as const;
+export const CHECK_IN_ACTIONS = ['check_in', 'check_in_opened', 'check_in_marked', 'check_in_replied'] as const;
 export const isCheckIn = (r: { action: string; detail?: Record<string, unknown> | null }) =>
   (CHECK_IN_ACTIONS as readonly string[]).includes(r.action) && !(r.action === 'check_in' && r.detail?.sent === false);
 /** Messaged in the last 7 days: wait for them. After that, with no change, they come back to message again. */
