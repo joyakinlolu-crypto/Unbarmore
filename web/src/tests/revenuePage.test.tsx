@@ -2,8 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
-const view = vi.hoisted(() => ({ current: null as unknown }));
-vi.mock('@/lib/adminData', () => ({ loadRevenue: async () => view.current }));
+const view = vi.hoisted(() => ({ current: null as unknown, checks: new Map<string, unknown>() }));
+vi.mock('@/lib/adminData', () => ({ loadRevenue: async () => view.current, loadCheckIns: async () => view.checks, loadPayouts: async () => [{ ref: 'WD-1', status: 'requested', amount_ngn: '2000' }] }));
+vi.mock('@/app/admin/(console)/actions', () => ({ sendCheckIn: async () => ({ ok: true, to_tail: '0000' }), noteCheckIn: async () => ({ ok: true }) }));
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 import Revenue from '@/app/admin/(console)/revenue/page';
@@ -24,12 +25,21 @@ describe('the admin Revenue page', () => {
     for (const w of ['₦45,000', '3 paying', 'Lite 1', '₦80,000', '4 payments from 3 shops', '₦10,000', '1 shop paid before and stopped', 'Signed up', '70% of signups', 'Opened a payment link', '🏦 Transfer / bank', '75% paid', 'not enough yet', 'Ada Fabrics', 'trial 2d left', '6/7 days', '₦640,000 sales', 'Kemi Stores', 'Growth monthly · ₦25,000 · card · from whatsapp · 1d ago', 'Bola Shop', 'Starter · ₦10,000/month · ended 12d ago · still active 3/7 days']) expect(h, w).toContain(w);
     expect(h).toContain('href="/admin/shops/s1"'); expect(h).not.toContain('migration 053');
   });
-  it('each shop that opened a link or lapsed has a Message button: WhatsApp opens to that shop with the right note already typed, and nothing is sent automatically', async () => {
+  it('a shop that opened a link gets a Message box with the right note (from the prospecting line, remembered); one messaged 2 days ago waits; nothing is sent automatically', async () => {
+    view.checks = new Map([['s3', { lastMessagedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), timesMessaged: 1, repliedAt: null }]]);
     view.current = { ...base, dropped: [...base.dropped], lapsed: { ...base.lapsed, rows: [{ ...base.lapsed.rows[0]!, endedAt: '2026-12-10T10:00:00Z' }] } }; const h = renderToStaticMarkup(await Revenue());
-    expect(h).toContain('href="https://wa.me/2348031112222?text='); expect(h).toContain('href="https://wa.me/2348033334444?text=');
-    expect(decodeURIComponent(h.match(/https:\/\/wa\.me\/2348031112222\?text=([^"]+)"/)![1]!.replace(/&amp;/g, '&'))).toContain('Hi Kemi Stores, this is Unbarmore. I saw you were about to subscribe to the Growth plan.');
-    expect(decodeURIComponent(h.match(/https:\/\/wa\.me\/2348033334444\?text=([^"]+)"/)![1]!.replace(/&amp;/g, '&'))).toContain('Hi Bola Shop, your Unbarmore Starter plan ended on 10 Dec.');
-    expect(h).toContain('a few at a time, not all at once');
+    view.checks = new Map();
+    expect(h).toContain('Who to talk to about paying'); expect(h).toContain('a few at a time, not all at once');
+    const dropped = h.slice(h.indexOf('Opened a payment link and did not pay'), h.indexOf('Paid before, not paying now'));
+    expect(dropped).toContain('Kemi Stores'); expect(dropped).toContain('💬 Message</button>');
+    const lapsed = h.slice(h.indexOf('Paid before, not paying now'), h.indexOf('Ready to pay (using it'));
+    expect(lapsed).toContain('⏳ Messaged, waiting'); expect(lapsed).toContain('messaged 2 days ago'); expect(lapsed).not.toContain('💬 Message</button>');
+    expect(h).toContain('Payouts · 1 waiting');
+    const CheckIn = (await import('@/components/CheckIn')).default;
+    const { unpaidLinkMessage, lapsedMessage } = await import('@/lib/followUp');
+    const box = renderToStaticMarkup(<CheckIn id="s2" phone="2348031112222" initial={unpaidLinkMessage({ shop: 'Kemi Stores', tier: 'growth_15k' })} />);
+    expect(box).toContain('Hi Kemi Stores, this is Unbarmore. I saw you were about to subscribe to the Growth plan.'); expect(box).toContain('Send to my prospecting line');
+    expect(lapsedMessage({ shop: 'Bola Shop', tier: 'starter_5k', endedAt: '2026-12-10T10:00:00Z' })).toContain('Hi Bola Shop, your Unbarmore Starter plan ended on 10 Dec.');
   });
   it('lists shops with the same name on different numbers, with the last 4 digits, plan and join date, and says it is only a hint', async () => {
     view.current = base; const h = renderToStaticMarkup(await Revenue());

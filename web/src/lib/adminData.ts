@@ -48,13 +48,7 @@ export async function loadShops(): Promise<ShopRow[]> {
   const aiBy = group(usage.data as { business_id: string; est_cost_ngn: string }[]);
   const costedSet = new Set((costed.data ?? []).map((r) => r.business_id as string));
   const everSet = new Set((first.data ?? []).map((r) => r.business_id as string));
-  const msgd = new Map<string, { last: string; n: number }>();
-  const replied = new Map<string, string>();
-  for (const r of ((checks.data ?? []) as { business_id: string | null; at: string; action: string; detail: Record<string, unknown> | null }[])) {
-    if (!r.business_id || !isCheckIn(r)) continue;
-    if (r.action === 'check_in_replied') { const prev = replied.get(r.business_id); if (!prev || r.at > prev) replied.set(r.business_id, r.at); continue; }
-    const m = msgd.get(r.business_id); if (!m) msgd.set(r.business_id, { last: r.at, n: 1 }); else { m.n += 1; if (r.at > m.last) m.last = r.at; }
-  }
+  const { msgd, replied } = checkInsFrom((checks.data ?? []) as CheckInRow[]);
   const seen = new Map<string, string>();
   for (const x of sessions.data ?? []) { const id = x.business_id as string, t = x.last_inbound_at as string | null; if (t && (!seen.get(id) || t > seen.get(id)!)) seen.set(id, t); }
 
@@ -75,6 +69,31 @@ export async function loadShops(): Promise<ShopRow[]> {
       repliedAt: replied.get(b.id) && (!msgd.get(b.id) || replied.get(b.id)! >= msgd.get(b.id)!.last) ? replied.get(b.id)! : null,
     };
   });
+}
+
+type CheckInRow = { business_id: string | null; at: string; action: string; detail: Record<string, unknown> | null };
+/** Who was messaged from the admin (any way), how often, and when they replied. Shared by the shops list and the Money page. */
+function checkInsFrom(rows: CheckInRow[]): { msgd: Map<string, { last: string; n: number }>; replied: Map<string, string> } {
+  const msgd = new Map<string, { last: string; n: number }>();
+  const replied = new Map<string, string>();
+  for (const r of rows) {
+    if (!r.business_id || !isCheckIn(r)) continue;
+    if (r.action === 'check_in_replied') { const prev = replied.get(r.business_id); if (!prev || r.at > prev) replied.set(r.business_id, r.at); continue; }
+    const m = msgd.get(r.business_id); if (!m) msgd.set(r.business_id, { last: r.at, n: 1 }); else { m.n += 1; if (r.at > m.last) m.last = r.at; }
+  }
+  return { msgd, replied };
+}
+/** Last check-in per shop, for pages that do not load the full shops list. */
+export async function loadCheckIns(): Promise<Map<string, { lastMessagedAt: string | null; timesMessaged: number; repliedAt: string | null }>> {
+  await requireAdmin();
+  const { data } = await db.from('admin_audit').select('business_id, at, action, detail').in('action', ['check_in', 'check_in_opened', 'check_in_marked', 'check_in_replied']).gte('at', new Date(Date.now() - 60 * DAY).toISOString()).limit(5000);
+  const { msgd, replied } = checkInsFrom((data ?? []) as CheckInRow[]);
+  const out = new Map<string, { lastMessagedAt: string | null; timesMessaged: number; repliedAt: string | null }>();
+  for (const id of new Set([...msgd.keys(), ...replied.keys()])) {
+    const m = msgd.get(id), r = replied.get(id) ?? null;
+    out.set(id, { lastMessagedAt: m?.last ?? r, timesMessaged: m?.n ?? 0, repliedAt: r && (!m || r >= m.last) ? r : null });
+  }
+  return out;
 }
 
 export interface Overview {

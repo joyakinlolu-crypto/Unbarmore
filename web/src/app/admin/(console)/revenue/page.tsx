@@ -1,9 +1,12 @@
 import Link from 'next/link';
-import { loadRevenue } from '@/lib/adminData';
+import { loadCheckIns, loadPayouts, loadRevenue } from '@/lib/adminData';
+import AttentionList, { type Item } from '@/components/AttentionList';
+import MoneyTabs from '@/components/MoneyTabs';
 import { ngn } from '@/lib/format';
-import { followUpLink, lapsedMessage, unpaidLinkMessage } from '@/lib/followUp';
+import { lapsedMessage, unpaidLinkMessage } from '@/lib/followUp';
+import { waNumber } from '@/lib/format';
 
-export const metadata = { title: 'Revenue' };
+export const metadata = { title: 'Money' };
 
 const PLAN: Record<string, string> = { lite: 'Lite', starter_5k: 'Starter', growth_15k: 'Growth', trial: 'Trial', free_limited: 'Free', boost: 'Boost' };
 const plan = (t: string | null) => (t ? PLAN[t] ?? t : 'a plan');
@@ -14,23 +17,16 @@ const rate = (r: number | null) => (r === null ? 'not enough yet' : `${r}% paid`
 const Card = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
   <div className="rounded-2xl bg-white p-4 shadow-sm"><p className="text-xs uppercase tracking-wide text-slate-400">{label}</p><p className="mt-1 text-2xl font-bold">{value}</p>{sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}</div>
 );
-function Box({ title, note, empty, rows }: { title: string; note?: string; empty: string; rows: { id: string; name: string; note: string; message?: string }[] }) {
-  return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm">
-      <h3 className="font-semibold">{title}</h3>
-      {note && <p className="mt-1 text-xs text-slate-500">{note}</p>}
-      {rows.length === 0 ? <p className="mt-2 text-sm text-slate-400">{empty}</p> : (
-        <ul className="mt-2 divide-y divide-slate-100 text-sm">{rows.map((r) => <li key={r.id} className="flex justify-between gap-3 py-2"><Link href={`/admin/shops/${r.id}`} className="font-medium text-royal">{r.name}</Link><span className="text-right text-slate-500">{r.note}{r.message && <> <a href={r.message} target="_blank" rel="noopener" className="ml-1 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">💬 Message</a></>}</span></li>)}</ul>
-      )}
-    </section>
-  );
-}
-
 export default async function Revenue() {
-  const r = await loadRevenue();
+  const [r, checks, payouts] = await Promise.all([loadRevenue(), loadCheckIns(), loadPayouts()]);
   const w = r.ways;
+  const waiting = payouts.filter((p) => p.status === 'requested');
+  const ci = (id: string) => checks.get(id) ?? { lastMessagedAt: null, timesMessaged: 0, repliedAt: null };
+  const item = (id: string, name: string, note: string, phone: string | null, message?: string): Item => ({ id, name, note, phone: waNumber(phone), ...(message ? { message } : {}), ...ci(id) });
   return (
     <div className="space-y-5">
+      <h1 className="text-xl font-extrabold">Money</h1>
+      <MoneyTabs on="revenue" waiting={waiting.length} />
       {!r.trackingOn && (
         <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900" role="note">Payment links are not being recorded yet, so the sections about who opened a link and who paid it stay empty. Run migration 053 in Supabase to switch this on.</p>
       )}
@@ -41,6 +37,19 @@ export default async function Revenue() {
         <Card label="Ready to pay" value={String(r.ready.length)} sub="in the daily habit, not paying" />
       </div>
 
+
+      <h2 className="pt-1 text-lg font-extrabold">Who to talk to about paying</h2>
+      <p className="-mt-3 text-sm text-slate-500">Tap Message to send a ready note from your prospecting line. Send a few at a time, not all at once: WhatsApp restricts accounts that send many of the same message.</p>
+      <div className="grid gap-4 md:grid-cols-2">
+        <AttentionList title="🟠 Opened a payment link and did not pay" empty={r.trackingOn ? 'None. Everyone who opened a link paid, or it is too soon to tell.' : 'Switches on once migration 053 is run.'}
+          items={r.dropped.map((d) => item(d.id, d.name, `${plan(d.tier)} ${d.cycle} · ${ngn(d.amount)} · ${d.method === 'card' ? 'card' : 'transfer'} · from ${d.source} · ${ago(d.hoursAgo)}`, d.phone, unpaidLinkMessage({ shop: d.name, tier: d.tier })))} />
+        <AttentionList title="🔴 Paid before, not paying now" empty="Nobody has lapsed."
+          items={r.lapsed.rows.map((l) => item(l.id, l.name, `${plan(l.lastTier)} · ${ngn(l.monthly)}/month · ended ${l.daysAgo}d ago${l.activeDays7 > 0 ? ` · still active ${l.activeDays7}/7 days` : ''}`, l.phone, lapsedMessage({ shop: l.name, tier: l.lastTier, endedAt: l.endedAt })))} />
+        <AttentionList title="🟢 Ready to pay (using it most days, not paying)" empty="Nobody yet. They appear when a shop on the free plan or the trial is in the daily habit."
+          items={r.ready.map((s) => item(s.id, s.name, `${PLAN[s.tier] ?? s.tier}${s.trialDaysLeft !== null ? ` · trial ${s.trialDaysLeft}d left` : ''} · ${s.activeDays7}/7 days · ${ngn(s.revenue30)} sales${s.lastLinkHoursAgo !== null ? ` · link ${ago(s.lastLinkHoursAgo)}` : ''}`, null))} />
+      </div>
+
+      <h2 className="pt-1 text-lg font-extrabold">How payments are going</h2>
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h3 className="font-semibold">Where new shops get to <span className="text-sm font-normal text-slate-400">(signed up in the last 30 days)</span></h3>
         <ul className="mt-3 space-y-2 text-sm">
@@ -90,18 +99,6 @@ export default async function Revenue() {
         </div>
         <p className="mt-2 text-xs text-slate-500">Links opened in the last hour are not counted against the rate yet.</p>
       </section>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Box title="🟢 Ready to pay" note="Using it most days and not paying. Message them yourself or wait for the invitation."
-          empty="Nobody yet. They appear when a shop on the free plan or the trial is in the daily habit."
-          rows={r.ready.map((s) => ({ id: s.id, name: s.name, note: `${PLAN[s.tier] ?? s.tier}${s.trialDaysLeft !== null ? ` · trial ${s.trialDaysLeft}d left` : ''} · ${s.activeDays7}/7 days · ${ngn(s.revenue30)} sales${s.lastLinkHoursAgo !== null ? ` · link ${ago(s.lastLinkHoursAgo)}` : ''}` }))} />
-        <Box title="🟠 Opened a payment link and did not pay" note="Last 14 days. Tap Message to open WhatsApp with a short note ready to send. Send a few at a time, not all at once: WhatsApp restricts accounts that message many people quickly."
-          empty={r.trackingOn ? 'None. Everyone who opened a link paid, or it is too soon to tell.' : 'Switches on once migration 053 is run.'}
-          rows={r.dropped.map((d) => ({ id: d.id, name: d.name, message: followUpLink(d.phone, unpaidLinkMessage({ shop: d.name, tier: d.tier })), note: `${plan(d.tier)} ${d.cycle} · ${ngn(d.amount)} · ${d.method === 'card' ? 'card' : 'transfer'} · from ${d.source} · ${ago(d.hoursAgo)}` }))} />
-        <Box title="🔴 Paid before, not paying now" note="What we lost. The amount is what each was worth a month. Tap Message to open WhatsApp with a short note ready to send, a few at a time."
-          empty="Nobody has lapsed."
-          rows={r.lapsed.rows.map((l) => ({ id: l.id, name: l.name, message: followUpLink(l.phone, lapsedMessage({ shop: l.name, tier: l.lastTier, endedAt: l.endedAt })), note: `${plan(l.lastTier)} · ${ngn(l.monthly)}/month · ended ${l.daysAgo}d ago${l.activeDays7 > 0 ? ` · still active ${l.activeDays7}/7 days` : ''}` }))} />
-      </div>
 
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h3 className="font-semibold">👯 Same business name on different numbers</h3>
