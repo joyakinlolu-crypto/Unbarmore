@@ -15,7 +15,7 @@ import { dueInquiries, inquiryWeek, type InquiryDue, type InquiryWeek } from './
 import { addDaysYmd, agoText, describeInquiry, labelOf } from '../lib/inquiry.js';
 import type { InstalmentDue } from '../lib/quote.js';
 import { runOutFocus, runOutLine, runOutRisk, WINDOW_DAYS, type RunOut } from '../lib/runOut.js';
-import { followUpLink, QUIET_FROM_DAYS, QUIET_TO_DAYS, recentlyFollowed, winbackText } from './followUps.js';
+import { aftercareDue, aftercareText, followUpLink, QUIET_FROM_DAYS, QUIET_TO_DAYS, recentlyFollowed, winbackText } from './followUps.js';
 
 /**
  * The 7 AM note: who to follow up with TODAY. Built from the owner's own records, so it works for a shop (stock, customers who
@@ -27,6 +27,8 @@ export interface MorningFacts {
   yesterday: { count: number; line: string } | null;
   debts: DueDebt[];
   quiet: { name: string; days: number; spent: number; link?: string | null }[];
+  /** Bought 3 to 5 days ago: thank them and check they are happy (owner-sent, at most 2 a morning). */
+  aftercare?: { name: string; item: string; days: number; link: string | null }[];
   lowStock: { name: string; left: number }[];
   /** Open invoices that expire tomorrow/today or expired yesterday (Starter+ only: free invoices have no expiry). */
   quotes?: QuoteDue[];
@@ -132,7 +134,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
 
   if (f.firstDays) { const fd = firstDaysLines(f.firstDays); if (fd.length) y.push('', ...fd); }
 
-  const perPerson = debts.some((d) => d.link !== undefined) || quiet.some((c) => c.link !== undefined);
+  const perPerson = debts.some((d) => d.link !== undefined) || quiet.some((c) => c.link !== undefined) || (f.aftercare ?? []).length > 0;
   const sendLine = (link: string | null | undefined) => (link ? [`   👉 Send: ${link}`] : link === null ? ['   _(no number saved)_'] : []);
   const items = [
     ...debts.flatMap((d) => [debtLine(d), ...sendLine(d.link)]),
@@ -140,6 +142,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
     ...inst.map(instalmentLine),
     ...quotes.map(quoteLine),
     ...quiet.flatMap((c) => [`• ${c.name} hasn't bought in ${plural(c.days, 'day')} (spent ${ngn(c.spent)})`, ...sendLine(c.link)]),
+    ...(f.aftercare ?? []).slice(0, 2).flatMap((a) => [`• Thank ${a.name} for the ${a.item} (bought ${plural(a.days, 'day')} ago) and check they are happy`, ...sendLine(a.link)]),
     ...(ro ? [`• ${runOutLine(ro)}`] : []),
     ...low.map((p) => `• ${p.name}: only ${p.left} left`),
   ];
@@ -154,6 +157,7 @@ export function composeMorning(f: MorningFacts): MorningMessage {
   else if (inst[0]) focus = instalmentFocus(inst[0]);
   else if (quotes[0]) focus = quoteFocus(quotes[0]);
   else if (quiet[0]) focus = `👉 *Message ${quiet[0].name} today.* A past customer is the cheapest sale you can make.`;
+  else if (f.aftercare?.[0]) focus = `👉 *Thank ${f.aftercare[0].name} today.* A customer who feels cared for comes back, and tells a friend.`;
   else if (ro) focus = runOutFocus(ro);
   else if (low[0]) focus = `👉 Restock *${low[0].name}* before you miss a sale.`;
   else if (unconfirmed > 0) focus = '👉 First, tap ✅ *Confirm* on the entries waiting above, so your numbers are right.';
@@ -276,16 +280,19 @@ export async function gatherMorning(biz: Business): Promise<MorningFacts> {
   ]);
   const v = profitView(s);
   // Owner-sent follow-ups: anyone the owner messaged from a link recently is left out for a few days (a debt due TODAY still shows), quiet = 30 to 60 days.
-  const done = await recentlyFollowed(biz.id).catch(() => ({ debt: new Set<string>(), winback: new Set<string>() }));
+  const done = await recentlyFollowed(biz.id).catch(() => ({ debt: new Set<string>(), winback: new Set<string>(), aftercare: new Set<string>(), referral: new Set<string>() }));
   const showDebts = debts.filter((d) => !d.id || !done.debt.has(d.id) || d.late === 0).slice(0, 3);
   const quietPick = lapsed(clients).filter((c) => { const d = Math.floor((Date.now() - new Date(c.lastBuy!).getTime()) / DAY); return d >= QUIET_FROM_DAYS && d <= QUIET_TO_DAYS && !done.winback.has(c.id); }).slice(0, 2);
   const debtsWithLinks = await Promise.all(showDebts.map(async (d) => ({ ...d, link: await followUpLink(biz.id, d.id ?? null, 'debt', d.phone ?? null, reminderText({ customer: d.name, amountNgn: d.amount, business: biz.name, days: d.age })).catch(() => null) })));
+  const careDue = (await aftercareDue(biz.id, new Set([...done.aftercare, ...debts.map((d) => d.id ?? '')])).catch(() => [])).slice(0, 2);
+  const aftercare = await Promise.all(careDue.map(async (a) => ({ name: a.name, item: a.item, days: a.days, link: await followUpLink(biz.id, a.id, 'aftercare', a.phone, aftercareText(a.name, a.item, biz.name)).catch(() => null) })));
   const quietWithLinks = await Promise.all(quietPick.map(async (c) => ({ name: c.name, days: Math.floor((Date.now() - new Date(c.lastBuy!).getTime()) / DAY), spent: c.spent, link: await followUpLink(biz.id, c.id, 'winback', c.phone, winbackText(c.name, biz.name)).catch(() => null) })));
   return {
     businessName: biz.name,
     yesterday: { count: s.tx_count, line: yesterdayLine(s) },
     debts: debtsWithLinks,
     quiet: quietWithLinks,
+    aftercare,
     lowStock: (prods.data ?? []).map((p) => ({ name: p.name as string, left: Math.max(0, Number(p.stock_qty)) })),
     runningOut: isServiceShop(biz) ? [] : await runningOutFor(biz.id).catch(() => []),
     quotes: PLANS[biz.subscription_tier].quoteExpiry ? await quotesDue(biz.id).catch(() => []) : [],
