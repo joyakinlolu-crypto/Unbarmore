@@ -1,4 +1,5 @@
 import { videoWatermark } from '../lib/watermark.js';
+import { lowestPrice, sizesBadge, type SizePrice } from '../lib/sizePrices.js';
 import { Worker, type Job } from 'bullmq';
 import { recordRender } from '../lib/videoLane.js';
 import ffmpeg from 'fluent-ffmpeg';
@@ -132,9 +133,10 @@ async function renderOnce(input: RenderInput, maxrateK = 1300): Promise<{ bytes:
     );
   }
   if (input.priceText) {
-    const tf = await textFile(input.workDir, 'price', input.clearance ? `NOW ${input.priceText}` : input.priceText);
+    const lines = input.priceText.split('\n').length;                     // sizes: one line each, smaller so 3-4 lines still fit
+    const tf = await textFile(input.workDir, 'price', input.clearance && lines === 1 ? `NOW ${input.priceText}` : input.priceText);
     draw.push(
-      `drawtext=fontfile='${font}':textfile='${tf}':fontsize=86:fontcolor=0x0B1F17:box=1:boxcolor=0xFFD23F:boxborderw=26:` +
+      `drawtext=fontfile='${font}':textfile='${tf}':fontsize=${lines === 1 ? 86 : lines === 2 ? 64 : 54}:line_spacing=${lines === 1 ? 0 : 14}:fontcolor=0x0B1F17:box=1:boxcolor=0xFFD23F:boxborderw=26:` +
       `x=w-text_w-70:y=h*0.62:enable='gte(t,0.6)*lt(t,${slidesDur.toFixed(2)})'`,
     );
   }
@@ -282,13 +284,14 @@ export async function processVideo(job: Job<VideoJob>): Promise<void> {
     await db.from('video_jobs').update({ cleaned_image_urls: Array.from({ length: raw.length }, (_, i) => cleanedPaths[i] ?? '') }).eq('id', videoId);
 
     // Step 2 — script + Nigerian voiceover
-    const price = Number(product.selling_price_ngn) || null;
+    const sizes = Array.isArray(row.price_options) && (row.price_options as SizePrice[]).length >= 2 ? (row.price_options as SizePrice[]) : null;   // one product in sizes (migration 059)
+    const price = sizes ? lowestPrice(sizes) : Number(product.selling_price_ngn) || null;
     const shopPhone = displayPhone(business.sales_phone ?? business.owner_phone);
     // The writer looks at the first photo (the cleaned one when there is one) so it describes what the product IS instead of guessing from its name.
     const firstPhoto = await fs.readFile(localImages[0]!).then((data) => ({ data, mimeType: /\.png$/i.test(localImages[0]!) ? 'image/png' : 'image/jpeg' }), () => undefined);
     const script: VideoScript = await writeVideoScript({
       photo: firstPhoto, about: job.data.about ?? null,
-      businessName: business.name, productName: product.name, priceNgn: price, deliveryInfo: row.delivery_info as string | null,
+      businessName: business.name, productName: product.name, priceNgn: price, sizes, deliveryInfo: row.delivery_info as string | null,
       clearance: row.is_clearance as boolean, pidgin: row.voice_language === 'pidgin', voice: row.voice_language === 'yoruba' ? 'yoruba' : row.voice_language === 'pidgin' ? 'pidgin' : 'english', mini,
     });
     let voicePath: string | null = null;
@@ -308,7 +311,7 @@ export async function processVideo(job: Job<VideoJob>): Promise<void> {
     const outPath = path.join(workDir, 'out.mp4');
     const { bytes } = await renderVideo({
       images: localImages, voiceover: voicePath, bgm: await pickBgm(), captions: script.captions.slice(0, 3),
-      priceText: price ? ngn(price) : null, contactPhone: shopPhone, watermark: videoWatermark(row, business.subscription_tier),
+      priceText: sizes ? sizesBadge(sizes) : price ? ngn(price) : null, contactPhone: shopPhone, watermark: videoWatermark(row, business.subscription_tier),
       clearance: row.is_clearance as boolean, mini, fontPath: path.resolve(env.FONT_PATH), outPath, workDir,
     });
 
