@@ -25,7 +25,7 @@ export function countText(f: CountFacts): string[] {
   if (f.expected === null || f.variance === null) {
     return [
       `📝 Counted: *${ngn(f.counted)}*. I'll use this as your starting cash.`,
-      'Tomorrow evening, count again and send *COUNT <amount>*. I\'ll tell you if the drawer is short or over, and by how much.',
+      'Tomorrow evening, count again and send *COUNT <amount>*. I\'ll tell you if your cash is short or over, and by how much.',
     ];
   }
   const v = f.variance;

@@ -67,7 +67,7 @@ describe('CLOSE — end-of-day maths', () => {
   });
   it('message shows all four headline numbers and the reconcile reminder', () => {
     const t = closeShopText('Ada Fabrics', 'Fri 20 Nov', s, 2).join('\n');
-    expect(t).toContain('Expected cash in drawer: ₦25,000');
+    expect(t).toContain('Cash you should have in hand: ₦25,000'); expect(t).not.toMatch(/drawer/i);
     expect(t).toContain('Expected bank transfers/POS: ₦40,000');
     expect(t).toContain('Total expenses: ₦11,000');
     expect(t).toContain('New credit given today: ₦20,000');

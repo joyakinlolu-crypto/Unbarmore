@@ -59,7 +59,7 @@ export function closeShopText(name: string, dateLabel: string, s: DaySummary, pe
   return [
     `🏪 *${name} — closing ${dateLabel}*`,
     '',
-    `💵 *Expected cash in drawer: ${ngn(s.expectedCash)}*`,
+    `💵 *Cash you should have in hand: ${ngn(s.expectedCash)}*`,
     `   _(${parts.join(' ')})_`,
     `🏦 *Expected bank transfers/POS: ${ngn(s.transfersIn)}*`,
     `💸 *Total expenses: ${ngn(s.totalExpenses)}*${s.stockBought ? ` _(+ ${ngn(s.stockBought)} stock bought)_` : ''}`,
@@ -69,7 +69,7 @@ export function closeShopText(name: string, dateLabel: string, s: DaySummary, pe
     s.unspecifiedCount ? `⚠️ ${s.unspecifiedCount} entr${s.unspecifiedCount === 1 ? 'y has' : 'ies have'} no payment method (in ${ngn(s.unspecifiedIn)}, out ${ngn(s.unspecifiedOut)}) — not counted above. Say "cash" or "transfer" when you log.` : '',
     pendingEntries ? `⏳ ${pendingEntries} entr${pendingEntries === 1 ? 'y is' : 'ies are'} still waiting for you to tap Confirm — they are not counted.` : '',
     '',
-    '💵 *Now count your drawer* and send *COUNT 85000* (your real amount). I\'ll tell you if any money is missing.',
+    '💵 *Now count the cash with you* and send *COUNT 85000* (the real amount). I\'ll tell you if any money is missing.',
     '_Check transfers in your bank app too._',
   ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i !== a.length - 1));
 }

@@ -54,7 +54,7 @@ export function shopGaps(g: GapInput): Gap[] {
   if (g.debtOverdue30 > 0) out.push({ level: 'warn', text: `${ngn(g.debtOverdue30)} has been owed to them for over 30 days.` });
   if (g.debtorsWithoutPhone > 0) out.push({ level: 'info', text: `${g.debtorsWithoutPhone} customer${g.debtorsWithoutPhone === 1 ? '' : 's'} who owe money have no phone number saved, so the one-tap reminder can't open their chat.` });
   if (g.unconfirmedOld > 0) out.push({ level: 'warn', text: `${g.unconfirmedOld} entr${g.unconfirmedOld === 1 ? 'y was' : 'ies were'} never confirmed (older than a day): that money is missing from their books.` });
-  if (g.lastCountVariance !== null && g.lastCountVariance < -100) out.push({ level: 'warn', text: `Their last drawer count was ${ngn(-g.lastCountVariance)} short.` });
+  if (g.lastCountVariance !== null && g.lastCountVariance < -100) out.push({ level: 'warn', text: `Their last cash count was ${ngn(-g.lastCountVariance)} short.` });
   if (g.failedVideos7d > 0) out.push({ level: 'warn', text: `${g.failedVideos7d} video${g.failedVideos7d === 1 ? '' : 's'} failed in the last 7 days.` });
   if (g.everActive && g.activeDays7 === 0 && g.ageDays >= 3) out.push({ level: 'warn', text: 'Used it before, but nothing recorded in the last 7 days. Message them.' });
   if (!g.everActive && g.ageDays >= 1) out.push({ level: 'warn', text: 'Signed up but has never recorded a single entry. Message them and walk them through the first sale.' });
