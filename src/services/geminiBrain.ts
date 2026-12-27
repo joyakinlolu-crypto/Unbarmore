@@ -375,6 +375,8 @@ export async function writeVideoScript(p: {
   businessName: string;
   productName: string;
   priceNgn: number | null;
+  /** One product in sizes with their own prices: say "from" the lowest, never one price for all. */
+  sizes?: { size: string; price: number }[] | null;
   deliveryInfo: string | null;
   /** @deprecated not used any more: customers order by messaging the shop's WhatsApp number. */
   orderCode?: string;
@@ -410,6 +412,7 @@ export async function writeVideoScript(p: {
         product: p.productName,
         about: p.about ?? null,
         price_ngn: p.priceNgn,
+        ...(p.sizes && p.sizes.length >= 2 ? { sizes: p.sizes.map((s) => ({ size: s.size, price_ngn: s.price })), price_rule: 'Several sizes, each with its own price. Say "from" the lowest price (for example "from 2,500 naira"), and you may name the sizes. Never give one price as if it were for every size.' } : {}),
         delivery: p.deliveryInfo,
         style: p.clearance ? '48-HOUR CLEARANCE FLASH SALE — strong urgency, ends in 48 hours' : 'standard product ad',
         language: voice === 'yoruba' ? 'Yoruba' : voice === 'pidgin' ? 'Nigerian Pidgin' : 'Nigerian English',

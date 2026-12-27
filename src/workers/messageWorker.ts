@@ -1,4 +1,5 @@
 import { liteBlock, liteOn, starterTag } from '../lib/planOffer.js';
+import { lowestPrice, parseSizePrices, type SizePrice } from '../lib/sizePrices.js';
 import { checkoutById, runTabCommand, sectionsReply, tabFromBrain, tabsOn } from '../flows/tabs.js';
 import { parseSectionsCommand, parseTabCommand } from '../lib/tabs.js';
 import { isPaidTierId, PLAN_NAME, PLAN_RANK } from '../config/plans.js';
@@ -857,6 +858,12 @@ async function onState(actor: Actor, text: string, session: Session): Promise<Re
       // Waiting for video details but they asked for something else ("can you make a flyer"): do not read that as a product name.
       if (wantsFlyerHelp(text)) { await setSession(actor.phone, 'IDLE', {}); return reply(actor.phone).text(...(flyersOn() ? FLYER_HELP : FLYERS_OFF)); }
       // Deterministic first: "Cord lace, 17,500 for 5 yards, Yoruba" needs no AI guess.
+      // One product in sizes with their own prices ("Palm oil, 1L 2500, 2L 4800, 3L 7k"): every size and price goes on the video.
+      const sized = parseSizePrices(detectVoice(text).rest);
+      if (sized) {
+        await setSession(actor.phone, 'IDLE', {});
+        return startVideo(actor, { productName: sized.name, priceNgn: lowestPrice(sized.sizes), sizes: sized.sizes, deliveryInfo: sized.delivery, rawPaths: (p.image_paths as string[]) ?? [], voice: detectVoice(text).voice ?? undefined });
+      }
       const quick = parseVideoCaption(text);
       if (quick) {
         await setSession(actor.phone, 'IDLE', {});
@@ -1623,14 +1630,14 @@ async function runBrain(
 // ═════════════════════════ IMAGE BATCH (after 4s debounce) ═════════════════════════
 
 async function askOrStartVideo(
-  actor: Actor, images: { data: Buffer; mimeType: string }[], name?: string, price?: number, delivery?: string, voice?: Voice,
+  actor: Actor, images: { data: Buffer; mimeType: string }[], name?: string, price?: number, delivery?: string, voice?: Voice, sizes?: SizePrice[],
 ): Promise<Reply> {
   const paths: string[] = [];
   for (const [i, img] of images.entries()) {
     const ext = img.mimeType.split('/')[1] ?? 'jpg';
     paths.push(await uploadFile('raw-images', `${actor.business.id}/${Date.now()}-${i}.${ext}`, img.data, img.mimeType));
   }
-  if (name && price) return startVideo(actor, { productName: name, priceNgn: price, deliveryInfo: delivery ?? null, rawPaths: paths, voice });
+  if (name && price) return startVideo(actor, { productName: name, priceNgn: price, deliveryInfo: delivery ?? null, rawPaths: paths, voice, ...(sizes ? { sizes } : {}) });
 
   // Late photos of the SAME set (a slow album arriving in pieces): add them to the pending photos instead of replacing them.
   const session = await getSession(actor.phone);
@@ -1809,8 +1816,11 @@ async function processImageBatch(phone: string, raw: string[], scope: string): P
       throw err;
     }
   }
-  const quick = parseVideoCaption(caption);
-  if (quick) {
+  const sized = images.length >= 1 && caption ? parseSizePrices(detectVoice(caption).rest) : null;
+  const quick = sized ? null : parseVideoCaption(caption);
+  if (sized) {
+    r = await askOrStartVideo(actor, images, sized.name, lowestPrice(sized.sizes), sized.delivery ?? undefined, detectVoice(caption).voice ?? undefined, sized.sizes);
+  } else if (quick) {
     r = await askOrStartVideo(actor, images, quick.name, quick.price, quick.delivery ?? undefined, quick.voice);
   } else if (images.length === 1) {
     // One image is ambiguous: transfer screenshot, supplier receipt, or a single product photo. Let Gemini decide.

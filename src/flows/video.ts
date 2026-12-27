@@ -1,4 +1,5 @@
 import { etaLine } from '../lib/eta.js';
+import { lowestPrice, sizesLine, type SizePrice } from '../lib/sizePrices.js';
 import { aheadOfMe, avgRenderMinutes, videoPriority } from '../lib/videoLane.js';
 import { PLANS, VIDEOS_PER_DAY } from '../config/plans.js';
 import { consumeQuota, consumeVideoCredit, db, ledgerReady, opCharged, opKeyColumnReady, refundQuota, refundVideoCredit, upsertProduct, type Actor, type Business } from '../db/supabase.js';
@@ -23,7 +24,22 @@ async function waitLine(lane: number, jobId: string): Promise<string[]> {
   return ahead > 0 && lane >= 9 ? [line, '⭐ Paid plans go to the front of the line. Send *PLANS* to see them.'] : [line];
 }
 
-type VideoRequest = { productName: string; priceNgn: number | null; deliveryInfo: string | null; rawPaths: string[]; clearance?: boolean; pidgin?: boolean; voice?: Voice };
+type VideoRequest = { productName: string; priceNgn: number | null; deliveryInfo: string | null; rawPaths: string[]; clearance?: boolean; pidgin?: boolean; voice?: Voice; sizes?: SizePrice[] };
+
+/**
+ * A product in sizes ("Palm oil, 1L 2500, 2L 4800"): each size is saved as its own product with its own price (so "sold 2 palm oil 2L" records the right price),
+ * and the list goes on the video job so the badge shows every size. Before migration 059 the job can not hold the list: the product then gets the lowest
+ * price, so the video still shows a real price. Never throws.
+ */
+async function saveSizes(businessId: string, productId: string, productName: string, videoId: string, sizes: SizePrice[] | undefined): Promise<void> {
+  if (!sizes || sizes.length < 2) return;
+  for (const s of sizes) {
+    try { const sp = await upsertProduct(businessId, `${productName} ${s.size}`); await db.from('products').update({ selling_price_ngn: s.price, updated_at: new Date().toISOString() }).eq('id', sp.id); } catch { /* the video still goes ahead */ }
+  }
+  const { error } = await db.from('video_jobs').update({ price_options: sizes }).eq('id', videoId);
+  if (error) await db.from('products').update({ selling_price_ngn: lowestPrice(sizes), updated_at: new Date().toISOString() }).eq('id', productId).then(() => undefined, () => undefined);
+}
+const priceWords = (p: { priceNgn: number | null; sizes?: SizePrice[] }) => (p.sizes && p.sizes.length >= 2 ? ` (${sizesLine(p.sizes)})` : p.priceNgn ? ` at ${ngn(p.priceNgn)}` : '');
 
 /** Creates the product lazily, records the job, enqueues the render. Returns the single acknowledgement reply.
  *  With the usage ledger (migrations 025 + 026) the request is idempotent: ONE job row, ONE charge, ONE queue entry, however often it is retried. */
@@ -38,7 +54,7 @@ async function startVideoOnce(actor: Actor, p: VideoRequest, opKey: string): Pro
   const plan = PLANS[b.subscription_tier];
   const wanted = p.voice ?? (p.pidgin ? 'pidgin' : 'english');
   const product = await upsertProduct(b.id, p.productName);
-  if (p.priceNgn && !p.clearance) await db.from('products').update({ selling_price_ngn: p.priceNgn, updated_at: new Date().toISOString() }).eq('id', product.id);
+  if (p.priceNgn && !p.clearance && !(p.sizes && p.sizes.length >= 2)) await db.from('products').update({ selling_price_ngn: p.priceNgn, updated_at: new Date().toISOString() }).eq('id', product.id);
 
   // 1. ONE job row per request: a retry (or a re-run after a crash) finds the row its first attempt made instead of creating a second.
   let note: string | null = null;
@@ -61,6 +77,7 @@ async function startVideoOnce(actor: Actor, p: VideoRequest, opKey: string): Pro
     else videoId = data.id as string;
     if (!videoId) throw new Error('video_jobs: could not find or create the job row');
   }
+  await saveSizes(b.id, product.id, p.productName, videoId, p.sizes);
   const scope = `video:${videoId}`;
 
   try {
@@ -87,7 +104,7 @@ async function startVideoOnce(actor: Actor, p: VideoRequest, opKey: string): Pro
     const isMiniPlan = !funded && plan.videoLength === 'mini';
     const wait = await waitLine(lane, `video-${videoId}`);
     return reply(actor.phone).text(
-      `🎬 Making your ${p.clearance ? '48-hour flash-sale ' : ''}video for *${p.productName}*${p.priceNgn ? ` at ${ngn(p.priceNgn)}` : ''}.`,
+      `🎬 Making your ${p.clearance ? '48-hour flash-sale ' : ''}video for *${p.productName}*${priceWords(p)}.`,
       'Customers will see your WhatsApp number on it so they can order.',
       ...(wanted === 'yoruba' && !note ? ['🗣️ Voice: Yoruba'] : []),
       ...(note ? [note] : []),
@@ -107,7 +124,7 @@ async function startVideoOnce(actor: Actor, p: VideoRequest, opKey: string): Pro
 
 async function startVideoInterim(
   actor: Actor,
-  p: { productName: string; priceNgn: number | null; deliveryInfo: string | null; rawPaths: string[]; clearance?: boolean; pidgin?: boolean; voice?: Voice },
+  p: VideoRequest,
 ): Promise<Reply> {
   // Which wallet pays: an included video (max VIDEOS_PER_DAY a day), else a bought credit, else a friendly "here's how to get more".
   const b = actor.business;
@@ -135,7 +152,7 @@ async function startVideoInterim(
   let note: string | null = null;
   try {
     const product = await upsertProduct(actor.business.id, p.productName);
-    if (p.priceNgn && !p.clearance) {
+    if (p.priceNgn && !p.clearance && !(p.sizes && p.sizes.length >= 2)) {
       await db.from('products').update({ selling_price_ngn: p.priceNgn, updated_at: new Date().toISOString() }).eq('id', product.id);
     }
     const insertJob = (voiceLanguage: string) => db.from('video_jobs').insert({
@@ -157,6 +174,7 @@ async function startVideoInterim(
     }
     if (error || !data) throw new Error(`video_jobs insert: ${error?.message}`);
     jobId = data.id as string;
+    await saveSizes(actor.business.id, product.id, p.productName, jobId, p.sizes);
 
     const job: VideoJob = { videoId: data.id as string, businessId: actor.business.id, phone: actor.phone };
     await videoQueue.add('render', job, { jobId: `video-${data.id}`, priority: lane });
@@ -169,7 +187,7 @@ async function startVideoInterim(
   const wait = await waitLine(lane, `video-${jobId}`);
 
   return reply(actor.phone).text(
-    `🎬 Making your ${p.clearance ? '48-hour flash-sale ' : ''}video for *${p.productName}*${p.priceNgn ? ` at ${ngn(p.priceNgn)}` : ''}.`,
+    `🎬 Making your ${p.clearance ? '48-hour flash-sale ' : ''}video for *${p.productName}*${priceWords(p)}.`,
     'Customers will see your WhatsApp number on it so they can order.',
     ...(wanted === 'yoruba' && !note ? ['🗣️ Voice: Yoruba'] : []),
     ...(note ? [note] : []),

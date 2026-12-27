@@ -53,6 +53,7 @@ describe.skipIf(!hasFfmpeg)('real ffmpeg rendering', () => {
   it('the ~10 second preview (trial / free plan)', async () => { await check(base({ mini: true, images: photos.slice(0, 2) }, 'mini'), [6, 14]); }, 120_000);
   it('one photo only', async () => { await check(base({ images: photos.slice(0, 1) }, 'one'), [6, 20]); }, 120_000);
   it('five photos', async () => { await check(base({ images: photos }, 'five'), [10, 25]); }, 180_000);
+  it('a product in sizes: a 3-line price badge renders (and on a flash sale too)', async () => { await check(base({ priceText: '1L  ₦2,500\n2L  ₦4,800\n3L  ₦7,000' }, 'sizes'), [10, 20]); await check(base({ clearance: true, priceText: '1L  ₦2,500\n2L  ₦4,800' }, 'sizesclear'), [10, 20]); }, 240_000);
   it('flash-sale clearance styling', async () => { await check(base({ clearance: true }, 'clear'), [10, 20]); }, 120_000);
   it('no voiceover (music-only fallback when the voice could not be made): still a valid video, silent or with audio', async () => { await check(base({ voiceover: null }, 'novo'), [8, 20]); }, 120_000);
   it('every watermark style, and no price / no number', async () => { for (const w of ['full', 'subtle', 'none'] as const) await check(base({ watermark: w, priceText: w === 'none' ? null : '₦15,000', contactPhone: w === 'none' ? null : '0803 123 4567' }, `wm-${w}`), [10, 20]); }, 240_000);
