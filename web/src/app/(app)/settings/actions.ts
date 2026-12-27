@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { READ_ONLY_MESSAGE, requireSession } from '@/lib/auth';
 import { db } from '@/lib/supabase';
+import { bankDetailsOk } from '@/lib/bankDetails';
 
 export type SaveResult = { ok: boolean; message: string };
 const THEMES = ['clean_minimalist', 'luxury_boutique', 'outdoor_lifestyle'];
@@ -23,4 +24,16 @@ export async function saveProfile(_prev: SaveResult | null, form: FormData): Pro
   if (error) return { ok: false, message: 'Could not save. Try again.' };
   revalidatePath('/', 'layout');
   return { ok: true, message: 'Saved ✅ New receipts and videos will use this.' };
+}
+
+/** The bank details printed as "Pay to" on every invoice (the same field as MY ACCOUNT on WhatsApp). Empty clears it. */
+export async function savePayDetails(_prev: SaveResult | null, form: FormData): Promise<SaveResult> {
+  const session = await requireSession();
+  if (session.readOnly) return { ok: false, message: READ_ONLY_MESSAGE };
+  const text = String(form.get('pay') ?? '').replace(/\s+/g, ' ').trim();
+  if (text && (text.length > 160 || !bankDetailsOk(text))) return { ok: false, message: 'Put the bank and the 10-digit account number, like: GTBank 0123456789 Ada Fabrics.' };
+  const { error } = await db.from('businesses').update({ pay_details: text || null, updated_at: new Date().toISOString() }).eq('id', session.business.id);
+  if (error) return { ok: false, message: 'Could not save. Try again.' };
+  revalidatePath('/', 'layout');
+  return { ok: true, message: text ? 'Saved ✅ Every new invoice now shows where to pay.' : 'Removed. New invoices will not show bank details.' };
 }

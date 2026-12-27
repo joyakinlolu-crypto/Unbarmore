@@ -14,6 +14,7 @@ import { botNumber } from '@/lib/whatsapp';
 import { shareText } from '@/lib/shareText';
 import Link from 'next/link';
 import ProfileForm from './ProfileForm';
+import PayDetailsForm from './PayDetailsForm';
 
 export const metadata = { title: 'Settings' };
 export const dynamic = 'force-dynamic';
@@ -44,6 +45,8 @@ export default async function Settings() {
         <ProfileForm name={b.name} rc={b.rc_number ?? ''} theme={b.studio_theme} themesLocked={b.subscription_tier === 'free_limited' || b.subscription_tier === 'lite'} bot={bot} />
         <p className="mt-3 text-xs text-slate-500">{b.logo_url && b.logo_url !== 'none' ? '✅ Your logo is on your receipts and statements.' : 'Receipts show your business name as your logo.'} To add or change your logo, type <b>LOGO</b> on WhatsApp and send the picture.</p>
       </section>
+
+      <section className={card}><h2 className="mb-3 font-semibold">Where customers pay you</h2><PayDetailsForm current={b.pay_details ?? ''} /></section>
 
       <section className={card}><h2 className="mb-2 font-semibold">Put Unbarmore on your phone</h2><InstallCard /></section>
 
