@@ -21,13 +21,14 @@ const STEPS = [
 ];
 const FEATURES = [
   { e: '🎙️', t: 'Record sales by voice', d: 'Speak in English, Pidgin or Yoruba. Every sale, expense and part-payment is written down for you.' },
-  { e: '💬', t: 'Get paid what you are owed', d: 'See who owes you. Unbarmore writes a polite reminder for each person. You review it and press send. One debt paid can cover the month.' },
+  { e: '💬', t: 'Know who owes you, and ask politely', d: 'See who owes you. Unbarmore writes a polite reminder for each person. You review it and press send. One debt paid can cover the month.' },
   { e: '🎬', t: 'Sales videos from photos', d: 'Send product photos, get a short video with voiceover, your price and your number. Post it to your Status.' },
   { e: '📊', t: 'Know what you really made', d: 'A Sunday report and a 9 PM check: what came in, what went out. Tell it what your goods cost and it shows your profit.' },
+  { e: '🧮', t: 'Find missing money in one message', d: 'Send CLOSE at the end of the day and see the cash you should have in hand. Count it, send COUNT and the amount, and Unbarmore tells you exactly how much is missing.' },
   { e: '🛡️', t: 'Spot suspicious transfer screenshots', d: 'Send the bank alert screenshot before you hand over the goods. Unbarmore flags what looks suspicious or was already used. It cannot confirm the money arrived, so always check your bank app.' },
   { e: '🎯', t: 'No customer slips away', d: 'Someone says “let me think” or “how much?” Forward their message to Unbarmore. It remembers, reminds you to follow up, and tells you when they buy.' },
   { e: '👥', t: 'Your best customers, and who went quiet', d: 'See who pays you the most, and get told when a regular customer has not bought in 30 days or more. Unbarmore writes the message to bring them back. You send it.' },
-  { e: '🧾', t: 'Professional invoices in seconds', d: 'Say it, get a branded PDF with your logo, payment plan and due dates. Forward it to your customer. Receipts too.' },
+  { e: '🧾', t: 'Professional invoices in seconds', d: 'Say it, get a branded PDF with your logo, payment plan, due dates and your bank details, so customers know where to pay. Forward it to your customer. Receipts too.' },
 ];
 const FAQ = [
   ['Does it count money I have not received?', 'No. Unbarmore counts the money in your hand. If you sell for ₦6,000,000 and only ₦500,000 has been paid, your note says “Received ₦500,000, ₦5,500,000 still owed”, and your profit counts only what has been paid.'],

@@ -65,3 +65,12 @@ describe('the headline leads with money clarity (approved), and keeps the old he
   });
 });
 
+describe('every top pain is on the page, promising only what Unbarmore controls', () => {
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  it('missing money (CLOSE and COUNT), who owes you (asked politely), and where to pay on invoices', () => {
+    expect(page).toContain("t: 'Find missing money in one message'"); expect(page).toContain('send COUNT and the amount, and Unbarmore tells you exactly how much is missing');
+    expect(page).toContain("t: 'Know who owes you, and ask politely'"); expect(page).not.toContain('Get paid what you are owed');
+    expect(page).toContain('and your bank details, so customers know where to pay');
+  });
+});
+
