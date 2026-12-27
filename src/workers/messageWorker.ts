@@ -1175,7 +1175,7 @@ function helpMenu(actor: Actor): Reply {
     '📊 DASHBOARD — charts + an AI advisor on the web (unlimited on paid plans)',
     '📄 Say "invoice for Mama Tunde, 2 lace 50k each" for a branded invoice · INVOICES · INV-014 PAID · MY ACCOUNT (bank details) · MY ADDRESS (shown on receipts and invoices)',
     '🖼️ FLYER — send a photo with "flyer Ankara gown 15k" for a ready poster · MAKE LOGO — a free logo',
-    '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me what is in your drawer and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
+    '🧾 RECEIPT — receipt for your last sale · 🏪 CLOSE — end-of-day cash check · 💵 COUNT 85000 — tell me the cash you have in hand and I\'ll catch missing money · 💼 SET ASIDE — your evening profit split · 🆘 HELP (stuck? pick your problem)',
     'Commands: INQUIRIES (people who asked your price) · UNDO · ASK FOR MONEY (people who owe you) · BALANCE Mama Tunde · PROMO · STATEMENT (or STATEMENT MONTH / STATEMENT LAST MONTH) · STAFF EXPENSES ON/OFF (let staff record expenses) · THEME · BRAND COLOUR (Starter and Growth) · REFER · PLANS · RC 1234567',
   );
 }

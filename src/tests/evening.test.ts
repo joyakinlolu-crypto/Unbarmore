@@ -54,7 +54,7 @@ describe('the 9 PM money check, in plain words', () => {
 
   it('every message ends with the drawer-count line, in simple words, and none of the old jargon is left', () => {
     const t = text({ sold: 100_000, received: 100_000, profit: 30_000 });
-    expect(t).toMatch(/Count the cash in your drawer and send \*COUNT\* and the amount, like \*COUNT 85000\*/);
+    expect(t).toMatch(/Count the cash with you and send \*COUNT\* and the amount, like \*COUNT 85000\*/); expect(t).not.toMatch(/drawer/i);
     for (const jargon of ['Set-aside', 'Cash-in-hand check', 'reserve', 'basis']) expect(t, jargon).not.toContain(jargon);
   });
 });

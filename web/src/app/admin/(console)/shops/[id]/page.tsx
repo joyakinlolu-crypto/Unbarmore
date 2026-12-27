@@ -90,9 +90,9 @@ export default async function ShopPage({ params }: { params: Promise<{ id: strin
         <section className="rounded-2xl bg-white p-4 shadow-sm"><h2 className="mb-2 font-semibold">AI cost (30 days)</h2>
           {d.aiByKind.length === 0 ? <p className="text-sm text-slate-400">No usage logged yet.</p> : <ul className="text-sm">{d.aiByKind.map((k) => <li key={k.kind} className="flex justify-between py-0.5"><span>{k.kind}</span><span>{ngn(k.cost)}</span></li>)}</ul>}
         </section>
-        <section className="rounded-2xl bg-white p-4 shadow-sm"><h2 className="mb-2 font-semibold">Videos &amp; drawer counts</h2>
+        <section className="rounded-2xl bg-white p-4 shadow-sm"><h2 className="mb-2 font-semibold">Videos &amp; cash counts</h2>
           <p className="text-sm">Last videos: {d.videos.length ? d.videos.map((v) => v.status).join(', ') : 'none'}</p>
-          <p className="mt-1 text-sm">Drawer counts: {d.counts.length ? d.counts.map((c) => `${ngn(Number(c.counted_ngn))}${c.variance_ngn != null ? ` (${Number(c.variance_ngn) >= 0 ? '+' : ''}${ngn(Number(c.variance_ngn))})` : ''}`).join(' · ') : 'none'}</p>
+          <p className="mt-1 text-sm">Cash counts: {d.counts.length ? d.counts.map((c) => `${ngn(Number(c.counted_ngn))}${c.variance_ngn != null ? ` (${Number(c.variance_ngn) >= 0 ? '+' : ''}${ngn(Number(c.variance_ngn))})` : ''}`).join(' · ') : 'none'}</p>
         </section>
       </div>
 

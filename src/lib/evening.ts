@@ -72,6 +72,6 @@ export function eveningLines(f: EveningFacts): string[] {
     out.push('', `⚠️ ${f.entriesWaiting} ${plural(f.entriesWaiting, 'entry is', 'entries are')} waiting. Tap ✅ *Confirm*. Until you do, ${plural(f.entriesWaiting, 'it is', 'they are')} not counted.`);
     if (f.manyWaiting) out.push('Confirm the latest one now. I will remind you about the rest tomorrow.');
   }
-  out.push('', '💵 Count the cash in your drawer and send *COUNT* and the amount, like *COUNT 85000*. I will tell you if any is missing.');
+  out.push('', '💵 Count the cash with you and send *COUNT* and the amount, like *COUNT 85000*. I will tell you if any is missing.');
   return out;
 }
