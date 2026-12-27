@@ -37,3 +37,17 @@ export function extractBusinessName(raw: string): string | null {
 /** Stored until the owner says their name. A shop that arrives from an ad gets its first result BEFORE being asked anything. */
 export const UNNAMED_BUSINESS = 'My Business';
 export const isUnnamed = (name: string | null | undefined): boolean => !name || name.trim().toLowerCase() === UNNAMED_BUSINESS.toLowerCase();
+
+/**
+ * A short reply that is probably JUST a business name ("Ayoadire D&R Limited", "Kemi Styles"), sent after the bot asked for one. Not a sale, a question, a command
+ * or a sentence. The caller still asks the owner to confirm with one tap (it could be a customer's name). null = not a plain name.
+ */
+export function plainNameCandidate(raw: string): string | null {
+  const t = raw.replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+  if (t.length < 3 || t.length > 60 || t.includes('?') || isGreeting(t)) return null;
+  if (t.split(' ').length > 6) return null;
+  if (/[₦$]|\b\d+(?:[.,]\d+)?\s*(?:k|m|naira|ngn)\b|\b\d{3,}\b/i.test(t)) return null;                 // money or long numbers: an entry, not a name
+  if (/\b(?:sold|sell|bought|buy|owe[sd]?|paid|pay|asked|spent|collected|cash|transfer|balance|delete|undo|remove|add|send|show|how|what|who|when|where|my|i|we)\b/i.test(t)) return null;
+  return looksLikeBusinessName(t) ? t : null;
+}
+
