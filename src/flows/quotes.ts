@@ -1,4 +1,5 @@
 import { needsBusinessName, nameFirstReply } from '../lib/nameGate.js';
+import { Redis } from 'ioredis';
 import { brandFor } from '../lib/brandColour.js';
 import { nextOpRef } from '../lib/opScope.js';
 import { can, ownerOnlyReply } from '../lib/permissions.js';
@@ -73,6 +74,7 @@ export async function pdfFor(actor: Actor, q: QuoteRow): Promise<{ url: string; 
   return { url: await signedUrl('pdf-receipts', path), filename: `Invoice-${quoteLabel(q.quote_no)}.pdf` };
 }
 
+const firstWord = (n: string) => n.trim().split(/\s+/)[0] ?? n;
 const shortMoney = (n: number) => (n >= 1000 && n % 1000 === 0 ? `${n / 1000}k` : String(n));
 
 /** The day the invoice was issued (Lagos date): instalments marked "on issue" are due this day. */
@@ -90,7 +92,7 @@ function quoteMessage(actor: Actor, q: QuoteRow, doc: { url: string; filename: s
     '',
     actor.isStaff ? 'Forward the PDF to your customer. The owner records it when they pay.' : 'Forward the PDF to your customer. When they pay, tap *Mark paid* and I record the sale.',
     q.payment_plan?.length ? `Part-payment? Say _${quoteLabel(q.quote_no)} PAID ${shortMoney(q.payment_plan[0]!.amount)}_ and I record it and track what they still owe.` : '',
-    actor.business.pay_details || actor.isStaff ? '' : 'Tip: add your bank details so customers can pay straight from the invoice: _MY ACCOUNT GTBank 0123456789 Ada Fabrics_',
+    actor.business.pay_details || actor.isStaff ? '' : `🏦 *Which account should ${q.customer_name ? firstWord(q.customer_name) : 'your customer'} pay into?* Reply like _GTBank 0123456789 Ada Fabrics_ and I will send this invoice again with it. It then shows on every invoice.`,
     !canExtend ? '_Starter adds a validity period and expiry reminders._' : '',
   );
   if (actor.isStaff) return r;      // staff create invoices; marking paid, extending and cancelling are the owner's (they are not offered the buttons)
@@ -174,6 +176,7 @@ export async function createQuoteFull(actor: Actor, req: QuoteRequest): Promise<
     const skipped = req.payment_plan?.instalments?.length && !paymentPlan ? 'I could not make sense of the payment plan, so this invoice has none. Tell me again, like: _half now, half in 2 weeks_.' : '';
     const doc = await pdfFor(actor, row);
     const msg = quoteMessage(actor, row, doc);
+    if (!actor.business.pay_details && !actor.isStaff) { try { await payRedis().set(PAY_WAIT_KEY(actor.phone), row.id, 'EX', 2 * 3600); } catch { /* never blocks the invoice */ } }   // the next message can be the account
     return { reply: skipped ? msg.text('', skipped) : msg, row, doc };
   } catch (e) {
     await giveBack();
@@ -321,3 +324,27 @@ export async function addressReply(actor: Actor, cmd: { text: string } | 'show')
   actor.business.address = cmd.text;
   return r.text(`✅ Saved. Your receipts and invoices now show *${cmd.text}* under your business name.`);
 }
+
+/** The invoice that was just made without bank details (2 hours): a reply with a bank and a 10-digit account saves it and sends that invoice again. */
+const PAY_WAIT_KEY = (phone: string) => `paywait:${phone}`;
+let payClient: Redis | undefined;
+const payRedis = () => (payClient ??= new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2, commandTimeout: 3000 }));
+
+/** "GTBank 0123456789 Ada Fabrics" right after an invoice with no account: save it, and resend the invoice with "Pay to" on it. null = not that. */
+export async function payDetailsForWaitingInvoice(actor: Actor, text: string): Promise<Reply | null> {
+  if (actor.isStaff || actor.business.pay_details) return null;
+  let id: string | null = null;
+  try { id = await payRedis().get(PAY_WAIT_KEY(actor.phone)); } catch { return null; }
+  if (!id) return null;
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (t.length > 160 || !parseBankDetails(t).ok) return null;
+  const { error } = await db.from('businesses').update({ pay_details: t }).eq('id', actor.business.id);
+  if (error) return reply(actor.phone).text('I could not save that yet. Please try again in a little while.');
+  actor.business.pay_details = t;
+  try { await payRedis().del(PAY_WAIT_KEY(actor.phone)); } catch { /* it expires anyway */ }
+  const q = await findQuote(actor.business.id, { id });
+  if (!q) return reply(actor.phone).text(`✅ Saved. Every new invoice now says *Pay to: ${t}*.`);
+  const doc = await pdfFor(actor, q);
+  return reply(actor.phone).document(doc.url, doc.filename).text(`✅ Saved. Here is *${quoteLabel(q.quote_no)}* again, now with *Pay to: ${t}*. Send this one to your customer.`, 'Every new invoice will show it. To change it: _MY ACCOUNT GTBank 0123456789 Ada Fabrics_');
+}
+

@@ -19,6 +19,8 @@ export interface Business {
   referral_code: string; referral_wallet_ngn: number; total_value_recovered_ngn: number;
   google_sheet_id: string | null; business_category: string | null;
   logo_url: string | null; created_at: string; videos_used_this_month: number; staff_can_record_expenses_and_restock?: boolean | null; tabs_enabled?: boolean | null; staff_can_see_customer_names?: boolean | null;
+  /** "Pay to" on every invoice (MY ACCOUNT on WhatsApp, or Settings). */
+  pay_details?: string | null;
 }
 /** `readOnly`/`viewingAs`: the platform admin is looking at this shop as its owner would. Every write path must refuse when `readOnly`. */
 export interface Session extends SessionClaims { business: Business; readOnly?: boolean; viewingAs?: boolean }

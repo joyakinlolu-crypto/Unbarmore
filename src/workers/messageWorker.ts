@@ -58,7 +58,7 @@ import { parseChaseCommand, parsePromise } from '../lib/debtReminders.js';
 import { recordPromise } from '../flows/promises.js';
 import { occurredAt } from '../lib/sentAt.js';
 import { cashCountReply, splitCommandReply } from '../flows/cashCount.js';
-import { addressReply, createQuote, payDetailsReply, quoteCancel, quoteExtend, quotePaid, quotesListReply } from '../flows/quotes.js';
+import { addressReply, createQuote, payDetailsReply, quoteCancel, quoteExtend, quotePaid, quotesListReply, payDetailsForWaitingInvoice } from '../flows/quotes.js';
 import { parseAddressCommand, parsePayDetailsCommand, parseQuoteCommand } from '../lib/quote.js';
 import { FLYER_HELP, FLYER_PER_DAY, aiPosterReply, colourNamed, flyerCaption, flyerReply, flyersOn, FLYERS_OFF, isFlyerCaption, stripAiWord, wantsAiPoster, logoColourPicker, makeLogoReply, parseFlyerOptions, wantsFlyerHelp } from '../flows/flyer.js';
 import { parseCount } from '../lib/cashCount.js';
@@ -424,6 +424,9 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
           return reply(phone).text(`📝 Is *${cand}* your business name?`, 'It shows on your receipts, invoices and flyers.').button('BNAME:yes', '✅ Yes, my business').button('BNAME:no', '👥 No, a customer');
         }
       }
+      // An invoice was just made with no bank details and the owner replied with them: save, and resend the invoice with them on it.
+      const payTo = await payDetailsForWaitingInvoice(actor, text).catch(() => null);
+      if (payTo) return payTo;
       const more = await waitingForMoreNow(phone);
       if (more && !looksLikeLedgerEntry(text) && !/\?\s*$/.test(text) && (askedAbout(text) || /^(?:he|she|they|him|her|his|their)\b/i.test(text.trim()))) return addInquiryNote(actor, more, text);
       const waiting = await waitingForNameNow(phone);
