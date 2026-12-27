@@ -6,6 +6,7 @@ import { watDate } from './format';
 import { profitFromRow, type ProfitView } from './profit';
 import { liability, referredNotPaying, referrers, results, type LedgerRow, type RefShop } from './referralMetrics';
 import { abandoned, attemptStats, funnel, lapsedPlans, paymentReasons, planIncome, readyToPay, repeatGroups, type Attempt, type PlanPayment, type PromptHit, type RevShop } from './revenueMetrics';
+import { NEW_SHOP_DAYS, rewardsDue, type RewardDue } from './rewards';
 import { attention, isCheckIn, mrrNgn, shopGaps, shopStatus, type Attention, type Gap, type ShopStatus } from './adminMetrics';
 
 const DAY = 86_400_000;
@@ -266,3 +267,30 @@ export async function loadReferrals(): Promise<ReferralView> {
   const refs = referrers(rs, ledger, now);
   return { now, referrers: refs, waiting: referredNotPaying(rs, now), results: results(rs, now), owed: liability(refs) };
 }
+
+/** Milestone rewards earned and not yet given (see lib/rewards.ts). The founder approves each one on Today. */
+export async function loadRewardsDue(): Promise<RewardDue[]> {
+  const shops = await loadShops();
+  if (!shops.length) return [];
+  const ids = shops.map((s) => s.id), newIds = shops.filter((s) => s.ageDays <= NEW_SHOP_DAYS).map((s) => s.id);
+  const oldest = shops.filter((s) => s.ageDays <= NEW_SHOP_DAYS).reduce((m, s) => (s.createdAt < m ? s.createdAt : m), new Date().toISOString());
+  const [entries, repays, pays, given] = await Promise.all([
+    newIds.length ? db.from('transactions').select('business_id, transaction_date').eq('status', 'confirmed').in('business_id', newIds).gte('transaction_date', oldest).limit(50000) : Promise.resolve({ data: [] }),
+    db.from('transactions').select('business_id, total_amount_ngn, transaction_date, customers(created_at)').eq('status', 'confirmed').eq('tx_type', 'debt_repayment').in('business_id', ids).limit(50000),
+    db.from('billing_events').select('business_id, amount_ngn, created_at').eq('event_type', 'charge.success').eq('status', 'success').in('business_id', ids).limit(20000),
+    db.from('admin_audit').select('business_id, at, detail').eq('action', 'reward_given').limit(5000),
+  ]);
+  const by = <T extends { business_id: string | null }>(rows: T[] | null | undefined) => { const m = new Map<string, T[]>(); for (const r of rows ?? []) if (r.business_id) m.set(r.business_id, [...(m.get(r.business_id) ?? []), r]); return m; };
+  const e = by((entries.data ?? []) as { business_id: string; transaction_date: string }[]);
+  const r = by((repays.data ?? []) as unknown as { business_id: string; total_amount_ngn: string; transaction_date: string; customers: { created_at: string } | null }[]);
+  const p = by((pays.data ?? []) as { business_id: string; amount_ngn: string | number; created_at: string }[]);
+  const g = by((given.data ?? []) as { business_id: string | null; at: string; detail: { milestone?: string } | null }[]);
+  return rewardsDue(shops.map((s) => ({
+    id: s.id, name: s.name, tier: s.tier, createdAt: s.createdAt,
+    entryDates: (e.get(s.id) ?? []).map((x) => x.transaction_date),
+    repayments: (r.get(s.id) ?? []).map((x) => ({ amount: Number(x.total_amount_ngn), at: x.transaction_date, customerCreatedAt: x.customers?.created_at ?? null })),
+    payments: (p.get(s.id) ?? []).map((x) => ({ amount: Number(x.amount_ngn), at: x.created_at })),
+    given: (g.get(s.id) ?? []).map((x) => ({ milestone: String(x.detail?.milestone ?? ''), at: x.at })),
+  })));
+}
+

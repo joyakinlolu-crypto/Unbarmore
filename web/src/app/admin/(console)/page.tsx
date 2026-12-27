@@ -1,5 +1,7 @@
 import Link from 'next/link';
-import { loadOverview } from '@/lib/adminData';
+import { loadOverview, loadRewardsDue } from '@/lib/adminData';
+import GiveReward from '@/components/GiveReward';
+import { MILESTONE_LABEL } from '@/lib/rewards';
 import { checkInState, STATUS_ICON, STATUS_LABEL, type ShopStatus } from '@/lib/adminMetrics';
 import { ngn, waNumber } from '@/lib/format';
 import { checkInMessage, checkInSender } from '@/lib/checkIn';
@@ -13,7 +15,7 @@ const Card = ({ label, value, sub }: { label: string; value: string; sub?: strin
 const days = (iso: string) => Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
 
 export default async function Overview() {
-  const o = await loadOverview();
+  const [o, rewards] = await Promise.all([loadOverview(), loadRewardsDue()]);
   const judged = o.shops.length - o.statusCounts.new;
   const habitPct = judged ? Math.round((o.statusCounts.habit / judged) * 100) : 0;
   const a = o.attention;
@@ -35,6 +37,19 @@ export default async function Overview() {
         <AttentionList title="💰 Trials ending in 3 days" empty="None. Nobody's trial is about to end." items={a.trialsEnding.map((s) => withMessage(s, `${days(s.trialEndsAt)}d left · ${s.activeDays7} active days`))} />
         <AttentionList title="⏳ Paid plans ending in 3 days" empty="None." items={a.paidExpiring.map((s) => withMessage(s, `${days(s.expiresAt)}d left`))} />
       </div>
+
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <h3 className="font-semibold">🎁 Earned a reward {rewards.length > 0 && <span className="ml-1 inline-block whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-xs font-bold text-royal">{rewards.length} to approve</span>}</h3>
+        <p className="mt-1 text-xs text-slate-500">Each one is checked against their records. Tap Give reward: it is added to their account and they get a short thank-you from you.</p>
+        {rewards.length === 0 ? <p className="mt-2 text-sm text-slate-400">Nobody this week.</p> : (
+          <ul className="mt-2 divide-y divide-slate-100 text-sm">{rewards.map((r) => (
+            <li key={`${r.id}:${r.milestone}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5">
+              <span><a href={`/admin/shops/${r.id}`} className="font-medium text-royal hover:underline">{r.name}</a><span className="block text-xs text-slate-500">{MILESTONE_LABEL[r.milestone]}: {r.detail} · gets {r.reward}</span></span>
+              <GiveReward id={r.id} milestone={r.milestone} amountNgn={r.amountNgn} />
+            </li>
+          ))}</ul>
+        )}
+      </section>
 
       <h2 className="pt-2 text-lg font-extrabold">The numbers</h2>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

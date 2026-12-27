@@ -55,3 +55,9 @@ export async function takeHeldNotices(businessId: string): Promise<string[]> {
     return items.reverse();
   } catch { return []; }
 }
+
+/** Hold any note for the owner until they next write in (outside the free window a normal message can not be sent). Handed over with the staff notices. */
+export async function holdForOwner(businessId: string, text: string): Promise<boolean> {
+  try { const r = redis(); await r.lpush(KEY(businessId), text); await r.ltrim(KEY(businessId), 0, 49); await r.expire(KEY(businessId), HOLD_SECONDS); return true; } catch { return false; }
+}
+

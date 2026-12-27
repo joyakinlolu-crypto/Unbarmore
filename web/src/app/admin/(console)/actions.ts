@@ -51,3 +51,17 @@ export async function noteCheckIn(id: string, how: 'opened' | 'marked' | 'replie
   return { ok: true };
 }
 
+/** Give an approved milestone reward: the bot adds it (once ever per milestone) and thanks the owner. Logged, so it is not offered again. */
+export async function giveReward(id: string, milestone: string, amountNgn?: number): Promise<{ ok: true; given: string; note: 'sent' | 'held' } | { ok: false; reason: string }> {
+  await requireAdmin();
+  if (!/^[0-9a-f-]{36}$/.test(id) || !['habit_week', 'money_win', 'loyal_3m'].includes(milestone)) return { ok: false, reason: 'bad_request' };
+  const { data } = await db.from('businesses').select('id, name').eq('id', id).maybeSingle();
+  if (!data) return { ok: false, reason: 'not_found' };
+  const { status, json } = await callBot<{ ok: true; given: string; note: 'sent' | 'held' } | { ok: false; reason: string }>('/internal/reward', { business_id: id, milestone, ...(amountNgn ? { amount_ngn: Math.round(amountNgn) } : {}) });
+  const out = json && typeof json === 'object' && 'ok' in json ? json : { ok: false as const, reason: status >= 500 ? 'unavailable' : 'failed' };
+  // "already given" also counts as given here, so it is never offered again
+  if (out.ok || out.reason === 'already_given') await audit('reward_given', data as { id: string; name: string }, { milestone, ...(out.ok ? { given: out.given, note: out.note } : { already: true }) });
+  revalidatePath('/admin');
+  return out;
+}
+
