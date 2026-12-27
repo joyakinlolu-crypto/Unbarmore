@@ -140,7 +140,7 @@ describe('creating a quote', () => {
     expect(p.interactive.header.type).toBe('document'); expect(p.interactive.header.document.filename).toBe('Invoice-INV-001.pdf');
     expect(buttons(r)).toEqual(['QPAID:q-1', 'QEXT:q-1', 'QCAN:q-1']);
     const t = body(r);
-    expect(t).toContain('INV-001'); expect(t).toContain('Mama Tunde'); expect(t).toContain('₦107,000'); expect(t).toContain('Valid until'); expect(t).toContain('MY ACCOUNT');
+    expect(t).toContain('INV-001'); expect(t).toContain('Mama Tunde'); expect(t).toContain('₦107,000'); expect(t).toContain('Valid until'); expect(t).toContain('Which account should Mama pay into?'); expect(t).toContain('GTBank 0123456789 Ada Fabrics');
     expect(m.quotes[0]).toMatchObject({ quote_no: 1, customer_name: 'Mama Tunde', total_ngn: 107_000, delivery_fee_ngn: 2_000, status: 'open' });
     expect(m.quotes[0]!.valid_until).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(m.uploaded[0]!.path).toBe('b1/quotes/INV-001.pdf'); expect(m.uploaded[0]!.size).toBeGreaterThan(1500);
@@ -162,7 +162,7 @@ describe('creating a quote', () => {
     expect(m.quotes.map((q) => q.quote_no)).toEqual([2 - 1, 2]);
   });
   it('with bank details saved there is no tip; nothing to quote → asks, writes nothing', async () => {
-    expect(body(await createQuote(actor('starter_5k', { pay_details: 'GTBank 0123456789' }), req))).not.toContain('MY ACCOUNT');
+    expect(body(await createQuote(actor('starter_5k', { pay_details: 'GTBank 0123456789' }), req))).not.toContain('Which account should');
     expect(body(await createQuote(actor(), { customer_name: 'Ada', lines: [] }))).toContain('items and prices');
     expect(body(await createQuote(actor(), { customer_name: 'Ada', lines: [{ item_name: 'Gift', quantity: 1, unit_price_ngn: 0 }] }))).toContain('₦0');
     expect(m.quotes).toHaveLength(1);

@@ -176,7 +176,7 @@ export async function createQuoteFull(actor: Actor, req: QuoteRequest): Promise<
     const skipped = req.payment_plan?.instalments?.length && !paymentPlan ? 'I could not make sense of the payment plan, so this invoice has none. Tell me again, like: _half now, half in 2 weeks_.' : '';
     const doc = await pdfFor(actor, row);
     const msg = quoteMessage(actor, row, doc);
-    if (!actor.business.pay_details && !actor.isStaff) await payRedis().set(PAY_WAIT_KEY(actor.phone), row.id, 'EX', 2 * 3600).catch(() => undefined);   // the next message can be the account
+    if (!actor.business.pay_details && !actor.isStaff) { try { await payRedis().set(PAY_WAIT_KEY(actor.phone), row.id, 'EX', 2 * 3600); } catch { /* never blocks the invoice */ } }   // the next message can be the account
     return { reply: skipped ? msg.text('', skipped) : msg, row, doc };
   } catch (e) {
     await giveBack();
@@ -333,14 +333,15 @@ const payRedis = () => (payClient ??= new Redis(env.REDIS_URL, { maxRetriesPerRe
 /** "GTBank 0123456789 Ada Fabrics" right after an invoice with no account: save it, and resend the invoice with "Pay to" on it. null = not that. */
 export async function payDetailsForWaitingInvoice(actor: Actor, text: string): Promise<Reply | null> {
   if (actor.isStaff || actor.business.pay_details) return null;
-  const id = await payRedis().get(PAY_WAIT_KEY(actor.phone)).catch(() => null);
+  let id: string | null = null;
+  try { id = await payRedis().get(PAY_WAIT_KEY(actor.phone)); } catch { return null; }
   if (!id) return null;
   const t = text.replace(/\s+/g, ' ').trim();
   if (t.length > 160 || !parseBankDetails(t).ok) return null;
   const { error } = await db.from('businesses').update({ pay_details: t }).eq('id', actor.business.id);
   if (error) return reply(actor.phone).text('I could not save that yet. Please try again in a little while.');
   actor.business.pay_details = t;
-  await payRedis().del(PAY_WAIT_KEY(actor.phone)).catch(() => undefined);
+  try { await payRedis().del(PAY_WAIT_KEY(actor.phone)); } catch { /* it expires anyway */ }
   const q = await findQuote(actor.business.id, { id });
   if (!q) return reply(actor.phone).text(`✅ Saved. Every new invoice now says *Pay to: ${t}*.`);
   const doc = await pdfFor(actor, q);
