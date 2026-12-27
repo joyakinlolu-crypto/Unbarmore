@@ -85,7 +85,7 @@ import { ackImageBatch, adoptOrphanBatch, claimImageBatch, imgBufferKey, infligh
 import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
-import { extractBusinessName, isUnnamed, looksLikeBusinessName, UNNAMED_BUSINESS } from '../lib/businessName.js';
+import { extractBusinessName, isUnnamed, looksLikeBusinessName, plainNameCandidate, UNNAMED_BUSINESS } from '../lib/businessName.js';
 import { aboutAskDue, nameAskDue } from '../lib/nameGate.js';
 import { forgetPhoto, markPhotoUsed, recallPhoto, rememberPhoto, shouldKeepPhoto } from '../lib/lastPhoto.js';
 import { askNameAndPriceForPhoto, flyerFromRememberedPhoto, photoNextStepReply } from '../flows/flyerFromPhoto.js';
@@ -240,7 +240,7 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
         if (asked !== null) {
           await redis.sadd(UNNAMED_COUNT_KEY(phone), msg.id);            // a set of message ids: a retry of the same message does not count twice
           const n = await redis.scard(UNNAMED_COUNT_KEY(phone));
-          if (nameAskDue(n)) { nameAskedNow = true; r.text('', '📝 One more thing: what is your business name? Reply like: _my business is Ada Fabrics_. It shows on your receipts, invoices and flyers.'); }
+          if (nameAskDue(n)) { nameAskedNow = true; r.text('', '📝 One more thing: what is your business name? Reply like: _my business is Ada Fabrics_. It shows on your receipts, invoices and flyers.'); await redis.set(NAME_ASKED_KEY(phone), '1', 'EX', 86_400); }
         }
         // Sign-up is one tap now, so "what do you sell or do?" is asked here, in words, a few replies after the first win. Once, and only when nothing else is waiting for an answer.
         if ((await redis.get(ABOUT_ASK_KEY(phone))) !== null) {
@@ -416,6 +416,14 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     // The bot just asked "who is this?" about a forwarded inquiry: a name and/or a number now belongs to it (30 minutes).
     if (!actor.isStaff && session.current_state === 'IDLE') {
       // Right after "All saved": "he wants 3 rooms" / "she will come Monday" is a note on that enquiry. Only sentences about THEM; a sale, a question or a command goes on as usual.
+      // The bot asked for the business name and a short plain name came back ("Ayoadire D&R Limited"): check it with one tap, never guess (it could be a customer).
+      if (isUnnamed(actor.business.name) && (await redis.get(NAME_ASKED_KEY(phone)))) {
+        const cand = plainNameCandidate(text);
+        if (cand && !looksLikeCommand(actor, text, session)) {
+          await redis.set(NAME_CAND_KEY(phone), JSON.stringify({ name: cand, text }), 'EX', 3600);
+          return reply(phone).text(`📝 Is *${cand}* your business name?`, 'It shows on your receipts, invoices and flyers.').button('BNAME:yes', '✅ Yes, my business').button('BNAME:no', '👥 No, a customer');
+        }
+      }
       const more = await waitingForMoreNow(phone);
       if (more && !looksLikeLedgerEntry(text) && !/\?\s*$/.test(text) && (askedAbout(text) || /^(?:he|she|they|him|her|his|their)\b/i.test(text.trim()))) return addInquiryNote(actor, more, text);
       const waiting = await waitingForNameNow(phone);
@@ -512,6 +520,9 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
 const REF_RE = REF_CODE_RE;
 const PHOTO_USED_KEY = (mediaId: string) => `photo_used:${mediaId}`;   // a photo already answered by a typed "make flyer": its own "what should I do with it?" is skipped
 const UNNAMED_KEY = (phone: string) => `unnamed:${phone}`;
+/** The bot just asked "what is your business name?" (24 hours): a plain name sent now is probably the answer, so it is checked with one tap. */
+const NAME_ASKED_KEY = (phone: string) => `nameasked:${phone}`;
+const NAME_CAND_KEY = (phone: string) => `namecand:${phone}`;
 const ABOUT_ASK_KEY = (phone: string) => `about_ask:${phone}`;          // set when sign-up ended without "what do you sell?": it is asked a few replies later
 const ABOUT_COUNT_KEY = (phone: string) => `about_ids:${phone}`;
 const UNNAMED_COUNT_KEY = (phone: string) => `unnamed_ids:${phone}`;   // a SET of message ids (the old key held a plain counter: a new name avoids a WRONGTYPE clash)
@@ -1144,6 +1155,12 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   } }),
 ];
 
+/** Is this text one of the typed commands (CLOSE, DASHBOARD, INQUIRIES…)? Used so a one-word command is never mistaken for a business name. */
+function looksLikeCommand(actor: Actor, raw: string, session: Session): boolean {
+  const t = raw.trim(), ctx = { actor, t, upper: t.toUpperCase(), session };
+  return COMMAND_ROUTES.some((r) => { try { const m = r.match(ctx as never); return m !== null && m !== undefined && m !== false && m !== ''; } catch { return false; } });
+}
+
 async function onCommand(actor: Actor, raw: string, session: Session): Promise<Reply | null> {
   const t = raw.trim();
   return dispatchCommand(COMMAND_ROUTES, { actor, t, upper: t.toUpperCase(), session });
@@ -1300,6 +1317,19 @@ async function onButton(actor: Actor, id: string, session: Session): Promise<Rep
     case 'TXF': return pendingPaidInFull(actor, a ?? '');
     case 'PRM': return promiseFrom(actor, a);
     case 'HAP': return happyFrom(actor, a);
+    case 'BNAME': {
+      const raw = await redis.get(NAME_CAND_KEY(actor.phone));
+      await redis.del(NAME_CAND_KEY(actor.phone));
+      if (!raw) return reply(actor.phone).text('That one has expired. Send it again like: _my business is Ada Fabrics_.');
+      const { name, text } = JSON.parse(raw) as { name: string; text: string };
+      if (a === 'yes') {
+        await updateBusiness(actor.business.id, { name });
+        await redis.del(UNNAMED_KEY(actor.phone), NAME_ASKED_KEY(actor.phone));
+        return reply(actor.phone).text(`✅ Done. Your business is now *${name}*. It shows on new receipts and in your app.`);
+      }
+      await redis.del(NAME_ASKED_KEY(actor.phone));        // not the business name: handle it the usual way, and do not ask about plain names again today
+      return runBrain(actor, { text }, await getSession(actor.phone));
+    }
     case 'TXV': return customerPaidDelivery(actor, a ?? '');
     case 'TXD': return startChangeDate(actor, a ?? null);
     case 'TXB': return startAddBuyer(actor, a ?? null);
