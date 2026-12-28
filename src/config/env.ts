@@ -16,6 +16,10 @@ const schema = z.object({
   WHATSAPP_PHONE_NUMBER_ID: z.string().min(1),
   WHATSAPP_DISPLAY_NUMBER: z.string().regex(/^\d{10,15}$/).describe('Bot number in E.164 without +, for wa.me links'),
   OPS_ALERT_PHONE: z.string().optional(),
+  /** Optional: email the platform owner when WhatsApp is blocked (resend.com key; both must be set). */
+  RESEND_API_KEY: z.string().optional(),
+  ALERT_EMAIL_TO: z.string().optional(),
+  ALERT_EMAIL_FROM: z.string().default('Unbarmore alerts <onboarding@resend.dev>'),
   /** Owner of the platform: the only number that can use the ADMIN command (digits, e.g. 2348012345678). */
   ADMIN_PHONE: z.string().regex(/^\d{10,15}$/).optional(),
   /** Shared secret that lets the website report its own failures (e.g. the advisor) to POST /internal/alert. */

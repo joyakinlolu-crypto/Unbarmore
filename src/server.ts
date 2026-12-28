@@ -22,6 +22,7 @@ import { startMessageWorkers } from './workers/messageWorker.js';
 import { startVideoWorker } from './workers/videoWorker.js';
 import { registerSchedules, startCronWorker } from './jobs/cronJobs.js';
 import { alertAdmin, noteGeminiError } from './lib/alerts.js';
+import { recordDeliveryStatuses } from './jobs/waHealth.js';
 import { checkRedisSafety } from './lib/redisSafety.js';
 import { Redis } from 'ioredis';
 import { timingSafeEqual } from 'node:crypto';
@@ -153,6 +154,7 @@ app.post('/webhooks/whatsapp', { config: { rateLimit: { max: 600, timeWindow: '1
   res.code(200).send('ok');
 
   const body = req.body as WaWebhookBody;
+  void recordDeliveryStatuses(body); // delivery reports feed the WhatsApp health watch (src/jobs/waHealth.ts)
   try {
     for (const { msg, profileName } of extractMessages(body)) {
       await touchInbound(msg.from); // last_inbound_at = NOW() → free 24h window
