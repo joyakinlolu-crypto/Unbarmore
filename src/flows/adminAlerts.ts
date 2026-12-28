@@ -17,6 +17,7 @@ import { cloudVoiceStatus, synthesizeVoiceover } from '../services/ttsService.js
 import { PLANS, PRICES_NGN, type Tier } from '../config/plans.js';
 import { usdNgn } from '../lib/aiCost.js';
 import { parseAddStaffFor, parseGrantPlan, trialExpiry } from '../lib/grantPlan.js';
+import { testOffWhatsAppChannels } from '../jobs/waHealth.js';
 import { FOUNDING, foundingUntilFrom, marginTableText } from '../lib/pricing.js';
 
 const wat = (t: number) => new Date(t + 3600_000).toISOString().slice(5, 16).replace('T', ' ');
@@ -28,7 +29,11 @@ export async function adminAlertCommand(phone: string, text: string): Promise<Re
   if (fl) return feedbackList(phone, fl[1] ? Number(fl[1]) : 15);
   if (/^test alert$/i.test(t)) {
     const res = await alertAdmin('test', 'Test alert: if you can read this, failure alerts reach you', '', { key: String(Date.now()), cooldownS: 1 });
-    return reply(phone).text(res === 'sent' ? '🧪 Test alert sent: you should see it as its own message just above this one.' : `🧪 Test alert result: ${res}.`);
+    const off = await testOffWhatsAppChannels();
+    const wa = res === 'sent' ? '✅ WhatsApp: sent (its own message just above this one).' : `WhatsApp: ${res}.`;
+    const app = off.app ? `✅ App notification: sent to ${off.app} device(s).` : '⚠️ App notification: no device. Open the Unbarmore app on this phone and allow notifications.';
+    const mail = off.email === 'sent' ? '✅ Email: sent. Check your inbox (and spam).' : off.email === 'failed' ? '⚠️ Email: failed. Check RESEND_API_KEY and ALERT_EMAIL_TO in Railway.' : '⚠️ Email: not set up (RESEND_API_KEY and ALERT_EMAIL_TO in Railway).';
+    return reply(phone).text(`🧪 *Test alert*\n${wa}\n${app}\n${mail}`);
   }
   // GRANT VIDEOS 08012345678 3: add video credits after a bank transfer (until card payments are live)
   const grant = t.match(/^grant videos?\s+(\+?\d[\d\s]{8,14}\d)\s+(\d{1,3})$/i);

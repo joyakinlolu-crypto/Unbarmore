@@ -123,6 +123,14 @@ async function tellAdmin(title: string, body: string): Promise<string[]> {
   return used;
 }
 
+/** TEST ALERT: prove the channels that work when WhatsApp is down. Says what each one did, so a missing setting is obvious. */
+export async function testOffWhatsAppChannels(): Promise<{ app: number; email: 'sent' | 'failed' | 'not_set' }> {
+  let app = 0;
+  for (const id of await adminBusinessIds()) app += await sendPushToBusiness(id, { title: 'Unbarmore test alert', body: 'If you can see this, outage alerts reach this phone without WhatsApp.', url: '/admin', tag: 'wa-health-test' });
+  const mail = !env.RESEND_API_KEY || !env.ALERT_EMAIL_TO ? 'not_set' : (await email('Unbarmore test alert', 'If you can read this, outage alerts reach your email.')) ? 'sent' : 'failed';
+  return { app, email: mail };
+}
+
 async function tellOwners(title: string, body: string): Promise<number> {
   let n = 0;
   for (const id of await businessesWithPush()) n += (await sendPushToBusiness(id, { title, body, url: '/', tag: 'wa-health' })) ? 1 : 0;
