@@ -22,3 +22,14 @@ export function nameFirstReply(actor: { phone: string; isStaff: boolean }, what:
  */
 export const ABOUT_ASK_FROM_REPLY = 5;
 export const aboutAskDue = (repliesSinceOnboarding: number, nameAskedNow: boolean, sessionIsIdle: boolean): boolean => repliesSinceOnboarding >= ABOUT_ASK_FROM_REPLY && !nameAskedNow && sessionIsIdle;
+
+/**
+ * "How did you hear about Unbarmore?" moved out of sign-up (30 Dec 2026: questions before the first result lost one in five new shops). It is asked once,
+ * from the 8th reply after sign-up, on a reply that carries no other question and no buttons of its own, and only when nothing else is waiting for an answer.
+ */
+export const HEARD_ASK_FROM_REPLY = 8;
+export const heardAskDue = (repliesSinceOnboarding: number, otherAskNow: boolean, sessionIsIdle: boolean, replyHasButtons: boolean): boolean =>
+  repliesSinceOnboarding >= HEARD_ASK_FROM_REPLY && !otherAskNow && sessionIsIdle && !replyHasButtons;
+
+/** The welcome, when the very first message was handled as work: one line at the end of that reply. */
+export const welcomeTail = (trialDays: number): string[] => ['', `👋 *Welcome to Unbarmore!* You have *${trialDays} days free*, no card. Keep sending me sales, expenses and debts like this, by voice note or text.`];

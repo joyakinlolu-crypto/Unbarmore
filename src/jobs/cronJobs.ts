@@ -42,6 +42,7 @@ import { periodRange } from '../flows/insights.js';
 import { buildWeeklyReport, reportTemplateParams, reportText, weeklyPushBody } from '../flows/reports.js';
 import { outreachDropJob, outreachIngestJob } from '../outreach/jobs.js';
 import { runWhatsAppHealth } from './waHealth.js';
+import { runConfirmNudges } from './confirmNudge.js';
 
 const TZ = 'Africa/Lagos';
 
@@ -54,6 +55,7 @@ export async function registerSchedules(): Promise<void> {
   await cronQueue.upsertJobScheduler('daily-checkin', { pattern: '0 21 * * *', tz: TZ }, { name: 'daily-checkin' });
   await cronQueue.upsertJobScheduler('daily-push', { pattern: '0 20 * * *', tz: TZ }, { name: 'daily-push' });
   await cronQueue.upsertJobScheduler('storage-cleanup', { pattern: '30 3 * * *', tz: TZ }, { name: 'storage-cleanup' });
+  await cronQueue.upsertJobScheduler('confirm-nudge', { pattern: '*/5 * * * *', tz: TZ }, { name: 'confirm-nudge' });   // an entry still waiting after 30 min: one "not saved yet" reminder
   await cronQueue.upsertJobScheduler('wa-health', { pattern: '*/15 * * * *', tz: TZ }, { name: 'wa-health' });   // WhatsApp blocked or replies not delivered → app + email alert
   await cronQueue.upsertJobScheduler('ledger-reconcile', { pattern: '*/5 * * * *', tz: TZ }, { name: 'ledger-reconcile' });   // applies delayed settlements/refunds within minutes of the database returning
   await cronQueue.upsertJobScheduler('outreach-ingest', { pattern: '30 5 * * *', tz: TZ }, { name: 'outreach-ingest' });   // internal growth engine: no-op unless OUTREACH_ENABLED=true
@@ -310,6 +312,7 @@ export function startCronWorker() {
       switch (job.name) {
         case 'hourly': return hourly();
         case 'ledger-reconcile': { const r = await reconcileOpenCharges(); if (r.applied || r.settled || r.refunded || r.ambiguous.length) console.log('[cron] ledger reconcile', JSON.stringify(r)); return; }
+        case 'confirm-nudge': { const r = await runConfirmNudges(); if (r.sent) console.log('[cron] confirm-nudge', JSON.stringify(r)); return; }
         case 'wa-health': { const o = await runWhatsAppHealth(); if (o.bad || o.told !== 'none') console.log('[cron] wa-health', JSON.stringify(o)); return; }
         case 'daily-morning': return dailyMorning();
         case 'renewal-reminders': { const r = await runRenewalReminders(Date.now(), env.ADMIN_PHONE ?? null); console.log('[cron] renewal reminders', JSON.stringify(r)); return; }

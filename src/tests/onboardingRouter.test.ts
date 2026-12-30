@@ -159,27 +159,24 @@ const midway = (state: string, payload: Record<string, unknown> = {}, biz: Recor
 };
 
 describe('first contact: explain, then ask for ONE TAP', () => {
-  it('a plain "Hi" gets what Unbarmore is and one tap (products, services or both), not a flyer or a debt task', async () => {
+  it('a plain "Hi" gets the shop at once: a two-line welcome and the first win, with NO setup questions in front of it', async () => {
     h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
     const r = await say(NEWBIE, 'Hi');
-    expect(r).toContain('Welcome to *Unbarmore*');
-    expect(r).toContain('who owes you');
-    expect(r).toContain('14 days free');
-    expect(r).toContain('One tap to start'); expect(r).not.toContain('quick questions');
-    expect(buttonIds(r)).toEqual(['ONB_KIND:products', 'ONB_KIND:services', 'ONB_KIND:both']);     // nothing to type before the first result
-    expect(r).not.toContain('What do you sell or do?');                                           // that is asked in words a few replies after the first win
+    expect(r).toContain('Welcome to *Unbarmore*'); expect(r).toContain('14 days free'); expect(r).toContain('No long forms');
+    expect(r).toContain('What do you forget most'); expect(buttonIds(r)).toEqual(['PAIN_OWE', 'PAIN_STOCK', 'PAIN_FOLLOW']);
+    expect(r).not.toContain('One tap to start'); expect(buttonIds(r).some((b) => b.startsWith('ONB_'))).toBe(false);   // no products/services/both, no "how did you hear"
     expect(r).not.toContain('What is your business name?');   // the NAME is asked after the first win
-    expect(r).not.toMatch(/Send ONE product photo|flyer Ankara|Femi owes/);
-    expect(lastState()).toBe('ONBOARDING_KIND');
-    expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'generic', skipHeard: false });
+    expect(lastState()).toBe('IDLE');
+    expect(h.state.redis.has(`heard_ask:${NEWBIE}`)).toBe(true);    // "how did you hear" is asked later, after the first win
+    expect(h.state.redis.has(`unnamed:${NEWBIE}`)).toBe(true);
   });
 
-  it('a flyer link is remembered for AFTER the questions, and a tagged link means "how did you hear" is already known', async () => {
+  it('a flyer link lands straight on the flyer task, and a tagged link means "how did you hear" is never asked', async () => {
     h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
     const r = await say(NEWBIE, 'Make a flyer for me #fb-flyer');
-    expect(r).toContain('One tap to start'); expect(buttonIds(r)).toEqual(['ONB_KIND:products', 'ONB_KIND:services', 'ONB_KIND:both']);
-    expect(r).not.toMatch(/Send ONE product photo/);
-    expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'flyer', skipHeard: true });
+    expect(r).toMatch(/Send ONE product photo/); expect(r).not.toContain('One tap to start');
+    expect(lastState()).toBe('IDLE');
+    expect(h.state.redis.has(`heard_ask:${NEWBIE}`)).toBe(false);
     expect(bizUpdates().some((u) => u.signup_source === 'fb-flyer')).toBe(true);
   });
 });
@@ -222,18 +219,18 @@ describe('arriving from the founder\'s outreach link: the promised task comes fi
     const r = await arrive('Make a receipt for my customer #outreach k7m2p9xa');
     expect(r).toContain('Welcome to *Unbarmore*'); expect(r).toContain('Your first customer receipt'); expect(r).toContain('then tap *Customer Receipt*'); expect(r).not.toMatch(/quick questions/);
     h.state.redis.clear(); session();
-    await arrive('Hi #receipt-fb');                                                                 // not an outreach link: the usual welcome and questions, with the receipt win remembered for AFTER them
-    expect(sessionWrites().at(-1)!.pending_payload).toMatchObject({ hook: 'receipt', skipHeard: true }); expect(lastState()).toBe('ONBOARDING_KIND');
+    const tag = await arrive('Hi #receipt-fb');                                                     // any tagged link now lands on its own first win too, with no questions first
+    expect(tag).toContain('Your first customer receipt'); expect(lastState()).toBe('IDLE');
   });
   it('the three new pain links land on their own first win, with no questions first', async () => {
     const alert = await arrive('Help me check a transfer alert #outreach k7m2p9xa'); expect(alert).toContain('Welcome to *Unbarmore*'); expect(alert).toContain('check a transfer alert'); expect(alert).not.toMatch(/quick questions/);
     h.state.redis.clear(); session(); const prices = await arrive('Help me never sell too cheap #outreach k7m2p9xa'); expect(prices).toContain('never sell too cheap'); expect(prices).not.toMatch(/quick questions/);
     h.state.redis.clear(); session(); const asked = await arrive('Remind me who asked my price #outreach k7m2p9xa'); expect(asked).toContain('does not go cold'); expect(asked).not.toMatch(/quick questions/);
   });
-  it('anyone else still gets the full welcome and the questions', async () => {
-    const other = await arrive('Hi #fb'); expect(other).toContain('One tap to start'); expect(lastState()).toBe('ONBOARDING_KIND');
+  it('everyone else now gets the same: welcome, then the first win, no questions', async () => {
+    const other = await arrive('Hi #fb'); expect(other).toContain('No long forms'); expect(other).not.toContain('One tap to start'); expect(lastState()).toBe('IDLE');
     h.state.redis.clear(); session(); h.state.log = [];
-    const plain = await arrive('Hi'); expect(plain).toContain('One tap to start'); expect(lastState()).toBe('ONBOARDING_KIND');
+    const plain = await arrive('Hi'); expect(plain).toContain('What do you forget most'); expect(lastState()).toBe('IDLE');
   });
   it('their answer to the task is handled normally: they are an ordinary shop now, not mid-questions', async () => {
     await arrive('Help me see what I really made #outreach k7m2p9xa');
@@ -501,7 +498,8 @@ describe('event kit', () => {
     h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
     const r = await say(NEWBIE, 'LCCI');
     expect(r).toContain('meet you at the *LCCI* event');
-    expect(r).toContain('One tap to start');   // the link already says how they heard, so "how did you hear" will be skipped
+    expect(r).toContain('No long forms');      // straight to the first win; the link already says how they heard
+    expect(h.state.redis.has(`heard_ask:${NEWBIE}`)).toBe(false);
     expect(writes('businesses').some((w) => (w.args as { heard_from?: string }).heard_from === 'lcci')).toBe(true);
   });
   it('EVENT shows who came through lcci, who has started using it, and the video line; fake test numbers are left out', async () => {
@@ -572,13 +570,13 @@ describe('9 PM check-in names entries that were never confirmed', () => {
 import { nameAskDue, nameFirstReply, needsBusinessName } from '../lib/nameGate.js';
 
 describe('the business NAME is asked AFTER the first win, never before it', () => {
-  it('a new person is asked for one tap first, and the "ask the name softly" counter does NOT start yet', async () => {
+  it('a new person gets the first win first, and the "ask the name softly" counter starts at once (the name comes on a later reply, never the first)', async () => {
     h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
     const r = await say(NEWBIE, 'Hi');
-    expect(r).toContain('One tap to start');
+    expect(r).toContain('What do you forget most');
     expect(r).not.toContain('What is your business name?');
-    expect(h.state.redis.has(`unnamed:${NEWBIE}`)).toBe(false);
-    expect(lastState()).toBe('ONBOARDING_KIND');
+    expect(h.state.redis.has(`unnamed:${NEWBIE}`)).toBe(true);
+    expect(lastState()).toBe('IDLE');
   });
   it('questions are answered with the shop still unnamed; when they finish, the first win arrives and the name counter starts', async () => {
     midway('ONBOARDING_REFERRAL', { hook: 'debt' }, { name: 'My Business' });
@@ -797,10 +795,20 @@ describe('sign-up is one tap, then the first win', () => {
     h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })]; await say(NEWBIE, 'Help me see what I really made #outreach k7m2p9xa');
     expect(h.state.redis.has(`about_ask:${NEWBIE}`)).toBe(true);
   });
-  it('a voice note as the very first message is told to tap first, with the buttons', async () => {
-    const { handle: h2 } = await import('../workers/messageWorker.js'); h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
+  it('a voice note as the very first message is recorded straight away (no "tap first, then send it again"), and the welcome rides on that reply', async () => {
+    const { handle: h2 } = await import('../workers/messageWorker.js');
+    h.state.tables.businesses = [business({ name: 'My Business', owner_phone: NEWBIE })];
+    let first = true;   // no shop on the first lookup (a brand-new number), the new shop on the second (createBusiness made it)
+    const realUsers = h.state.tables.business_users;
+    Object.defineProperty(h.state.tables, 'business_users', { configurable: true, get: () => (first ? [] : [{ id: 'u-new', business_id: h.state.tables.businesses[0]!.id, phone_number: NEWBIE, full_name: 'Newbie', role: 'owner', is_active: true, businesses: h.state.tables.businesses[0] }]), set: () => undefined });
+    h.state.heard = 'sold 2 lace to Mama Tunde for 40000'; brain({ intent: 'unknown' });
     const v = { from: NEWBIE, id: `m${++seq}`, type: 'audio', timestamp: String(Math.floor(Date.now() / 1000)), audio: { id: 'a1' } } as never;
-    const r = out(await h2(v, null)); expect(r).toContain('I got your voice note! Tap one below first'); expect(buttonIds(r)).toEqual(['ONB_KIND:products', 'ONB_KIND:services', 'ONB_KIND:both']);
+    const p = h2(v, null); first = false;
+    const r = out(await p);
+    Object.defineProperty(h.state.tables, 'business_users', { configurable: true, writable: true, value: realUsers });
+    expect(r).not.toContain('Tap one below first'); expect(buttonIds(r).some((b) => b.startsWith('ONB_KIND'))).toBe(false);
+    expect(h.state.routeCalls.length).toBe(1);                           // the voice note went to the brain, like any shop's
+    expect(h.state.redis.has(`welcome_tail:${NEWBIE}`)).toBe(true);   // the reply loop adds "Welcome to Unbarmore… 14 days free" to this same reply
   });
 });
 
@@ -839,5 +847,43 @@ describe('"what do you sell or do?" is asked a few replies after the first win',
   it('typing a sale instead of answering just records the sale (they are never trapped by the question)', async () => {
     midway('ONBOARDING_ABOUT', { late: true }, { name: 'Ada Fabrics' }); brain({ intent: 'LOG_TRANSACTION', transactions: [{ tx_type: 'sale', description: 'Lace', item_name: 'Lace', category: 'Sales', quantity: 2, unit_price_ngn: 20000, total_amount_ngn: 40000, amount_paid_ngn: 40000, payment_method: 'cash', customer_name: null }] });
     const r = await say(OWNER, 'sold 2 lace 40k cash'); expect(r).not.toContain('Thanks! 🙌 I will remember'); expect(lastState()).not.toBe('ONBOARDING_ABOUT');
+  });
+});
+
+describe('no questions before the first win (30 Dec 2026): what moved to later', () => {
+  const job = (body: string) => ({ data: { msg: text(OWNER, body), profileName: null }, id: `j${++seq}`, attemptsMade: 0, opts: { attempts: 1 }, getState: async () => 'active', moveToDelayed: async () => undefined, updateData: async () => undefined }) as never;
+  const sentText = () => sentTo(OWNER);
+  const armedHeard = () => { as('owner', { name: 'Ada Fabrics' }); session('IDLE', {}, OWNER); h.state.redis.clear(); h.state.redis.set(`heard_ask:${OWNER}`, '0'); h.state.fetches.length = 0; };
+  it('a typed sale as the very first message is work, not a greeting: it goes to the brain', async () => {
+    const { firstMessageIsWork } = await import('../workers/messageWorker.js');
+    expect(firstMessageIsWork('text', 'sold 2 bags rice 30k cash')).toBe(true);
+    expect(firstMessageIsWork('audio', '')).toBe(true); expect(firstMessageIsWork('image', '')).toBe(true);
+    expect(firstMessageIsWork('text', 'Hi')).toBe(false); expect(firstMessageIsWork('text', 'How does it work?')).toBe(false);
+  });
+  it('the welcome rides at the end of the first work reply, once', async () => {
+    as('owner', { name: 'My Business' }); session('IDLE', {}, OWNER); h.state.redis.clear(); h.state.tables.customers = CUSTOMERS;
+    h.state.redis.set(`welcome_tail:${OWNER}`, '1'); h.state.fetches.length = 0;
+    await processInbound(job('MY CLIENTS'));
+    expect(sentText()).toContain('Welcome to Unbarmore!'); expect(sentText()).toContain('14 days free');
+    h.state.fetches.length = 0; await processInbound(job('MY CLIENTS'));
+    expect(sentText()).not.toContain('Welcome to Unbarmore!');
+  });
+  it('"how did you hear" is asked once, from the 8th reply, with its own buttons; tapping one says thank you, saves it, and sends no second welcome', async () => {
+    armedHeard(); h.state.tables.customers = CUSTOMERS;
+    for (let i = 1; i <= 7; i++) { await processInbound(job('MY CLIENTS')); expect(sentText(), `reply ${i}`).not.toContain('how did you hear'); }
+    h.state.fetches.length = 0; await processInbound(job('MY CLIENTS'));
+    expect(sentText()).toContain('how did you hear about Unbarmore'); expect(sentText()).toContain('ONB_SRC:radio');
+    expect(sessionWrites().at(-1)).toMatchObject({ current_state: 'ONBOARDING_REFERRAL', pending_payload: { late: true } });
+    expect(h.state.redis.has(`heard_ask:${OWNER}`)).toBe(false);
+    session('ONBOARDING_REFERRAL', { late: true, hook: 'generic', _at: Date.now() }, OWNER);
+    const r = await press(OWNER, 'ONB_SRC:radio');
+    expect(r).toContain('Thank you'); expect(r).not.toContain('Welcome'); expect(r).not.toContain('What do you forget most');
+    expect(bizUpdates().some((u) => u.heard_from === 'radio')).toBe(true); expect(lastState()).toBe('IDLE');
+  });
+  it('a sale typed instead of answering is simply recorded: nobody is trapped by the late question', async () => {
+    as('owner', { name: 'Ada Fabrics' }); session('ONBOARDING_REFERRAL', { late: true, hook: 'generic', _at: Date.now() }, OWNER);
+    brain({ intent: 'unknown' });
+    await say(OWNER, 'sold 2 lace 40k to Mama Tunde');
+    expect(h.state.routeCalls.length).toBe(1);
   });
 });

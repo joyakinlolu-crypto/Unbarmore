@@ -87,7 +87,7 @@ import { displayPhone } from '../lib/phone.js';
 import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, plainNameCandidate, UNNAMED_BUSINESS } from '../lib/businessName.js';
-import { aboutAskDue, nameAskDue } from '../lib/nameGate.js';
+import { aboutAskDue, heardAskDue, nameAskDue, welcomeTail } from '../lib/nameGate.js';
 import { forgetPhoto, markPhotoUsed, recallPhoto, rememberPhoto, shouldKeepPhoto } from '../lib/lastPhoto.js';
 import { askNameAndPriceForPhoto, flyerFromRememberedPhoto, photoNextStepReply } from '../flows/flyerFromPhoto.js';
 import { parseBrandCommand } from '../lib/brandColour.js';
@@ -243,6 +243,8 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
           const n = await redis.scard(UNNAMED_COUNT_KEY(phone));
           if (nameAskDue(n)) { nameAskedNow = true; r.text('', '📝 One more thing: what is your business name? Reply like: _my business is Ada Fabrics_. It shows on your receipts, invoices and flyers.'); await redis.set(NAME_ASKED_KEY(phone), '1', 'EX', 86_400); }
         }
+        if ((await redis.get(WELCOME_TAIL_KEY(phone)).catch(() => null)) !== null) { await redis.del(WELCOME_TAIL_KEY(phone)).catch(() => 0); r.text(...welcomeTail(TRIAL_DAYS)); }
+        let aboutAskedNow = false;
         // Sign-up is one tap now, so "what do you sell or do?" is asked here, in words, a few replies after the first win. Once, and only when nothing else is waiting for an answer.
         if ((await redis.get(ABOUT_ASK_KEY(phone))) !== null) {
           await redis.sadd(ABOUT_COUNT_KEY(phone), msg.id);
@@ -251,6 +253,18 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
             r.text('', ...aboutQuestion(null));
             await setSession(phone, 'ONBOARDING_ABOUT', { late: true, hook: 'generic' });      // anything else they type (a sale, a command) simply carries on as normal
             await redis.del(ABOUT_ASK_KEY(phone), ABOUT_COUNT_KEY(phone));
+            aboutAskedNow = true;
+          }
+        }
+        // "How did you hear about Unbarmore?" (no longer asked at sign-up): once, later, with its own buttons, on a reply that has none.
+        if (!aboutAskedNow && (await redis.get(HEARD_ASK_KEY(phone))) !== null) {
+          await redis.sadd(HEARD_COUNT_KEY(phone), msg.id);
+          const idle = (await getSession(phone).catch(() => null))?.current_state === 'IDLE';
+          if (heardAskDue(await redis.scard(HEARD_COUNT_KEY(phone)), nameAskedNow, idle, r.isInteractive)) {
+            r.text('', '🙏 *Quick one: how did you hear about Unbarmore?* Tap one, or type it: _Instagram_, _a friend_, or the *name or phone number* of the person who told you, so they get thanked.')
+              .button('ONB_SRC:facebook', '📘 Facebook').button('ONB_SRC:radio', '📻 Radio').button('ONB_SKIP', 'Skip');
+            await setSession(phone, 'ONBOARDING_REFERRAL', { late: true, hook: 'generic' });   // a sale typed instead simply carries on as normal (leaveOnboarding)
+            await redis.del(HEARD_ASK_KEY(phone), HEARD_COUNT_KEY(phone));
           }
         }
         await sendReplySafely(r, phone, `reply:${msg.id}`);             // at most once, even if this job runs again after a crash
@@ -285,10 +299,16 @@ export async function handle(msg: WaInboundMessage, profileName: string | null):
     const cmd = await adminPayoutCommand(phone, msg.text?.body ?? ''); // PAYOUTS · PAID WD-XXXXXX · REJECT WD-XXXXXX
     if (cmd) { if (cmd.userNotice) await sendReplySafely(cmd.userNotice.reply, cmd.userNotice.to); return cmd.reply; }
   }
-  const actor = await resolveActor(phone);
+  let actor = await resolveActor(phone);
   let session = await getSession(phone);
 
-  if (!actor) return onboarding(msg, session, profileName);
+  if (!actor) {
+    const first = await onboarding(msg, session, profileName);
+    if (first !== RERUN_AS_SHOP) return first;
+    actor = await resolveActor(phone);                    // the shop now exists: handle the first message like any other
+    session = await getSession(phone);
+    if (!actor) return reply(phone).text('Welcome to Unbarmore! Send that again in a moment and I will record it.');
+  }
   bindUsageToBusiness(actor.business.id); // from here on, AI work is attributed to this shop in the usage log
   if (!actor.isStaff) {
     // Staff actions that happened while the owner was outside the free window are handed over now, once.
@@ -526,12 +546,19 @@ const PHOTO_USED_KEY = (mediaId: string) => `photo_used:${mediaId}`;   // a phot
 const UNNAMED_KEY = (phone: string) => `unnamed:${phone}`;
 /** The bot just asked "what is your business name?" (24 hours): a plain name sent now is probably the answer, so it is checked with one tap. */
 const NAME_ASKED_KEY = (phone: string) => `nameasked:${phone}`;
+const HEARD_ASK_KEY = (phone: string) => `heard_ask:${phone}`;          // set at sign-up when we do not know how they heard: asked a few replies after the first win
+const HEARD_COUNT_KEY = (phone: string) => `heard_ids:${phone}`;
+const WELCOME_TAIL_KEY = (phone: string) => `welcome_tail:${phone}`;    // their first message was handled as work: add the welcome line to that reply
+/** onboarding() created the shop and the first message should now be handled as a normal shop message. */
+const RERUN_AS_SHOP = Symbol('rerun-as-shop');
+/** A first message that is already real work: a voice note, a photo or document, or a typed sale/expense. */
+export const firstMessageIsWork = (type: string, text: string): boolean => type === 'audio' || type === 'image' || type === 'document' || (type === 'text' && looksLikeLedgerEntry(text));
 const NAME_CAND_KEY = (phone: string) => `namecand:${phone}`;
 const ABOUT_ASK_KEY = (phone: string) => `about_ask:${phone}`;          // set when sign-up ended without "what do you sell?": it is asked a few replies later
 const ABOUT_COUNT_KEY = (phone: string) => `about_ids:${phone}`;
 const UNNAMED_COUNT_KEY = (phone: string) => `unnamed_ids:${phone}`;   // a SET of message ids (the old key held a plain counter: a new name avoids a WRONGTYPE clash)
 
-async function onboarding(msg: WaInboundMessage, session: Session, profileName: string | null): Promise<Reply> {
+async function onboarding(msg: WaInboundMessage, session: Session, profileName: string | null): Promise<Reply | typeof RERUN_AS_SHOP> {
   const phone = msg.from;
   const text = msg.text?.body?.trim() ?? '';
 
@@ -552,19 +579,20 @@ async function onboarding(msg: WaInboundMessage, session: Session, profileName: 
     // They already told us how they heard (a tagged link or a referral code): do not ask again. Otherwise it is question 3.
     const heardKnown = !!arrival.source || !!referrer || !!code;
     if (arrival.source) await updateBusiness(biz.id, { heard_from: arrival.source }).catch(() => undefined);   // migration 030 not run yet: skip quietly
-    // From the founder's own outreach link: they were promised one small task, so give it NOW (a two-line welcome, then the first win for that link). The shop questions are not
-    // asked first; the business name is still asked softly after their first result. A voice note cannot be used before setup, so it keeps the full questions below.
-    if (arrival.source === 'outreach' && msg.type !== 'audio') {
-      await setSession(phone, 'IDLE', {}, biz.id);
-      await redis.del(UNNAMED_COUNT_KEY(phone)); await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400); await armAboutAsk(phone, null);
-      return welcomeDone(phone, biz.name, referrer, arrival.hook, null, null, shortWelcomeLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code));
+    // NO QUESTIONS FIRST (from 30 Dec 2026). The live data showed one in five new shops quit at the setup questions (products/services, how they heard)
+    // before they ever saw a result. Now every arrival gets the shop at once: a two-line welcome and the first win to copy. "How did you hear" is asked
+    // a few replies AFTER the first win (see HEARD_ASK_KEY in the reply loop), and the business name and what they sell are asked later, as before.
+    await setSession(phone, 'IDLE', {}, biz.id);
+    await redis.del(UNNAMED_COUNT_KEY(phone)); await redis.set(UNNAMED_KEY(phone), '0', 'EX', 14 * 86_400); await armAboutAsk(phone, null);
+    if (!heardKnown) { await redis.del(HEARD_COUNT_KEY(phone)); await redis.set(HEARD_ASK_KEY(phone), '0', 'EX', 14 * 86_400); }
+    // Their very first message is already work (a voice note, a photo, "sold 2 bags rice 30k"): do it now instead of asking them to send it again.
+    // The welcome line rides at the end of that same reply (WELCOME_TAIL_KEY), so it is still one message.
+    if (firstMessageIsWork(msg.type, text) && !code && !arrival.source && arrival.hook === 'generic') {   // a pre-filled link message ("Help me track who owes me #outreach…") is an arrival, not a sale
+      await redis.set(WELCOME_TAIL_KEY(phone), '1', 'EX', 600);
+      return RERUN_AS_SHOP;
     }
-    // The business NAME is asked after the first result, not before it (the shop stays "My Business" until then; see askNameAfterFirstWin).
-    await setSession(phone, 'ONBOARDING_KIND', { hook: arrival.hook, skipHeard: heardKnown }, biz.id);
-    const intro = introLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code, heardKnown ? 2 : 3, arrival.source);
-    // They opened with a voice note: it cannot be used before the shop is set up, so say so kindly. One tap first, then send it again and it is recorded.
-    return reply(phone).text(...(msg.type === 'audio' ? ['🎙️ I got your voice note! Tap one below first, then send it again and I will record it.', '', ...intro] : intro))
-      .button('ONB_KIND:products', '🛍️ Products').button('ONB_KIND:services', '🛠️ Services').button('ONB_KIND:both', '🔀 Both');
+    const hello = shortWelcomeLines(profileName ? profileName.split(' ')[0]! : null, !!referrer || !!code);
+    return welcomeDone(phone, biz.name, referrer, arrival.hook, null, null, arrival.source === 'lcci' ? [hello[0]!, '🏛️ Great to meet you at the *LCCI* event!', ...hello.slice(1)] : hello);
   }
 
   if (session.current_state === 'ONBOARDING_NAME') {
@@ -718,6 +746,8 @@ async function startNameAsk(actor: Actor): Promise<void> {
 
 async function finishOnboarding(actor: Actor, referredBy: string | null, p: Record<string, unknown>): Promise<Reply> {
   await setSession(actor.phone, 'IDLE', {});
+  // Asked late (after the first win, see HEARD_ASK_KEY): they are already using the app, so just say thank you. No second welcome.
+  if (p.late) return reply(actor.phone).text(`🙏 Thank you!${referredBy ? ` *${referredBy}* will be thanked for sending you.` : ''} Carry on: send your next sale or expense any time.`);
   await startNameAsk(actor);
   await armAboutAsk(actor.phone, aboutOf(p));
   const done = welcomeDone(actor.phone, actor.business.name, referredBy, hookOf(p), aboutOf(p), kindOf(p));
