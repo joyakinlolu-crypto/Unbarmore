@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getAnySession } from '@/lib/auth';
 import { ngn, waLink } from '@/lib/format';
+import { LEGAL, REG_ID } from '@/lib/legal';
 import { firstMessage, LITE_FEATURES, LITE_NOT_INCLUDED, liteOnSale, SITE_PRICES as P } from '@/lib/pricing';
 import { botNumber } from '@/lib/whatsapp';
 
@@ -283,8 +284,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         </div>
       </section>
 
-      <footer className="flex flex-wrap items-center justify-center gap-4 py-6 text-xs text-slate-500">
-        <Link href="/privacy" className="underline">Privacy</Link><Link href="/terms" className="underline">Terms</Link><Link href="/login" className="underline">Log in</Link><span>© Unbarmore</span>
+      <footer className="space-y-2 py-6 text-center text-xs text-slate-500">
+        <p className="flex flex-wrap items-center justify-center gap-4"><Link href="/privacy" className="underline">Privacy</Link><Link href="/terms" className="underline">Terms</Link><Link href="/login" className="underline">Log in</Link></p>
+        <p className="px-5">© {LEGAL.company}{REG_ID ? ` · ${REG_ID}` : ''}{LEGAL.address ? ` · ${LEGAL.address}` : ''} · <a className="underline" href={`mailto:${LEGAL.email}`}>{LEGAL.email}</a></p>
       </footer>
 
       <a href={go} className="fixed inset-x-4 bottom-4 z-10 mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl bg-profit py-3.5 font-bold text-white shadow-xl sm:hidden">💬 Start free on WhatsApp</a>

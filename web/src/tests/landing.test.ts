@@ -59,6 +59,14 @@ describe('the family testimonial is disclosed as family', () => {
 
 describe('the headline leads with money clarity (approved), and keeps the old headline as the line under it', () => {
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  it('the footer shows the registered company exactly as on the CAC certificate (Meta business verification checks this)', async () => {
+    const { LEGAL, REG_ID } = await import('@/lib/legal');
+    expect(LEGAL.company).toBe('Unbarmore Technologies Limited');
+    expect(REG_ID).toBe('RC 10042957');
+    expect(LEGAL.address).toBe('Plot 9 and 10, Bamigbose Layout, Sawmill, Old Ife Road, Ibadan, Oyo State, Nigeria');
+    expect(LEGAL.email).toBe('admin@unbarmore.com');
+    expect(page).toMatch(/<footer[\s\S]*LEGAL\.company[\s\S]*REG_ID[\s\S]*LEGAL\.address[\s\S]*LEGAL\.email[\s\S]*<\/footer>/);
+  });
   it('h1 is "Stop guessing where your money went." and the losses line follows it', () => {
     expect(page).toMatch(/<h1[^>]*>Stop guessing where your money went\.<\/h1>\s*<p[^>]*>Stop losing sales, uncollected debts and repeat customers\.<\/p>/);
     expect(page.match(/<h1/g)).toHaveLength(1);
