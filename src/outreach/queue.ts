@@ -6,7 +6,7 @@ import { replyFor, waMeFor } from './messages.js';
 import { dueMorning } from './time.js';
 import { chatLink } from './replies.js';
 import { cleanArea, displayName } from './scripts.js';
-import type { Lead, Step } from './types.js';
+import { DAILY_SEND_CAP, LAST_STEP, type Lead, type Step } from './types.js';
 
 /**
  * The daily drop: today's new leads (step 1) and the follow-ups that are due (step 2 two days after step 1, step 3 three days after step 2), as ONE message.
@@ -14,7 +14,7 @@ import type { Lead, Step } from './types.js';
  * Asking again the same day gives the SAME drop (nobody is queued twice). Leads that were dropped and never sent go back to the queue the next day.
  */
 const MAX_CHARS = 3_700;
-const FOLLOWUP_CAP = 30;
+const FOLLOWUP_CAP = 5;
 const NUDGE_CAP = 10;
 
 export const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '0%');
@@ -34,7 +34,7 @@ const linkFor = (l: Lead, step: Step, cfg: OutreachConfig) => (cfg.linkBase ? `$
 const labelFor = (l: Lead, kind = false) => `${displayName(l.business_name).slice(0, 30)}${kind && l.category ? ` · ${String(l.category).slice(0, 24)}` : ''}${cleanArea(l.city_area) ? ` · ${cleanArea(l.city_area)}` : ''}`;      // Acenook shows the Maps category too, so a wrong kind of business is seen at a glance
 
 /** The step a lead is due for: what its drop asked for, else the next one. */
-export const stepFor = (l: Lead): Step => (Math.min(3, Math.max(1, l.dropped_step ?? l.sequence_step + 1)) as Step);
+export const stepFor = (l: Lead): Step => (Math.min(LAST_STEP, Math.max(1, l.dropped_step ?? l.sequence_step + 1)) as Step);
 
 /**
  * Today's new leads, a fair share from each search instead of strictly oldest-first. Oldest-first meant one big search (100 fashion shops) used up every drop for a
@@ -78,7 +78,7 @@ export async function autoMarkOpenedAsSent(repo: OutreachRepo, today: string): P
   for (const [k, ls] of groups) {
     const [step, day] = [Number(k.split('|')[0]) as Step, k.split('|')[1]!];
     const at = new Date(`${day}T12:00:00+01:00`);
-    await repo.markSent(ls.map((l) => l.id), step, at.toISOString(), step === 1 ? dueMorning(at, 2) : step === 2 ? dueMorning(at, 3) : null);
+    await repo.markSent(ls.map((l) => l.id), step, at.toISOString(), step < LAST_STEP ? dueMorning(at, 2) : null);
   }
   return opened;
 }
@@ -92,7 +92,7 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
     const due = await repo.dueFollowups(now.toISOString(), FOLLOWUP_CAP);
     const fresh = interleaveBySearch(await repo.freshQueue(Math.max(cfg.batchSize, 300)), cfg.batchSize);      // a fair share from each search, oldest first within it
     const nudges = await repo.dueReplyNudges(now.toISOString(), NUDGE_CAP);      // warm people first: they already answered
-    const picked: { lead: Lead; step: Step }[] = [...nudges.map((l) => ({ lead: l, step: 1 as Step })), ...fresh.map((l) => ({ lead: l, step: 1 as Step })), ...due.map((l) => ({ lead: l, step: Math.min(3, l.sequence_step + 1) as Step }))];
+    const picked: { lead: Lead; step: Step }[] = [...nudges.map((l) => ({ lead: l, step: 1 as Step })), ...fresh.map((l) => ({ lead: l, step: 1 as Step })), ...due.filter((l) => l.sequence_step < LAST_STEP).map((l) => ({ lead: l, step: Math.min(LAST_STEP, l.sequence_step + 1) as Step }))].slice(0, DAILY_SEND_CAP);
     let used = 0; const take: typeof picked = [];
     for (const p of picked) { const len = labelFor(p.lead, cfg.campaign === 'acenook').length + (cfg.linkBase ? cfg.linkBase.length + 12 : 600) + 12; if (used + len > MAX_CHARS) break; used += len; take.push(p); }
     await repo.assignDrop(take.map((p, i) => ({ id: p.lead.id, step: p.step, no: i + 1 })), today);
@@ -107,6 +107,7 @@ export async function buildDrop(repo: OutreachRepo, cfg: OutreachConfig, now: Da
   const line = (l: Lead) => `${l.drop_no}. ${isNudge(l) ? '' : stepFor(l) > 1 ? `↩ Step ${stepFor(l)} · ` : ''}${labelFor(l, cfg.campaign === 'acenook')} ${linkFor(l, stepFor(l), cfg)}`;
   const body = [
     `📣 *${acenook ? 'Acenook outreach drop' : 'Outreach drop'} · ${day}${part === 'am' ? ' · part 1 of 2 (morning)' : part === 'pm' ? ' · part 2 of 2 (afternoon)' : ''}*`,
+    '🐢 *Send one at a time, about 2 minutes apart.* Sending many in one stretch is what WhatsApp flags as spam.',
     ...(part === 'all' ? [] : [part === 'am' ? `Send these a few minutes apart, not all at once. Part 2 (${total - leads.length} more) comes at ${AFTERNOON_DROP_AT}, so you never message everyone in one stretch.` : 'Send these a few minutes apart, not all at once. Same list as this morning, so the numbers carry on from part 1.']),
     ...(cfg.linkBaseProblem ? [`⚠️ ${cfg.linkBaseProblem}, so these links are long. Set it in Railway to this server's real address (Settings → Networking → Public Domain) for short links.`] : []),
     ...(part === 'pm' ? [] : funnelLines(f, shops, cfg.campaign)),

@@ -1,6 +1,6 @@
 import { PRICES_NGN, TRIAL_DAYS } from '../config/plans.js';
 import { sourceLink } from '../lib/source.js';
-import { displayName, OPT_OUT_LINE, questionKind } from './scripts.js';
+import { displayName, ghostVideoLink, OPT_OUT_LINE, questionKind } from './scripts.js';
 import type { Lead } from './types.js';
 
 /**
@@ -10,7 +10,7 @@ import type { Lead } from './types.js';
  */
 export type Content = 'profit' | 'debts' | 'alert' | 'prices' | 'balance' | 'asked' | 'receipt';
 /** 'both' = they chose 1 and 2; '13', '23' and '123' = the other combinations. */
-export type ReplyKey = '1' | '2' | '3' | Content | 'both' | '13' | '23' | '123' | 'customers' | 'none' | 'fine' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge';
+export type ReplyKey = '1' | '2' | '3' | Content | 'both' | '13' | '23' | '123' | 'customers' | 'none' | 'fine' | 'yes' | 'who' | 'how' | 'price' | 'no' | 'nudge' | 'video';
 
 export { clarityFromIso, questionFromIso, questionVersion, type QuestionVersion } from './questionVersion.js';
 import { questionVersion } from './questionVersion.js';
@@ -32,6 +32,7 @@ const ALIASES: Record<string, ReplyKey> = {
   none: 'none', neither: 'none', nothing: 'none',
   customers: 'customers', customer: 'customers', new: 'customers', quiet: 'customers', winback: 'customers',
   yes: 'yes', y: 'yes', link: 'yes', setup: 'yes',
+  video: 'video', watch: 'video',
   who: 'who',
   how: 'how', number: 'how',
   price: 'price', cost: 'price', much: 'price',
@@ -79,6 +80,7 @@ export const REPLY_MENU = [
   'REPLY 3 fine: they said all is well or not now (a warm goodbye with a free-receipt offer, no check-in, NOT opted out)',
   'REPLY 3 customers: they answered the OLD question ("getting new customers"), or want better or returning customers',
   'REPLY 3 yes: they want the setup link',
+  'REPLY 3 video: they replied VIDEO (the follow-up offers it): the 50-second video, then the setup link',
   'REPLY 3 who: "who is this?"',
   'REPLY 3 how: "how did you get my number?"',
   'REPLY 3 price: "how much?"',
@@ -87,7 +89,7 @@ export const REPLY_MENU = [
 ];
 
 /** Answers after which we wait: they have not signed up, so ONE gentle check-in (with the link again) comes back in the drop two days later. (After "how did you get my number" we do not nudge.) */
-export const NUDGE_AFTER: ReadonlySet<ReplyKey> = new Set(['1', '2', '3', 'profit', 'debts', 'alert', 'prices', 'balance', 'asked', 'receipt', 'both', '13', '23', '123', 'customers', 'who', 'price']);
+export const NUDGE_AFTER: ReadonlySet<ReplyKey> = new Set(['video', '1', '2', '3', 'profit', 'debts', 'alert', 'prices', 'balance', 'asked', 'receipt', 'both', '13', '23', '123', 'customers', 'who', 'price']);
 export const NUDGE_DAYS = 2;
 
 const naira = (n: number) => `N${n.toLocaleString('en-NG')}`;
@@ -128,7 +130,7 @@ const ALSO: Record<Content, string> = {
 export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): string {
   const name = displayName(lead.business_name);
   /** The ending of an answer: the link goes in the SAME message (they already answered our question), so there is no extra round trip. */
-  const tryIt = (k: ReplyKey) => { const link = setupLinkFor(lead, botNumber, k); return link ? `Takes 2 minutes, free for ${TRIAL_DAYS} days: ${link}` : `Reply YES and I will send you the 2-minute setup link. It is free for ${TRIAL_DAYS} days.`; };
+  const tryIt = (k: ReplyKey, video = true) => { const link = setupLinkFor(lead, botNumber, k); return (video ? `See what it does in 50 seconds: ${ghostVideoLink(lead)}\n\n` : '') + (link ? `Takes 2 minutes, free for ${TRIAL_DAYS} days: ${link}` : `Reply YES and I will send you the 2-minute setup link. It is free for ${TRIAL_DAYS} days.`); };
   const starter = PRICES_NGN.starter_5k;
   switch (key) {
     case '1': case '2': case '3': return replyText(contentFor(key, lead), lead, botNumber);
@@ -142,9 +144,9 @@ export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): 
       // The topics are the ones THIS shop was asked about. Only the old two-option question keeps the old "profit and who owes you" answer.
       if (questionVersion(lead) !== 'old') {
         const [first, ...more] = COMBO_DIGITS[key]!.map((d) => contentFor(d, lead));
-        return `Thank you ${name}! Those ${more.length === 2 ? 'three' : 'two'} often come together. Start with this one: ${TRY[first!]} ${more.map((c) => ALSO[c]).join(' ')} ${tryIt(key)}`;
+        return `Thank you ${name}! Those ${more.length === 2 ? 'three' : 'two'} often come together. Start with this one: ${TRY[first!]} ${more.map((c) => ALSO[c]).join(' ')} ${tryIt(key, false)}`;
       }
-      return `Thank you ${name}! Those two usually go together. To see it with your own numbers, send Unbarmore a sale, an expense and someone who owes you, like "sold 2 bags 30k, bought fuel 4k, Ngozi owes me 15k". It shows what you made and writes the reminder for Ngozi, ready to forward. ${tryIt('both')}`;
+      return `Thank you ${name}! Those two usually go together. To see it with your own numbers, send Unbarmore a sale, an expense and someone who owes you, like "sold 2 bags 30k, bought fuel 4k, Ngozi owes me 15k". It shows what you made and writes the reminder for Ngozi, ready to forward. ${tryIt('both', false)}`;
     }
     case 'none': return `Thank you ${name}! Good to hear. Out of curiosity, what is the one thing in your business that takes the most time or money every week? Tell me, and I will tell you honestly whether Unbarmore can help. If it cannot, no problem at all.`;
     case 'fine': { const link = setupLinkFor(lead, botNumber, 'fine'); return `Glad to hear it, ${name}! If you ever want a clean, professional receipt or invoice to send a customer, Unbarmore makes it for you, free: just tell Unbarmore the sale${link ? ` here: ${link}` : ''}. No pressure, and have a great week.`; }
@@ -154,6 +156,7 @@ export function replyText(key: ReplyKey, lead: Lead, botNumber: string | null): 
       const link = setupLinkFor(lead, botNumber);
       return link ? `Here it is: ${link} Just send that message and Unbarmore will guide you from there.` : 'Here it is. (The setup link is not available: WHATSAPP_DISPLAY_NUMBER is not set.)';
     }
+    case 'video': { const link = setupLinkFor(lead, botNumber); return `Here it is, ${name}, 50 seconds: ${ghostVideoLink(lead)}${link ? `\n\nIf it looks useful, it is free for ${TRIAL_DAYS} days, no card: ${link}` : ''}`; }
     case 'who': return 'Sorry for the surprise! I am from Unbarmore. We make a WhatsApp assistant that helps small businesses track sales and profit, collect what customers owe you and make flyers. I found your business on Google Maps. If you would rather not hear from me, just say STOP.';
     case 'how': return 'I found your business listing on Google Maps. I am sorry if this was unwelcome. Reply STOP and I will not message you again.';
     case 'price': return `It is free for ${TRIAL_DAYS} days. After that Starter is ${naira(starter.monthly)} a month, or ${naira(starter.annual)} a year (two months free). Try it with one real sale or one customer who owes you. ${tryIt('yes')}`;

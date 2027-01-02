@@ -54,7 +54,7 @@ describe('the same shop is never dropped twice because SENT BATCH was forgotten'
     expect(d3.leads.filter((l) => l.sequence_step === 1 && l.status === 'active').map((l) => l.business_name).sort()).toEqual(['Daisy Apparel', 'Zotenna Designs']);
     tap('Zotenna Designs', '2026-12-16T09:00:00Z');
     await buildDrop(repo, CFG(), new Date('2026-12-17T07:30:00Z'));
-    expect(named('Zotenna Designs')).toMatchObject({ sequence_step: 2, status: 'active' });
+    expect(named('Zotenna Designs')).toMatchObject({ sequence_step: 2, status: 'completed' });   // step 2 is the last message now
     expect(named('Daisy Apparel').sequence_step).toBe(1);
   });
   it('a link opened BEFORE its drop day (an old tap) does not count; asking for the same drop twice does not mark anything twice', async () => {

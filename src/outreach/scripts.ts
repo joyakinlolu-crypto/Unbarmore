@@ -11,6 +11,9 @@ import type { Lead, Step } from './types.js';
  *  - No invented proof: the "someone recovered ₦X" line and the "closing this week" line exist ONLY if VERIFIED_WIN_CLAIM / BATCH_DEADLINE_CLAIM are set to something real.
  *  - Small wording variations per lead (chosen by its code, so the same lead always gets the same text) so that hundreds of messages are not word-for-word identical.
  */
+/** The Ghost Money video page on the website; the lead's code rides along so its button credits the sign-up to this lead. Plain URL, no tracking beyond the code. */
+export const GHOST_VIDEO_URL = 'https://unbarmore.com/ghost';
+export const ghostVideoLink = (lead: Pick<Lead, 'code'>): string => `${GHOST_VIDEO_URL}?c=${lead.code}`;
 export const OPT_OUT_LINE = "Reply STOP and I won't message you again.";
 
 const hash = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
@@ -94,10 +97,12 @@ export function renderMessage(lead: Lead, step: Step, cfg: Pick<OutreachConfig, 
   const claim = cfg.verifiedWinClaim ? stripUrls(fill(cfg.verifiedWinClaim, lead)) : '';
   const deadline = cfg.batchDeadlineClaim ? stripUrls(fill(cfg.batchDeadlineClaim, lead)) : '';
   if (step === 2) {
-    const t = tipFor(lead), hello2 = pick(lead.code, 4, ['Good morning', 'Hello'] as const);
+    // The one follow-up (2 Jan 2027): proof instead of a tip (the old tip brought 4 replies from 85). No link in a message to someone who has not
+    // answered (that reads as spam): they reply VIDEO and the answer carries the link.
+    const hello2 = pick(lead.code, 4, ['Good morning', 'Hello'] as const);
     return paragraphs(
       `${hello2} ${name}, ${cfg.senderName || 'Joy'} from Unbarmore again. No pressure.`,
-      `${t.tip} ${t.offer}`,
+      'I made a 50-second video of what Unbarmore does for a shop like yours. Reply VIDEO and I will send it.',
       claim,
       `Reply YES and I will send the 2-minute link. It is free for ${TRIAL_DAYS} days.`,
       OPT_OUT_LINE,
