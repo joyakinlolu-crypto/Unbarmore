@@ -88,6 +88,7 @@ import { alertAdmin, classifyGeminiError } from '../lib/alerts.js';
 import { bindUsageToBusiness } from '../lib/usage.js';
 import { extractBusinessName, isUnnamed, looksLikeBusinessName, plainNameCandidate, UNNAMED_BUSINESS } from '../lib/businessName.js';
 import { aboutAskDue, heardAskDue, nameAskDue, welcomeTail } from '../lib/nameGate.js';
+import { firstWinGuide } from '../flows/firstWin.js';
 import { forgetPhoto, markPhotoUsed, recallPhoto, rememberPhoto, shouldKeepPhoto } from '../lib/lastPhoto.js';
 import { askNameAndPriceForPhoto, flyerFromRememberedPhoto, photoNextStepReply } from '../flows/flyerFromPhoto.js';
 import { parseBrandCommand } from '../lib/brandColour.js';
@@ -245,6 +246,7 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
         }
         if ((await redis.get(WELCOME_TAIL_KEY(phone)).catch(() => null)) !== null) { await redis.del(WELCOME_TAIL_KEY(phone)).catch(() => 0); r.text(...welcomeTail(TRIAL_DAYS)); }
         let aboutAskedNow = false;
+        let heardAskedNow = false;
         // Sign-up is one tap now, so "what do you sell or do?" is asked here, in words, a few replies after the first win. Once, and only when nothing else is waiting for an answer.
         if ((await redis.get(ABOUT_ASK_KEY(phone))) !== null) {
           await redis.sadd(ABOUT_COUNT_KEY(phone), msg.id);
@@ -265,6 +267,16 @@ export async function processInbound(job: Job<InboundJobData>, token?: string): 
               .button('ONB_SRC:facebook', '📘 Facebook').button('ONB_SRC:radio', '📻 Radio').button('ONB_SKIP', 'Skip');
             await setSession(phone, 'ONBOARDING_REFERRAL', { late: true, hook: 'generic' });   // a sale typed instead simply carries on as normal (leaveOnboarding)
             await redis.del(HEARD_ASK_KEY(phone), HEARD_COUNT_KEY(phone));
+            heardAskedNow = true;
+          }
+        }
+        // First-win guide: a new shop with no saved entry yet gets ONE next step on replies that have nothing else waiting (src/flows/firstWin.ts).
+        if (!nameAskedNow && !aboutAskedNow && !heardAskedNow) {
+          const who = await resolveActor(phone).catch(() => null);
+          if (who) {
+            const idle = (await getSession(phone).catch(() => null))?.current_state === 'IDLE';
+            const lines = await firstWinGuide({ phone, shop: who.business, isStaff: who.isStaff, replyText: JSON.stringify(r.toPayload()), replyHasButtons: r.isInteractive, sessionIdle: idle, inboundText: msg.text?.body ?? '' });
+            if (lines) r.text(...lines);
           }
         }
         await sendReplySafely(r, phone, `reply:${msg.id}`);             // at most once, even if this job runs again after a crash
