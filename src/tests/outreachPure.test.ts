@@ -144,20 +144,13 @@ describe('the follow-ups: a tip for the kind of shop, then one word to reply', (
   const retail = (code: string) => ({ ...lead(), code, search_query: 'pharmacies in Ibadan', category: 'Pharmacy' }) as Lead;
   const orders = (code: string) => ({ ...lead(), code, search_query: 'fashion designers in Ibadan', category: 'Tailor' }) as Lead;
   const codes = ['k7m2p9xa', 'abcdefgh', 'mnpqrstu', 'wxyz2345', 'cdefghjk', 'pqrstuvw', 'efghjkmn', 'qrstuvwx'];
-  it('step 2 is signed by Joy, gives ONE tip for that kind of shop and the one-line offer that matches it, then the YES line and the STOP line', () => {
+  it('step 2 (the ONE follow-up) is signed by Joy, offers the 50-second video by reply (no link to someone who has not answered), then the YES line and the STOP line', () => {
     const m = renderMessage(retail('k7m2p9xa'), 2, none);
-    expect(m).toMatch(/^(Good morning|Hello) Ade Pharmacy, Joy from Unbarmore again\. No pressure\./); expect(m).toContain('Reply YES and I will send the 2-minute link. It is free for 14 days.'); expect(m.endsWith(OPT_OUT_LINE)).toBe(true);
+    expect(m).toMatch(/^(Good morning|Hello) Ade Pharmacy, Joy from Unbarmore again\. No pressure\./); expect(m).toContain('Reply VIDEO and I will send it.');
+    expect(m).toContain('Reply YES and I will send the 2-minute link. It is free for 14 days.'); expect(m.endsWith(OPT_OUT_LINE)).toBe(true);
+    expect(m).not.toMatch(/https?:|www\.|\.com/i);
     expect(renderMessage(retail('k7m2p9xa'), 2, { ...none, senderName: 'Tola' })).toContain('Tola from Unbarmore again');
-    const tips = new Set(codes.map((c) => TIPS.retail.findIndex((t) => renderMessage(retail(c), 2, none).includes(t.tip))));
-    expect([...tips].sort()).toEqual([0, 1, 2]);                                                   // all three tips are used, spread across leads
-    for (const c of codes) { const t = TIPS.retail.find((x) => renderMessage(retail(c), 2, none).includes(x.tip))!; expect(renderMessage(retail(c), 2, none)).toContain(`${t.tip} ${t.offer}`); }
-  });
-  it('shops that work on orders get the balance, price-asked and receipt tips, never the transfer-alert ones; the same lead always gets the same tip', () => {
-    for (const c of codes) {
-      const m = renderMessage(orders(c), 2, none);
-      expect(TIPS.orders.some((t) => m.includes(t.tip)), c).toBe(true); expect(TIPS.retail.some((t) => m.includes(t.tip)), c).toBe(false);
-      expect(renderMessage(orders(c), 2, none)).toBe(m);
-    }
+    expect(renderMessage(orders('k7m2p9xa'), 2, none)).toContain('Reply VIDEO');
   });
   it('every offer says only what Unbarmore does today, and the follow-ups carry no old claims, link, emoji, money figure or deadline', () => {
     for (const t of [...TIPS.retail, ...TIPS.orders]) { expect(t.offer).toMatch(/^Unbarmore (can also check|warns you|keeps that list|makes the receipt|reminds you|makes a clean PDF)/); expect(t.tip + t.offer).not.toMatch(/guarantee|never again|100%|stops? (all )?fraud|\d{2,} (owners|businesses|shops)/i); }
@@ -170,5 +163,22 @@ describe('the follow-ups: a tip for the kind of shop, then one word to reply', (
     const m = renderMessage(retail('k7m2p9xa'), 3, none);
     expect(m).toMatch(/This is my last message, so I won't clog your DM\./); expect(m).toContain('Would a free 14-day test of Unbarmore be useful for Ade Pharmacy? Reply YES and I will send the link.'); expect(m.length).toBeLessThan(260);
     expect((m.match(/\?/g) ?? []).length).toBe(1);
+  });
+});
+
+describe('the Ghost Money video in outreach (2 Jan 2027)', () => {
+  const retail = (code: string) => ({ ...lead(), code, search_query: 'pharmacies in Ibadan', category: 'Pharmacy' }) as Lead;
+  it('VIDEO is understood as an answer, and the answer carries the video page (with their code) and then the setup link', async () => {
+    const { parseReplyKey, replyText } = await import('../outreach/replies.js');
+    expect(parseReplyKey('video')).toBe('video'); expect(parseReplyKey('VIDEO')).toBe('video');
+    const l = retail('k7m2p9xa');
+    const t = replyText('video', l, '2348000000000');
+    expect(t).toContain('https://unbarmore.com/ghost?c=k7m2p9xa'); expect(t).toMatch(/free for 14 days, no card: https:\/\/wa\.me\/2348000000000/);
+    expect(t.indexOf('unbarmore.com/ghost')).toBeLessThan(t.indexOf('wa.me'));
+  });
+  it('a shop that picked ONE trouble also gets the video before the setup link', async () => {
+    const { replyText } = await import('../outreach/replies.js');
+    const t = replyText('profit', retail('k7m2p9xa'), '2348000000000');
+    expect(t).toContain('See what it does in 50 seconds: https://unbarmore.com/ghost?c=k7m2p9xa'); expect(t).toContain('Takes 2 minutes');
   });
 });

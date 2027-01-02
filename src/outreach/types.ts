@@ -1,5 +1,9 @@
 export type LeadStatus = 'queued' | 'active' | 'replied' | 'converted' | 'opted_out' | 'no_whatsapp' | 'completed';
 export type Step = 1 | 2 | 3;
+/** The last message a lead gets (2 Jan 2027): the first question, then ONE follow-up. The old third message brought 0 replies from 52 sends. */
+export const LAST_STEP = 2 as const;
+/** The most messages the daily drop hands out: sending ~30 in one stretch is what got the founder's line flagged as spam. */
+export const DAILY_SEND_CAP = 15;
 export type Segment = 'honey' | 'palm' | 'both';
 
 export interface Lead {

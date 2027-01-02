@@ -133,7 +133,7 @@ describe('the daily drop', () => {
     await seed(30); mem.tables.businesses = Array.from({ length: 214 }, (_v, i) => ({ id: `b${i}`, owner_phone: `2347000000${i}` }));
     leads()[0]!.status = 'converted';
     const d = await buildDrop(repo, CFG({ batchSize: 20 }), NOW);
-    expect(d.fresh).toBe(20); expect(d.leads.map((l) => l.drop_no)).toEqual(Array.from({ length: 20 }, (_v, i) => i + 1));
+    expect(d.fresh).toBe(15); expect(d.leads.map((l) => l.drop_no)).toEqual(Array.from({ length: 15 }, (_v, i) => i + 1));   // capped at 15 a day: ~30 in one stretch got the line flagged as spam
     expect(d.text).toMatch(/Outreach drop · Sat 12 Dec/); expect(d.text).toContain('Road to 1,000:* 214 shops on Unbarmore · 1 came from outreach (#outreach)');
     expect(d.text).toMatch(/Queued 29 · Sent 0 · Opened 0 · Replied 0 · Converted 1 · Opted out 0 · No WhatsApp 0/);
     expect(d.text).toMatch(/\n1\. Shop 2 · Bodija https:\/\/bot\.mybiz\.ng\/o\/[a-z2-9]{8}\n/);
@@ -146,15 +146,15 @@ describe('the daily drop', () => {
     expect(b.text.split('\n').filter((l) => /^\d+\./.test(l))).toEqual(a.text.split('\n').filter((l) => /^\d+\./.test(l)));
     expect(leads().filter((l) => l.dropped_on === TODAY)).toHaveLength(10);
   });
-  it('follow-ups that are due join the drop, after the new ones, labelled with their step; ones not yet due do not', async () => {
+  it('follow-ups that are due join the drop, after the new ones, labelled with their step; ones not yet due do not, and there is no step 3 any more', async () => {
     await seed(3);
     Object.assign(leads()[0]!, { status: 'active', sequence_step: 1, next_followup_at: '2026-12-12T00:00:00Z' });
     Object.assign(leads()[1]!, { status: 'active', sequence_step: 2, next_followup_at: '2026-12-11T23:00:00Z' });
     leads()[2]!.status = 'active'; leads()[2]!.sequence_step = 1; leads()[2]!.next_followup_at = '2026-12-14T00:00:00Z';
     await seed(2);
     const d = await buildDrop(repo, CFG(), NOW);
-    expect(d.fresh).toBe(2); expect(d.followups).toBe(2);
-    expect(d.text).toMatch(/Follow-ups due \(2\):/); expect(d.text).toMatch(/↩ Step 2 · Shop 1 ·/); expect(d.text).toMatch(/↩ Step 3 · Shop 2 ·/); expect(d.text).not.toMatch(/Shop 3 ·/);
+    expect(d.fresh).toBe(2); expect(d.followups).toBe(1);
+    expect(d.text).toMatch(/Follow-ups due \(1\):/); expect(d.text).toMatch(/↩ Step 2 · Shop 1 ·/); expect(d.text).not.toMatch(/Step 3/); expect(d.text).not.toMatch(/Shop 2 ·/); expect(d.text).not.toMatch(/Shop 3 ·/);
   });
   it('anyone who replied, signed up, opted out or is not on WhatsApp is never in a drop', async () => {
     await seed(6);
@@ -173,7 +173,7 @@ describe('the daily drop', () => {
   it('a full day of 50 long-named leads still fits in ONE WhatsApp message', async () => {
     await seed(60, { business_name: 'A VERY LONG BUSINESS NAME LIMITED NIGERIA ENTERPRISES', city_area: 'Ikeja GRA Lagos Mainland' });
     const d = await buildDrop(repo, CFG({ batchSize: 50 }), NOW);
-    expect(d.text.length).toBeLessThanOrEqual(4096); expect(d.fresh).toBeGreaterThanOrEqual(35);
+    expect(d.text.length).toBeLessThanOrEqual(4096); expect(d.fresh).toBe(15);
     expect(leads().filter((l) => l.dropped_on === TODAY)).toHaveLength(d.fresh);                    // anyone who did not fit was NOT marked as dropped
   });
   it('a placeholder link address gives WORKING full links and a plain warning at the top, never dead short links', async () => {
@@ -212,7 +212,7 @@ describe('the founder\'s commands', () => {
     await drop(3); expect(await run('SENT 2')).toMatch(/Marked 1 as sent/); expect(leads()[1]!.sequence_step).toBe(1);
     expect(await run('SENT ALL')).toMatch(/Marked 2 as sent/); expect(leads().every((l) => l.sequence_step === 1)).toBe(true);
   });
-  it('the follow-ups fall on the right MORNINGS: step 2 on Day 3 (14 Dec), step 3 on Day 6 (17 Dec), then the sequence is complete', async () => {
+  it('the ONE follow-up falls on the right MORNING (step 2 on Day 3, 14 Dec), then the sequence is complete: no step 3 ever', async () => {
     await seed(1);
     const day = (d: number) => new Date(`2026-12-${String(12 + d).padStart(2, '0')}T07:30:00Z`);
     await buildDrop(repo, CFG(), day(0)); await run('SENT ALL', new Date('2026-12-12T15:00:00Z'));
@@ -220,13 +220,15 @@ describe('the founder\'s commands', () => {
     expect((await buildDrop(repo, CFG(), day(1))).leads).toHaveLength(0);                                                                     // day 2: nothing due
     const d3 = await buildDrop(repo, CFG(), day(2)); expect(d3.followups).toBe(1); expect(d3.text).toMatch(/Step 2/);                          // day 3
     await run('SENT ALL', new Date('2026-12-14T11:00:00Z'));
-    expect(leads()[0]).toMatchObject({ sequence_step: 2, next_followup_at: '2026-12-16T23:00:00.000Z' });
-    expect((await buildDrop(repo, CFG(), day(3))).leads).toHaveLength(0); expect((await buildDrop(repo, CFG(), day(4))).leads).toHaveLength(0);       // 15 and 16 Dec: nothing
-    const d6 = await buildDrop(repo, CFG(), day(5)); expect(d6.text).toMatch(/Step 3/);                                                        // Day 6: 17 Dec morning
-    await run('SENT ALL', new Date('2026-12-17T11:00:00Z'));
-    expect(leads()[0]).toMatchObject({ status: 'completed', sequence_step: 3, next_followup_at: null });
-    expect((await buildDrop(repo, CFG(), new Date('2026-12-30T07:30:00Z'))).leads).toHaveLength(0);
+    expect(leads()[0]).toMatchObject({ status: 'completed', sequence_step: 2, next_followup_at: null });
+    for (const d of [3, 4, 5, 10]) expect((await buildDrop(repo, CFG(), day(d))).leads).toHaveLength(0);                                     // nothing after that, ever
     expect(dueMorning(new Date('2026-12-12T15:00:00Z'), 2)).toBe('2026-12-13T23:00:00.000Z');
+  });
+  it('a lead already at step 2 from the old three-message days is never sent step 2 again, and never a step 3', async () => {
+    await seed(1);
+    Object.assign(leads()[0]!, { status: 'active', sequence_step: 2, next_followup_at: '2026-12-01T00:00:00Z' });
+    const d = await buildDrop(repo, CFG(), NOW);
+    expect(d.followups).toBe(0); expect(d.text).not.toMatch(/Step [23]/);
   });
   it('REPLIED stops follow-ups for good', async () => {
     await drop(2); await run('SENT ALL'); expect(await run('REPLIED 1')).toMatch(/1 marked as replied/);

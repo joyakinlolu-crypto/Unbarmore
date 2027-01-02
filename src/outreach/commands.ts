@@ -1,4 +1,5 @@
 import { watDateKey } from '../lib/money.js';
+import { LAST_STEP } from './types.js';
 import type { OutreachConfig } from './config.js';
 import { buildDrop, dropPartFor, statsText, stepFor, summariseActivation } from './queue.js';
 import { replyFor } from './messages.js';
@@ -238,7 +239,7 @@ export async function runOperatorCommand(cmd: OperatorCommand, repo: OutreachRep
     let marked = await repo.clearNudge(leads.filter((l) => l.status === 'replied').map((l) => l.id));      // an answered lead's check-in was sent: it will not come back
     for (const step of [1, 2, 3] as const) {
       const ids = leads.filter((l) => l.status !== 'replied' && stepFor(l) === step).map((l) => l.id);
-      marked += await repo.markSent(ids, step, now.toISOString(), step === 1 ? dueMorning(now, 2) : step === 2 ? dueMorning(now, 3) : null);
+      marked += await repo.markSent(ids, step, now.toISOString(), step < LAST_STEP ? dueMorning(now, 2) : null);
     }
     return `✅ Marked ${marked} as sent.${left ? ` ${left} you did not open stay in the queue for tomorrow (use SENT ALL if you sent them without opening the link).` : ''}${nothing(missing)}${unclear ? `\n${unclear}` : ''}`;
   }

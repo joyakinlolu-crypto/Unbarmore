@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { LAST_STEP } from './types.js';
 import { db } from '../db/supabase.js';
 import type { Lead, LeadStatus, NewLead } from './types.js';
 
@@ -130,7 +131,7 @@ export function supabaseRepo(campaign: string = 'unbarmore', opts: { scoped?: bo
     async releaseOldDrops(today) { await scope(leads().update({ dropped_on: null, dropped_step: null, drop_no: null }).lt('dropped_on', today)); },
     async todaysDrop(today) { const { data } = await sel('*').eq('dropped_on', today).order('drop_no', { ascending: true }).limit(200); return (data ?? []) as Lead[]; },
     async freshQueue(limit) { const { data } = await sel('*').eq('status', 'queued').is('dropped_on', null).order('created_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
-    async dueFollowups(nowIso, limit) { const { data } = await sel('*').eq('status', 'active').is('dropped_on', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
+    async dueFollowups(nowIso, limit) { const { data } = await sel('*').eq('status', 'active').lt('sequence_step', LAST_STEP).is('dropped_on', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
     async dueReplyNudges(nowIso, limit) { const { data } = await sel('*').eq('status', 'replied').is('dropped_on', null).not('next_followup_at', 'is', null).lte('next_followup_at', nowIso).order('next_followup_at', { ascending: true }).limit(limit); return (data ?? []) as Lead[]; },
     async clearNudge(ids) {
       if (!ids.length) return 0;
@@ -153,7 +154,7 @@ export function supabaseRepo(campaign: string = 'unbarmore', opts: { scoped?: bo
     async markOpened(id, nowIso) { await leads().update({ last_opened_at: nowIso }).eq('id', id); await leads().update({ opened_at: nowIso }).eq('id', id).is('opened_at', null); },
     async markSent(ids, step, nowIso, next) {
       if (!ids.length) return 0;
-      const r = await leads().update({ sequence_step: step, status: step >= 3 ? 'completed' : 'active', last_contacted_at: nowIso, next_followup_at: next, updated_at: nowIso })
+      const r = await leads().update({ sequence_step: step, status: step >= LAST_STEP ? 'completed' : 'active', last_contacted_at: nowIso, next_followup_at: next, updated_at: nowIso })
         .in('id', ids).lt('sequence_step', step).in('status', ['queued', 'active']).select('id');
       return r.data?.length ?? 0;
     },

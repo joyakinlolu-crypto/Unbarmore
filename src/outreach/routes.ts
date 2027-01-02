@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { LAST_STEP } from './types.js';
 import { configForCampaign, type OutreachConfig } from './config.js';
 import { supabaseRepo, type OutreachRepo } from './repo.js';
 import { stepFor } from './queue.js';
@@ -40,7 +41,7 @@ export function registerOutreachRoutes(app: FastifyInstance, deps: { repo?: Outr
     const cfg = cfgFor(lead?.campaign);
     if (!lead || !cfg.enabled) return res.code(404).type('text/plain').send('Not found');
     const nudge = lead.status === 'replied' && !!lead.next_followup_at;        // answered and not signed up: its one check-in
-    if (!nudge && (!['queued', 'active'].includes(lead.status) || lead.sequence_step >= 3)) return res.code(200).type('text/plain').send('This contact is no longer active.');
+    if (!nudge && (!['queued', 'active'].includes(lead.status) || lead.sequence_step >= LAST_STEP)) return res.code(200).type('text/plain').send('This contact is no longer active.');
     if (looksHuman(req.headers['user-agent'])) await repo.markOpened(lead.id, (deps.now?.() ?? new Date()).toISOString()).catch(() => undefined);
     return res.redirect(nudge ? chatLink(lead, replyFor(cfg, 'nudge', lead)) : waMeFor(cfg, lead, stepFor(lead)), 302);
   });
