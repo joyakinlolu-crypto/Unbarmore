@@ -887,3 +887,40 @@ describe('no questions before the first win (30 Dec 2026): what moved to later',
     expect(h.state.routeCalls.length).toBe(1);
   });
 });
+
+describe('first-win guide (2 Jan 2027): a new shop with no saved entry is walked to its first sale', () => {
+  const job = (body: string) => ({ data: { msg: text(OWNER, body), profileName: null }, id: `j${++seq}`, attemptsMade: 0, opts: { attempts: 1 }, getState: async () => 'active', moveToDelayed: async () => undefined, updateData: async () => undefined }) as never;
+  const fresh = () => { as('owner', { name: 'Poultry', created_at: NOW() }); session('IDLE', {}, OWNER); h.state.redis.clear(); h.state.tables.customers = CUSTOMERS; h.state.tables.transactions = []; h.state.fetches.length = 0; };
+  it('a plain reply ends with ONE next step, with an example written for their business (made once per shop)', async () => {
+    const { setExampleMaker } = await import('../flows/firstWin.js');
+    const asked: string[] = []; setExampleMaker(async (hint) => { asked.push(hint); return 'Sold 2 crates of eggs 9k cash.'; });
+    fresh();
+    await processInbound(job('MY CLIENTS'));
+    expect(sentTo(OWNER)).toContain('Your next step'); expect(sentTo(OWNER)).toContain('sold 2 crates of eggs 9k cash');
+    expect(asked[0]).toContain('Poultry');
+    h.state.fetches.length = 0; await processInbound(job('MY CLIENTS'));
+    expect(sentTo(OWNER)).not.toContain('Your next step');                       // never two replies in a row
+    h.state.fetches.length = 0; await processInbound(job('MY CLIENTS'));
+    expect(sentTo(OWNER)).toContain('sold 2 crates of eggs 9k cash'); expect(asked).toHaveLength(1);   // the example is remembered, not re-made
+  });
+  it('an unusable AI answer falls back to a plain example, never nonsense', async () => {
+    const { setExampleMaker } = await import('../flows/firstWin.js');
+    setExampleMaker(async () => 'Here is an idea for you!'); fresh();
+    await processInbound(job('MY CLIENTS'));
+    expect(sentTo(OWNER)).toContain('sold 2 bags rice 30k cash');
+  });
+  it('once the shop has ONE confirmed entry, the guide is gone for good', async () => {
+    const { setExampleMaker } = await import('../flows/firstWin.js');
+    setExampleMaker(async () => 'sold 2 crates of eggs 9k cash'); fresh();
+    h.state.tables.transactions = [{ id: 't1', business_id: BID, status: 'confirmed', tx_type: 'sale', total_amount_ngn: 5000, amount_paid_ngn: 5000, transaction_date: NOW(), created_at: NOW() }];
+    await processInbound(job('MY CLIENTS'));
+    expect(sentTo(OWNER)).not.toContain('Your next step');
+  });
+  it('a shop older than 48 hours is never guided', async () => {
+    const { setExampleMaker } = await import('../flows/firstWin.js');
+    setExampleMaker(async () => 'sold 2 crates of eggs 9k cash');
+    as('owner', { name: 'Poultry', created_at: new Date(Date.now() - 50 * 3_600_000).toISOString() }); session('IDLE', {}, OWNER); h.state.redis.clear(); h.state.tables.customers = CUSTOMERS; h.state.tables.transactions = []; h.state.fetches.length = 0;
+    await processInbound(job('MY CLIENTS'));
+    expect(sentTo(OWNER)).not.toContain('Your next step');
+  });
+});
