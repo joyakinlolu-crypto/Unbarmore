@@ -924,3 +924,12 @@ describe('first-win guide (2 Jan 2027): a new shop with no saved entry is walked
     expect(sentTo(OWNER)).not.toContain('Your next step');
   });
 });
+
+describe('"how do I use Unbarmore?" (Jan 2027)', () => {
+  it('answers with the guide straight away, without asking the AI', async () => {
+    as('owner', { name: 'Poultry' }); session('IDLE', {}, OWNER); h.state.routeCalls.length = 0;
+    const r = await say(OWNER, 'How do I use Unbarmore?');
+    expect(r).toContain('How to use Unbarmore'); expect(r).toContain('ASK FOR MONEY'); expect(r).toContain('send me one sale from today');
+    expect(h.state.routeCalls).toHaveLength(0);
+  });
+});

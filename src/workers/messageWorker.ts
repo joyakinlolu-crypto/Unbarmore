@@ -8,7 +8,7 @@ import type { BoostPackId } from '../config/plans.js';
 import { extractSource } from '../lib/source.js';
 import { isGreeting, welcomeLines } from '../lib/greeting.js';
 import { helpFromText, helpPicker, helpTopicReply } from '../flows/help.js';
-import { parseHelpCommand } from '../lib/help.js';
+import { HOW_TO_USE, isHowToUse, parseHelpCommand } from '../lib/help.js';
 import { calendarReply } from '../flows/calendar.js';
 import { parseCalendarCommand } from '../lib/calendar.js';
 import { recordVideoResult } from '../flows/videoResults.js';
@@ -1124,6 +1124,7 @@ export const COMMAND_ROUTES: CommandRoute<CommandContext>[] = [
   } }),
   defineRoute({ id: 'greeting', match: (c) => isGreeting(c.t), capability: 'use_help', run: (c) => welcomeReply(c.actor) }),
   defineRoute({ id: 'help-text', match: (c) => parseHelpCommand(c.t), capability: 'use_help', run: (c, m) => helpFromText(c.actor, m.text) }),
+  defineRoute({ id: 'how-to-use', match: (c) => isHowToUse(c.t), capability: 'use_help', run: (c) => reply(c.actor.phone).text(...HOW_TO_USE) }),
   defineRoute({ id: 'menu', match: (c) => ['MENU', '?'].includes(c.upper), capability: 'use_help', run: (c) => helpMenu(c.actor) }),
   defineRoute({ id: 'i-have-paid', match: (c) => c.upper === 'I HAVE PAID', capability: 'view_subscription',
     run: async (c) => {
