@@ -4,7 +4,7 @@ vi.hoisted(() => {
   Object.assign(process.env, {
     SUPABASE_URL: 'http://x.co', SUPABASE_SERVICE_ROLE_KEY: 'x', WHATSAPP_ACCESS_TOKEN: 'x', WHATSAPP_PHONE_NUMBER_ID: 'x',
     WHATSAPP_DISPLAY_NUMBER: '2348000000000', WHATSAPP_APP_SECRET: 's', WHATSAPP_VERIFY_TOKEN: 'verify-token-123', GEMINI_API_KEY: 'x',
-    ADMIN_PHONE: '2348100000001', REDIS_URL: 'redis://127.0.0.1:6379',
+    ADMIN_PHONE: '2348100000001', RESEND_API_KEY: 're_test', ALERT_EMAIL_TO: 'owner@example.com', REDIS_URL: 'redis://127.0.0.1:6379',
   });
 });
 
@@ -17,6 +17,14 @@ vi.mock('../services/push.js', () => ({
   sendPushToBusiness: async (id: string, p: { title: string; body: string }) => { m.pushes.push({ id, title: p.title, body: p.body }); return 1; },
 }));
 vi.mock('../lib/alerts.js', () => ({ alertAdmin: async (_k: string, title: string) => { m.wa.push(title); return 'queued'; } }));
+
+const mails: { to: string[]; subject: string }[] = [];
+let mailOk = true;
+vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+  if (!String(url).includes('resend.com')) throw new Error('unexpected fetch ' + url);
+  const b = JSON.parse(init.body); mails.push({ to: b.to, subject: b.subject });
+  return { ok: mailOk, json: async () => ({}) };
+});
 
 const H = await import('../jobs/waHealth.js');
 const { Redis } = await import('ioredis');
@@ -33,7 +41,7 @@ const blocked = async () => H.readHealth(blockedJson);
 const fine = async () => H.readHealth(okJson);
 const statuses = (...s: { status: string; code?: number }[]) => ({ entry: [{ changes: [{ field: 'messages', value: { statuses: s.map((x) => ({ status: x.status, errors: x.code ? [{ code: x.code, title: 'Payment issue' }] : undefined })) } }] }] });
 
-beforeEach(async () => { for (const k of await r.keys('wa:*')) await r.del(k); m.pushes.length = 0; m.wa.length = 0; });
+beforeEach(async () => { for (const k of await r.keys('wa:*')) await r.del(k); m.pushes.length = 0; m.wa.length = 0; mails.length = 0; mailOk = true; });
 
 describe('readHealth', () => {
   it('BLOCKED anywhere is an outage, with its reason', () => {
@@ -103,5 +111,18 @@ describe('runWhatsAppHealth', () => {
     await H.recordDeliveryStatuses(statuses({ status: 'failed' }, { status: 'failed' }, { status: 'failed' }));
     await H.runWhatsAppHealth(fine);
     expect(await H.runWhatsAppHealth(fine)).toMatchObject({ bad: false });
+  });
+});
+
+describe('alerts reach the owner without WhatsApp', () => {
+  it('an outage alert is also emailed', async () => {
+    await H.runWhatsAppHealth(blocked);
+    expect(mails).toEqual([{ to: ['owner@example.com'], subject: 'Unbarmore: WhatsApp replies are blocked' }]);
+  });
+  it('TEST ALERT reports app and email separately', async () => {
+    expect(await H.testOffWhatsAppChannels()).toEqual({ app: 1, email: 'sent' });
+    expect(mails[0].subject).toBe('Unbarmore test alert');
+    mailOk = false;
+    expect(await H.testOffWhatsAppChannels()).toEqual({ app: 1, email: 'failed' });
   });
 });
