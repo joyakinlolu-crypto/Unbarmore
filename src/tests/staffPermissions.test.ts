@@ -648,12 +648,12 @@ const ROUTE_EXAMPLES: Record<string, string> = {
   'getting-started': 'START', 'reminders-off': 'REMINDERS OFF', 'reminders-on': 'REMINDERS ON', 'invoice-action': 'INV-014 PAID', 'invoices': 'INVOICES',
   'invoice-address': 'MY ADDRESS 12 Bode Street', 'invoice-bank-details': 'MY ACCOUNT GTBank 0123456789 Ada Fabrics', 'boost': 'BOOST', 'calendar': 'CALENDAR',
   'flyer-help': 'FLYER', 'make-logo': 'MAKE LOGO', 'cash-count': 'COUNT 85000', 'profit-split': 'SET ASIDE 40 20 40', 'chase': 'CHASE', 'promise-date': 'Femi will pay Friday',
-  'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'statement-month': 'STATEMENT MONTH', 'share': 'SHARE', 'greeting': 'hi', 'help-text': 'HELP', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID', 'my-plan': 'MY PLAN', 'web-plan': 'Hi Unbarmore #web-starter', 'staff-info': 'STAFF', 'lost-customers': 'LOST CUSTOMERS', 'tab': 'ROOM 4 CANCEL', 'sections': 'SECTIONS', 'feedback': 'FEEDBACK', 'inquiries': 'INQUIRIES', 'inquiry-won': 'WON Chinedu', 'inquiry-drop': 'DROP Chinedu',
+  'promo': 'PROMO', 'balance': 'BALANCE Mama Tunde', 'statement': 'STATEMENT', 'statement-month': 'STATEMENT MONTH', 'share': 'SHARE', 'greeting': 'hi', 'help-text': 'HELP', 'how-to-use': 'How do I use Unbarmore?', 'menu': 'MENU', 'i-have-paid': 'I HAVE PAID', 'my-plan': 'MY PLAN', 'web-plan': 'Hi Unbarmore #web-starter', 'staff-info': 'STAFF', 'lost-customers': 'LOST CUSTOMERS', 'tab': 'ROOM 4 CANCEL', 'sections': 'SECTIONS', 'feedback': 'FEEDBACK', 'inquiries': 'INQUIRIES', 'inquiry-won': 'WON Chinedu', 'inquiry-drop': 'DROP Chinedu',
   'withdraw': 'WITHDRAW', 'use-credit': 'USE CREDIT', 'keep-cash': 'KEEP CASH', 'refer-wallet': 'REFER', 'theme': 'THEME', 'rc-number': 'RC 123456',
   'staff-expenses-setting': 'STAFF EXPENSES ON', 'add-staff': 'ADD STAFF 08031234567 Ngozi', 'add-buyer': 'BUYER Segun Obanla', 'change-date': 'DATE Monday', 'export': 'EXPORT', 'import-photo': 'IMPORT PHOTO', 'remove-entry': 'REMOVE ENTRY', 'fix-record': 'Fix this record: 1 × item on 2026-12-07', 'my-bills': 'MY BILLS', 'add-bill': 'ADD BILL Shop rent 600k yearly 1 March', 'edit-bill': 'EDIT BILL rent 700k', 'pause-bill': 'PAUSE BILL rent', 'resume-bill': 'RESUME BILL rent', 'stop-bill': 'STOP BILL rent', 'bill-paid': 'BILL PAID rent 50k', 'bill-done': 'BILL DONE rent', 'bill-skip': 'BILL SKIP rent', 'my-balance': 'MY BALANCE', 'follow-up': 'CLIENTS TO FOLLOW', 'sheet': 'SHEET', 'product-card': 'UNB-7K2',
 };
 const ctxFor = (staff: boolean, raw: string) => { const t = raw.trim(); return { actor: { isStaff: staff, phone: staff ? STAFF : OWNER, user: { id: 'u' }, business: business() } as never, t, upper: t.toUpperCase(), session: {} as never }; };
-const STAFF_ROUTE_IDS = ['undo', 'support', 'receipt', 'calendar', 'flyer-help', 'promo', 'balance', 'greeting', 'help-text', 'menu', 'product-card', 'add-buyer'];   // add-buyer: staff record sales, so they may name the buyer of THEIR OWN sale (entry ownership is enforced and tested in addBuyerRouter.test.ts)
+const STAFF_ROUTE_IDS = ['undo', 'support', 'receipt', 'calendar', 'flyer-help', 'promo', 'balance', 'greeting', 'help-text', 'how-to-use', 'menu', 'product-card', 'add-buyer'];   // add-buyer: staff record sales, so they may name the buyer of THEIR OWN sale (entry ownership is enforced and tested in addBuyerRouter.test.ts)
 
 describe('typed commands: every route is classified', () => {
   it('every registered route has an example, a real capability, and the example reaches exactly that route', () => {
@@ -1068,7 +1068,7 @@ describe('staff-accessible handlers: the menu and welcome do not offer owner thi
 });
 
 // ═════════════════ 15. the exact approved staff routes ═════════════════
-const APPROVED_STAFF_ROUTES = ['add-buyer', 'balance', 'calendar', 'dashboard', 'flyer-help', 'greeting', 'help-text', 'menu', 'product-card', 'promo', 'receipt', 'support', 'tab', 'undo'];   // tab: room tabs. Staff run the front desk; cancelling a tab is owner-only INSIDE it (capability by command), and SECTIONS is its own owner-only route
+const APPROVED_STAFF_ROUTES = ['add-buyer', 'balance', 'calendar', 'dashboard', 'flyer-help', 'greeting', 'help-text', 'how-to-use', 'menu', 'product-card', 'promo', 'receipt', 'support', 'tab', 'undo'];   // tab: room tabs. Staff run the front desk; cancelling a tab is owner-only INSIDE it (capability by command), and SECTIONS is its own owner-only route
 /** Which routes can a staff member actually use? Decided by the route's own classification applied to its own example, not by a capability name list. */
 const staffRouteIds = () => COMMAND_ROUTES.filter((r) => {
   const examples = r.id === 'invoice-action' ? ['INV-014 PAID', 'INV-014 EXTEND 3', 'INV-014 CANCEL'] : r.id === 'tab' ? ['ROOM 4 CHECKOUT', 'ROOM 4 CANCEL'] : [ROUTE_EXAMPLES[r.id]!];
@@ -1076,8 +1076,8 @@ const staffRouteIds = () => COMMAND_ROUTES.filter((r) => {
 }).map((r) => r.id).sort();
 
 describe('the staff route allowlist is enforced by exact route id', () => {
-  it('exactly these 14 routes are usable by staff (including the invoice routes, whose permission depends on the text)', () => {
-    expect(APPROVED_STAFF_ROUTES).toHaveLength(14);
+  it('exactly these 15 routes are usable by staff (including the invoice routes, whose permission depends on the text)', () => {
+    expect(APPROVED_STAFF_ROUTES).toHaveLength(15);   // 15th (Jan 2027): how-to-use, the same fixed guide as HELP, no business data in it
     expect(staffRouteIds()).toEqual([...APPROVED_STAFF_ROUTES].sort());
     expect([...STAFF_ROUTE_IDS, 'tab', 'dashboard'].sort()).toEqual([...APPROVED_STAFF_ROUTES].sort());   // 'tab' decides by the command typed (like the invoice routes), so it is not in the fixed-capability list
   });

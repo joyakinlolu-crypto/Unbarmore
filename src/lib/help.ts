@@ -57,3 +57,29 @@ export function matchHelpTopic(text: string): HelpTopic | null {
   }
   return best?.t ?? null;
 }
+
+/**
+ * "How do I use Unbarmore?" in plain words (asked by new shops from the ads and outreach, Jan 2027). Before this the AI answered it freely and the answer
+ * varied; now it is always the same short guide, ending with the first step. Only a question ABOUT using the app, never a sale or anything longer.
+ */
+export function isHowToUse(t: string): boolean {
+  const s = t.trim().toLowerCase().replace(/[?.!]+$/, '');
+  if (s.length > 80 || /\d{3,}|\d+\s?k\b|₦/.test(s)) return false;
+  return /^(?:(?:please|pls|abeg|sir|ma|hi|hello|ok|okay)[,\s]+)*(?:how (?:do|can|will|should) i (?:use|start|begin)(?: (?:it|this|unbarmore|the app|the bot))?|how (?:to|do you) use (?:it|this|unbarmore|the app|the bot)|how does (?:it|this|unbarmore|the app|the bot) work|how (?:e|it) (?:dey|de) work|wetin i go do|what (?:do|should) i do(?: now| next)?|how do i start|how can i start|how to start|i don'?t know how to use (?:it|this|unbarmore))$/.test(s);
+}
+
+export const HOW_TO_USE = [
+  '*How to use Unbarmore* (it is all here, in WhatsApp):',
+  '',
+  '1️⃣ *Tell me your sales and expenses* the way you would tell a friend. Type or send a voice note, in English, Pidgin or Yoruba:',
+  '_sold 2 bags rice 30k cash, bought fuel 4k_',
+  'Then tap ✅ *Confirm* so it is saved.',
+  '',
+  '2️⃣ *Tell me who owes you:* _Femi owes me 14k_. Send *ASK FOR MONEY* and I write a polite reminder for each person.',
+  '',
+  '3️⃣ *At closing, send CLOSE.* I tell you the cash you should have in hand. Count it, then send _COUNT 45000_.',
+  '',
+  'Any time, ask me: _how much did I make today?_ or _who owes me?_ More: send *HELP*.',
+  '',
+  '👉 *Try it now:* send me one sale from today.',
+];
